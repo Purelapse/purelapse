@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anleitung – Purelapse</title>
+<meta name="description" content="Anleitung zu Purelapse: Aufnahme, Deflicker, Keyframes, Masken zwischen Keyframes, Video, Vergleich – mit Empfehlungen für Sonnenuntergang, Holy Grail, Milchstraße und mehr.">
+<link rel="canonical" href="https://purelapse.org/anleitung.html">
+<link rel="alternate" hreflang="de" href="https://purelapse.org/anleitung.html">
+<link rel="alternate" hreflang="en" href="https://purelapse.org/guide.html">
+<link rel="alternate" hreflang="x-default" href="https://purelapse.org/guide.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Anleitung – Purelapse">
+<meta property="og:description" content="Anleitung zu Purelapse: Aufnahme, Deflicker, Keyframes, Masken zwischen Keyframes, Video, Vergleich – mit Empfehlungen für Sonnenuntergang, Holy Grail, Milchstraße und mehr.">
+<meta property="og:url" content="https://purelapse.org/anleitung.html">
+<meta property="og:image" content="https://purelapse.org/assets/og-image.jpg">
+<meta property="og:locale" content="de_DE">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0b0d12">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/icon.png">
+<link rel="stylesheet" href="assets/style.css?v=11">
+<script>try{var l=localStorage.getItem("purelapse-lang");var de=(navigator.languages||[navigator.language||""]).some(function(x){return /^de/i.test(x)});var bot=/bot|crawl|spider|slurp|lighthouse|preview/i.test(navigator.userAgent||"");if(!bot&&(l==="en"||(!l&&!de))){location.replace("guide.html"+location.hash)}}catch(e){}</script>
+</head>
+<body>
+<a class="skip" href="#main">Zum Inhalt springen</a>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="index.html"><img src="assets/icon.png" alt="" width="30" height="30">Purelapse</a>
+    <nav class="nav-links" aria-label="Navigation"><a href="index.html#vergleich">Vergleich</a><a href="index.html#ablauf">So geht's</a><a href="index.html#funktionen">Funktionen</a><a href="index.html#download">Download</a><a href="anleitung.html" aria-current="page">Anleitung</a><a href="index.html#technik">Technik</a><a href="versionen.html">Versionen</a></nav>
+    <div class="lang" aria-label="Sprache / Language"><span>DE</span><a href="guide.html" hreflang="en" data-lang="en">EN</a></div>
+  </div>
+</header>
+
+<main id="main">
+  <section class="guide-hero">
+    <div class="wrap">
+      <div class="eyebrow">Anleitung</div>
+      <h1>Purelapse Schritt für Schritt</h1>
+      <p>Von der Aufnahme bis zum fertigen Video: was jede Einstellung tut, wann man sie braucht und welche Werte sich für welche Szene bewähren.</p>
+      <p class="guide-neu">Mit <span class="neu">Nächste Version</span> gekennzeichnete Funktionen sind bereits fertig und erscheinen mit der nächsten Version; bis dahin gibt es sie im Quelltext auf GitHub.</p>
+    </div>
+  </section>
+  <div class="wrap guide">
+    <nav class="guide-toc" aria-label="Inhalt">
+      <div class="guide-toc-head">Inhalt</div>
+      <ol><li><a href="#vorbereitung">Bevor du anfängst</a></li><li><a href="#einrichten">Installation und Einrichtung</a></li><li><a href="#ablauf">Der Ablauf in vier Schritten</a></li><li><a href="#laden">1 · Bilder laden</a></li><li><a href="#pass1">2 · Helligkeit glätten (Pass 1)</a></li><li><a href="#keyframes">3 · Keyframes</a></li><li><a href="#masken">4 · Masken zwischen Keyframes führen <span class="neu-dot" aria-hidden="true"></span></a></li><li><a href="#pass2">5 · Video rendern (Pass 2)</a></li><li><a href="#vorschau">6 · Vorschau und Vergleich</a></li><li><a href="#situationen">Situationen und Empfehlungen</a></li><li><a href="#leistung">Große Serien und Leistung</a></li><li><a href="#probleme">Häufige Fragen und Probleme</a></li><li><a href="#dateien">Was wo liegt</a></li></ol>
+    </nav>
+    <div class="guide-body">
+<section class="chapter" id="vorbereitung">
+  <h2>Bevor du anfängst</h2>
+  <p>Purelapse holt viel aus einer Serie heraus – aber eine gut aufgenommene Serie macht alles leichter. Ein paar Dinge entscheiden schon an der Kamera, wie viel Arbeit danach bleibt.</p>
+  <h3>Aufnahme</h3>
+  <ul class="check">
+    <li><b>RAW fotografieren.</b> Nur RAW hat genug Reserven, um Helligkeitssprünge sauber auszugleichen und Lichter zu retten. JPG-Serien gehen auch, aber mit weniger Spielraum.</li>
+    <li><b>Manuell fokussieren, Bildstabilisator aus.</b> Der Autofokus springt von Bild zu Bild, der Stabilisator verschiebt das Bild auf dem Stativ.</li>
+    <li><b>Weißabgleich fest einstellen</b> (etwa 5000 K tagsüber, 3800–4200 K nachts). Der automatische Weißabgleich schwankt von Bild zu Bild; Purelapse meldet das, aber ein fester Wert ist sauberer.</li>
+    <li><b>Blende fest, möglichst nicht ganz offen.</b> Viele Objektive schließen die Blende nicht bei jedem Bild exakt gleich – das ist die häufigste Ursache für Flackern. Purelapse gleicht es aus, aber weniger Flackern heißt weniger Korrektur.</li>
+    <li><b>Intervall zur Szene passend:</b> Wolken 2–5 s, Sonnenuntergang 3–8 s, Sterne und Milchstraße 15–30 s (Belichtung plus 1–2 s Pause). Für 10 Sekunden Video bei 25 Bildern/s brauchst du 250 Aufnahmen.</li>
+    <li><b>Holy Grail</b> (Tag ↔ Nacht): Die Kamera darf Belichtungszeit und ISO verändern – mit Belichtungsrampe, Intervallometer oder von Hand in kleinen Schritten. Purelapse misst jedes Bild in linearem Licht und glättet die Sprünge.</li>
+  </ul>
+  <h3>Welche Engine?</h3>
+  <p>Purelapse entwickelt die RAWs nicht selbst, sondern lässt das ein Entwicklungsprogramm (die <em>Engine</em>) machen. Alle fünf werden unterstützt; nimm die, mit der du ohnehin arbeitest.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Engine</th><th>Stärken</th><th>Gut für</th></tr></thead>
+    <tbody>
+      <tr><td>ART</td><td>Schnell, schlanke Profile, Schnelleinstellungen komplett, Bereichsmasken</td><td>Einstieg, große Serien</td></tr>
+      <tr><td>RawTherapee</td><td>Sehr genaue Entwicklung, Schnelleinstellungen komplett, lokale Anpassungen</td><td>Höchste Bildqualität</td></tr>
+      <tr><td>darktable</td><td>Kompletter Modulstapel wird überblendet, viele Module, gezeichnete Masken</td><td>Wer schon mit darktable arbeitet</td></tr>
+      <tr><td>RapidRAW</td><td>Modern, schnell (Grafikkarte), alle Regler und Masken überblendbar</td><td>Moderne Oberfläche, Masken</td></tr>
+      <tr><td>Lightroom Classic</td><td>Über die XMP-Dateien; Lightroom entwickelt selbst</td><td>Wer in Lightroom zu Hause ist</td></tr>
+    </tbody>
+  </table></div>
+  <p class="small">JPG-Serien brauchen keine Engine – Purelapse entflackert sie direkt.</p>
+</section>
+
+<section class="chapter" id="einrichten">
+  <h2>Installation und Einrichtung</h2>
+  <ol class="num">
+    <li><b>Purelapse herunterladen</b> – unter Linux das AppImage, unter Windows die <code>.exe</code> (beides auf der <a href="index.html#download">Startseite</a>). Eine Installation ist nicht nötig.</li>
+    <li><b>Engine installieren</b> – ART, RawTherapee, darktable oder RapidRAW; unter Linux gern als Flatpak aus Flathub. Purelapse findet sie selbst.</li>
+    <li><b>Prüfen:</b> Zahnrad oben rechts → <em>Engine und Leistung</em>. Dort steht die gefundene Engine. Fehlt sie, den Pfad zu <code>rawtherapee-cli</code>, <code>ART-cli</code>, <code>darktable-cli</code> bzw. <code>RapidRAW</code> eintragen.</li>
+  </ol>
+  <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Bild folgt</span><code>02_einstellungen_engine.png</code></div><figcaption>Einstellungen → Engine und Leistung: die gefundene Engine und ihr Programm.</figcaption></figure>
+  <div class="tip"><b>Empfehlung:</b> Probiere die Abläufe einmal mit einer kleinen Serie (50–100 Bilder), bevor du eine Nacht mit 1500 Bildern rechnen lässt. Die <a href="#vorschau">Schnellvorschau</a> zeigt in Minuten, ob die Einstellungen passen.</div>
+</section>
+
+<section class="chapter" id="ablauf">
+  <h2>Der Ablauf in vier Schritten</h2>
+  <p>Oben im Fenster führt die Schrittleiste durch die Arbeit. Erledigte Schritte bekommen einen Haken.</p>
+  <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Bild folgt</span><code>01_uebersicht_de.png</code></div><figcaption>Das Hauptfenster: Schrittleiste oben, Bildleiste links, Helligkeitsdiagramm, rechts die Einstellungen des Schritts.</figcaption></figure>
+  <ol class="num">
+    <li><b>Bilder laden</b> – Ordner wählen. Purelapse liest die Serie, misst die Helligkeit grob vor und warnt vor Lücken, ausgebrannten Lichtern und schwankendem Weißabgleich.</li>
+    <li><b>Helligkeit glätten (Pass 1)</b> – Purelapse misst jedes RAW genau, berechnet eine glatte Zielkurve und schreibt je Bild eine Belichtungskorrektur in die Begleitdatei der Engine.</li>
+    <li><b>Keyframes bearbeiten</b> – freiwillig. Einzelne Bilder gestalten; Purelapse blendet dazwischen weich über, auch Masken.</li>
+    <li><b>Video rendern (Pass 2)</b> – die Engine entwickelt alle Bilder, Purelapse misst nach, gleicht das Restflackern in weiteren Runden aus und baut das Video.</li>
+  </ol>
+  <p>Den Hauptknopf unten (<em>Weiter: …</em>) drückst du einfach der Reihe nach. JPG-Serien laufen in einem einzigen Durchgang.</p>
+</section>
+
+<section class="chapter" id="laden">
+  <h2>1 · Bilder laden</h2>
+  <p>Ordner-Symbol oben rechts oder <em>Ordner wählen…</em>. Der Dialog zeigt die Bilder eines Ordners als Raster, so findest du die richtige Serie schnell. Während er offen ist, ruht die Bildleiste im Hintergrund, damit nichts ruckelt.</p>
+  <h3>Was Purelapse beim Laden prüft</h3>
+  <ul>
+    <li><b>Lücken:</b> fehlende Aufnahmen werden aus den Aufnahmezeiten erkannt und mit Position gemeldet. Ein wechselndes Intervall (Holy Grail) ist normal und wird nicht als Lücke gezählt.</li>
+    <li><b>Ausgebrannte Lichter</b> und <b>rosa verfärbte Lichter</b> (der typische magentafarbene Sonnenball) – mit Hinweis auf die Lichter-Rekonstruktion.</li>
+    <li><b>Schwankender Weißabgleich</b> der Kamera.</li>
+    <li><b>Engine:</b> Liegen schon Begleitdateien einer Engine im Ordner, stellt Purelapse sie selbst ein.</li>
+  </ul>
+  <h3>Nur einen Teil der Serie verwenden</h3>
+  <p>Mit <em>⇤ Startbild</em> und <em>Endbild ⇥</em> grenzt du die Serie ein – etwa, um die ersten Bilder mit Einstellfehlern wegzulassen. Die Grenzen werden je Ordner gemerkt und gelten für alle Schritte.</p>
+</section>
+
+<section class="chapter" id="pass1">
+  <h2>2 · Helligkeit glätten (Pass 1)</h2>
+  <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Bild folgt</span><code>03_deflicker_de.png</code></div><figcaption>Nach Pass 1: gemessene Helligkeit (blau), Zielkurve (orange) und die Einstellungen „Helligkeit und Deflicker“.</figcaption></figure>
+  <p>Im Diagramm siehst du die <b>gemessene Helligkeit</b> jedes Bildes und die <b>Zielkurve</b>, auf die Purelapse sie bringt. Jede Änderung an den Reglern zeigt sich sofort an der Zielkurve.</p>
+  <h3>Die Einstellungen</h3>
+  <dl class="einst">
+    <dt>Lichtverlauf</dt>
+    <dd><b>Gleichbleibend</b> (Vorgabe) lässt den Verlauf, wie er ist. <b>Sonnenaufgang</b> erzwingt einen Verlauf, der nur heller wird, <b>Sonnenuntergang</b> einen, der nur dunkler wird. Hat die Serie einen „Buckel“ (erst heller, dann dunkler), bleib bei Gleichbleibend.</dd>
+    <dt>Deflicker-Stärke</dt>
+    <dd>Wie stark geglättet wird (Vorgabe 50 %). Niedrig entfernt nur schnelles Flackern von Bild zu Bild, hoch formt auch den Lichtverlauf. Ab 85 % geht die Kurve in eine reine Ausgleichsgerade über – nur sinnvoll, wenn sich das Licht über die Serie gleichmäßig ändert.</dd>
+    <dt>Belichtung (EV)</dt>
+    <dd>Hebt oder senkt die ganze Serie um bis zu ±3 Blenden. Für die Feinabstimmung einzelner Abschnitte nimm Keyframes.</dd>
+    <dt>Messbereich (ROI)</dt>
+    <dd>Misst nur in einem Bildausschnitt. Wichtig, wenn bewegte Lichter (Autos, Taschenlampen, Blitze) oder Personen die Messung stören: Wähle einen ruhigen Bereich, der das Licht der Szene gut wiedergibt – oft den Himmel oder eine Landschaftsfläche.</dd>
+    <dt>Entflackern</dt>
+    <dd>Ohne Haken bleibt die Helligkeit, wie die Kamera sie aufgenommen hat; Keyframes, Kamerafahrt und Effekte wirken trotzdem. Gemerkt je Ordner.</dd>
+    <dt>Nachkalibrierung</dt>
+    <dd>Unter <em>Einstellungen → Engine und Leistung</em>. Nach dem Entwickeln misst Purelapse das Ergebnis und gleicht in bis zu drei Runden nach, bis das Restflackern unter 0,008 EV liegt. Vorgabe: 2 Durchgänge. <em>Aus</em> nur für schnelle Tests.</dd>
+  </dl>
+  <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Bild folgt</span><code>04_messbereich.png</code></div><figcaption>Messbereich festlegen: nur der ruhige Himmel wird gemessen.</figcaption></figure>
+  <h3>Holy Grail: Tag ↔ Nacht</h3>
+  <p>Belichtungs- und ISO-Sprünge der Kamera erscheinen im Diagramm als Stufen – Purelapse glättet sie. Zur Kontrolle lassen sich unter <em>Weitere Kurven</em> die <b>Belichtung (EXIF)</b>, das <b>Intervall</b> und der <b>Sonnenstand</b> einblenden. Für den Sonnenstand Breiten- und Längengrad eintragen oder <em>GPS aus Bild</em> drücken; die Dämmerungsgrenzen (bürgerlich, nautisch, astronomisch) sind gute Stellen für Keyframes.</p>
+  <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Bild folgt</span><code>05_holy_grail.png</code></div><figcaption>Holy Grail: Helligkeit, EXIF-Belichtung und Sonnenstand im Diagramm.</figcaption></figure>
+  <h3>Nacht entfernen (24-Stunden-Zeitraffer)</h3>
+  <p><em>Zu dunkle Bilder auslassen</em> nimmt Bilder unterhalb einer Szenenhelligkeit aus dem Video (Vorgabe: 7 Blenden unter Tageslicht). Die Grenze steht als Linie im Diagramm und lässt sich dort verschieben; einzelne Scheinwerfer oder Wolken zerstückeln die Nacht nicht. Entflackert wird trotzdem die ganze Serie, damit die Dämmerung stimmt.</p>
+  <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Bild folgt</span><code>06_nacht_entfernen.png</code></div><figcaption>Nacht entfernen: Grenzlinie und ausgelassene Nachtstrecken.</figcaption></figure>
+  <div class="tip"><b>Faustregeln:</b> Normale Tagesserie: Gleichbleibend, 40–60 %. Sonnenuntergang: Sonnenuntergang, 50–70 %. Holy Grail mit Belichtungsstufen: Gleichbleibend oder die passende Richtung, 60–75 %. Mehr dazu unter <a href="#situationen">Situationen und Empfehlungen</a>.</div>
+</section>
+
+<section class="chapter" id="keyframes">
+  <h2>3 · Keyframes</h2>
+  <p>Ein <b>Keyframe</b> ist ein Bild, das du gestaltest – Farbe, Kontrast, Weißabgleich, Masken. Purelapse überträgt die Einstellungen weich auf alle Bilder dazwischen. Vor dem ersten und nach dem letzten Keyframe gelten dessen Einstellungen unverändert. Die Belichtung gehört dabei dem Deflicker; was du an der Belichtung eines Keyframes änderst, bleibt als Abstand erhalten.</p>
+  <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Bild folgt</span><code>07_keyframes_de.png</code></div><figcaption>Keyframes: Sterne in der Bildleiste, gestrichelte Linien im Diagramm, „★ nur Keyframes“ filtert die Bildleiste.</figcaption></figure>
+  <h3>Keyframe setzen</h3>
+  <p>Den Stern in der Bildleiste anklicken (5 Sterne) – oder in der Engine 5 Sterne vergeben. <em>★ nur Keyframes</em> zeigt nur die markierten Bilder. Nach dem Bearbeiten in der Engine <em>Bilder neu einlesen</em>.</p>
+  <div class="tip"><b>Wo Keyframes hingehören:</b> an Anfang und Ende, und überall, wo sich die Stimmung ändert – bei Sonnenuntergang z. B. zur goldenen Stunde, bei Sonnenuntergang selbst, zur blauen Stunde und in die Nacht. Lieber wenige gut gesetzte Keyframes als viele: Jeder Keyframe ist ein Punkt, an dem sich die Richtung der Übergänge ändern kann.</div>
+  <h3>Schnelleinstellungen – ohne die Engine zu öffnen</h3>
+  <p><em>Keyframe einstellen…</em> öffnet für das gewählte Bild die wichtigsten Regler: Farbtemperatur, Grünabgleich, Helligkeit, Kontrast, Lichter abdunkeln, Tiefen aufhellen, Dynamik, Sättigung, Schärfe und Entrauschen. Jeder Regler hat ein eigenes Häkchen – nur Angehaktes wird geschrieben, alles andere im Profil bleibt unberührt.</p>
+  <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Bild folgt</span><code>08_schnelleinstellungen_de.png</code></div><figcaption>Schnelleinstellungen mit echter Vorschau der Engine.</figcaption></figure>
+  <ul>
+    <li><b>Echte Vorschau:</b> Die Engine entwickelt das Bild mit den gewählten Werten, mit Histogramm und <em>Vorher zeigen</em>. Solange sie rechnet, steht eine weichgezeichnete Näherung da und der Hinweis pulsiert.</li>
+    <li><b>Automatisch optimieren:</b> misst das Bild und schlägt Werte vor – Lichter herunter, Tiefen auf, etwas Biss im Mittelton, Schärfe und Entrauschen nach ISO. Nachtszenen bleiben dunkel. Jeder Wert mit Begründung.</li>
+    <li><b>Von anderem Keyframe übernehmen</b> kopiert die Einstellungen eines anderen Keyframes.</li>
+    <li><b>Lichter-Rekonstruktion</b> gegen den rosa Sonnenball (ART und RawTherapee).</li>
+  </ul>
+  <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Bild folgt</span><code>09_echte_vorschau_puls.png</code></div><figcaption>Während die Engine rechnet: weichgezeichnete Näherung, pulsierender Hinweis.</figcaption></figure>
+  <p>Welche Regler es gibt, hängt von der Engine ab: ART und RawTherapee alle; darktable alle außer Weißabgleich und Entrauschen; RapidRAW Kontrast, Lichter, Tiefen, Dynamik, Sättigung, Entrauschen; Lightroom über die XMP-Werte.</p>
+  <h3>Star Trails zwischen zwei Keyframes <span class="neu">Nächste Version</span></h3>
+  <p>Der Zeitraffer läuft normal, ab einem Keyframe ziehen die Sterne <b>Spuren</b>, an einem zweiten hören sie auf – danach läuft das Video normal weiter. Ohne End-Keyframe bleiben die Spuren bis zum letzten Bild.</p>
+  <ol>
+    <li>Den Keyframe wählen, an dem die Spuren beginnen sollen, <em>Keyframe einstellen…</em> öffnen und im Kasten <b>Star Trails</b> „▶ Star Trails beginnen hier“ drücken. Art und Ausklingen wählen, OK.</li>
+    <li>Optional einen späteren Keyframe öffnen und „■ Star Trails enden hier“ drücken.</li>
+  </ol>
+  <dl class="einst">
+    <dt>Wachsende Spuren</dt><dd>Jedes Videobild zeigt das Hellste aller Bilder seit dem Start – die Spuren werden immer länger, bis zum klassischen Kreisbogen-Bild.</dd>
+    <dt>Kometenschweif</dt><dd>Ältere Teile der Spur verblassen gleichmäßig; die Spur hat eine feste Länge (2–1000 Bilder, Vorgabe 30) und zieht mit den Sternen mit.</dd>
+    <dt>Nach dem Ende</dt><dd>Sofort normal oder die Spuren in 1, 2, 3 oder 5 s ausblenden (Vorgabe 2 s) – ein harter Schnitt wirkt meist unruhig.</dd>
+  </dl>
+  <p>Die Einstellung gilt für den ganzen Ordner und wird mit OK gespeichert, auch wenn kein Regler angehakt ist; die Profile der Engine bleiben unberührt. Unter „Masken zwischen Keyframes“ zeigt eine Zeile Start, Ende und Zahl der Bilder. Den Start wieder lösen entfernt die Star Trails, das Ende lösen lässt sie bis zum Schluss laufen. Wirkt mit jeder Engine, in Pass 2, im JPG-Ablauf und in der Schnellvorschau.</p>
+  <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Bild folgt</span><code>17_star_trails_de.png</code></div><figcaption>Keyframe einstellen: Kasten „Star Trails“ mit Start, Ende, Art und Ausklingen.</figcaption></figure>
+  <div class="tip"><b>Für saubere Spuren:</b> Stativ fest, keine Kamerafahrt, Stabilisierung nur bei Bedarf – jede Bewegung des Bildes verwischt die Spur. Kurze Pausen zwischen den Aufnahmen (1 s) geben geschlossene Linien. Astro-Clean an, damit Flugzeuge und Satelliten keine Striche hinterlassen. Im Spurbereich ersetzt die Spur die Bewegungsunschärfe.</div>
+  <div class="warn">Rückwärts abgespielt beginnt die Spur am End-Keyframe. Liegt der Start-Keyframe außerhalb des gewählten Bildbereichs, wirkt nichts – die Zeile im Kasten Keyframes sagt es.</div>
+  <h3>Bildleiste im Look der Engine</h3>
+  <p>Keyframes zeigen in der Bildleiste schon vor Pass 2 das Bild, das die Engine daraus macht – im Hintergrund entwickelt und gespeichert. Nach Pass 2 zeigt die Bildleiste die entwickelten Bilder.</p>
+  <h3>Was weich übergeht – und was nicht</h3>
+  <p>Alle Zahlenwerte gehen weich über, bei darktable der komplette Modulstapel, bei RapidRAW auch verschachtelte Regler (HSL, Color Grading) und Kurven mit gleich vielen Punkten. Was sich nicht überblenden lässt – ein Schalter, ein Modul nur in einem Keyframe, eine Auswahlliste –, wechselt in der Mitte zwischen zwei Keyframes; Purelapse sagt vor Pass 2 im Protokoll, was das betrifft. Für einen weichen Übergang solche Einstellungen in beiden Keyframes gleich wählen.</p>
+</section>
+
+<section class="chapter" id="masken">
+  <h2>4 · Masken zwischen Keyframes führen <span class="neu">Nächste Version</span></h2>
+  <p>Masken wirken nur auf einen Teil des Bildes – etwa ein Verlauf, der die Milchstraße hervorhebt, oder ein Kreis um den Mond. Der Himmel dreht sich aber während der Serie. Purelapse kann eine Maske deshalb von Keyframe zu Keyframe <b>mitwandern</b> lassen, statt sie in der Mitte zwischen zwei Keyframes springen zu lassen.</p>
+  <h3>Gerade oder im Bogen</h3>
+  <div class="zwei">
+    <div class="karte"><h4>Gerade führen</h4><p>Ab 2 Keyframes. Die Maske fährt von Keyframe zu Keyframe auf einer Geraden. Gut für Masken, die gerade durchs Bild ziehen – eine Wolkenkante, ein Lichtkegel, eine Straße.</p></div>
+    <div class="karte"><h4>Im Bogen führen</h4><p>Ab 3 Keyframes. Die Maske läuft auf einem glatten Bogen durch alle Keyframes, bei drei Keyframes genau auf dem Kreis durch die drei Lagen. Gut für den Sternenhimmel, der sich um den Pol dreht – Milchstraße, Mond, Sternbilder.</p></div>
+  </div>
+  <p>In beiden Fällen läuft die Maske durch jeden Keyframe <b>genau dort, wo du sie gesetzt hast</b>. Drehung (auf dem kurzen Weg: 350° → 10° sind 20°), Größe und weiche Kante gehen gleichmäßig mit, bei RapidRAW auch Deckkraft, Farbe und alle Regler der Maske. Ein Pfad oder Polygon dreht sich als Ganzes mit.</p>
+  <h3>Schritt für Schritt</h3>
+  <ol class="num">
+    <li>Im ersten Keyframe in der Engine eine Maske anlegen und einstellen.</li>
+    <li>Die Maske auf die anderen Keyframes <b>kopieren</b> (nicht neu zeichnen) und dort jeweils über das Motiv schieben, drehen, in der Größe anpassen.</li>
+    <li>In Purelapse <em>Bilder neu einlesen</em>, im Schritt <em>Keyframes</em> bei <em>Masken zwischen Keyframes</em> „Gerade führen“ oder „Im Bogen führen“ wählen.</li>
+    <li>Die Zeile darunter prüfen: Jede gefundene Maske steht dort mit der Zahl ihrer Keyframes und ob sie geführt wird.</li>
+    <li><em>Maskenbahn ansehen…</em> öffnen und die Bahn kontrollieren, dann Pass 2.</li>
+  </ol>
+  <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Bild folgt</span><code>10_masken_status_de.png</code></div><figcaption>Masken zwischen Keyframes: Auswahl und Statuszeile.</figcaption></figure>
+  <h3>Maskenbahn ansehen</h3>
+  <p>Zeigt vor Pass 2 auf den Vorschaubildern, wie die Masken wandern: die Bahn gestrichelt, die Lagen in den Keyframes als Punkte und den Umriss jeder Maske im gezeigten Bild. Mit dem <b>Schieberegler</b> spulst du über die ganze Serie, mit den Pfeiltasten Bild für Bild, mit Bild auf/ab von Keyframe zu Keyframe. <em>Abspielen</em> (oder Leertaste) zeigt es als kleinen Film mit 6, 12 oder 25 Bildern/s. Gerade und Bogen lassen sich im Fenster umschalten und vergleichen.</p>
+  <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Bild folgt</span><code>11_maskenbahn.png</code></div><figcaption>Maskenbahn: Bogen durch die Keyframes, Umriss der Maske im aktuellen Bild.</figcaption></figure>
+  <h3>Welche Masken je Engine</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>Engine</th><th>Wird geführt</th><th>Bleibt stehen</th></tr></thead>
+    <tbody>
+      <tr><td>RapidRAW</td><td>radiale und lineare Masken, Rechtecke, Pfade</td><td>Pinsel, KI-Masken</td></tr>
+      <tr><td>RawTherapee</td><td>Spots der lokalen Anpassungen, Grauverlaufsfilter</td><td>–</td></tr>
+      <tr><td>ART</td><td>Bereichsmasken: Rechteck, Verlauf, Polygon</td><td>gemalte Masken</td></tr>
+      <tr><td>darktable</td><td>gezeichnete Formen: Kreis, Ellipse, Verlauf, Pfad</td><td>Pinsel, Retusche</td></tr>
+      <tr><td>Lightroom</td><td colspan="2">nicht verfügbar – Masken kommen vom näheren Keyframe</td></tr>
+    </tbody>
+  </table></div>
+  <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Bild folgt</span><code>12_maske_in_engine.png</code></div><figcaption>Beispiel RapidRAW: radiale Maske über dem Mond, in jedem Keyframe verschoben.</figcaption></figure>
+  <h3>So erkennt Purelapse dieselbe Maske</h3>
+  <ul>
+    <li><b>Kopiert:</b> an ihrer Kennung (RapidRAW, darktable), an Nummer, Name und Form (RawTherapee), an Modul und Platz (ART). Das ist der sichere Weg.</li>
+    <li><b>Einzeln gezeichnet, gleicher Name:</b> wird als dieselbe erkannt („am Namen erkannt“).</li>
+    <li><b>Anders benannt, aber in jedem Keyframe die einzige Maske ihrer Art</b> (z. B. die einzige radiale): ebenfalls dieselbe („einzige Maske dieser Art“). Sind es mehrere gleicher Art, rät Purelapse nicht.</li>
+  </ul>
+  <div class="tip"><b>Milchstraße – so geht's am saubersten:</b> drei Keyframes (Anfang, Mitte, Ende), Maske im ersten anlegen, auf die beiden anderen kopieren, jeweils auf die Milchstraße schieben und passend drehen, „Im Bogen führen“. Der mittlere Keyframe gleicht auch die Verzerrung eines Weitwinkels aus. Bei sehr langen Serien einen vierten Keyframe dazu.</div>
+  <div class="warn"><b>Grenzen:</b> Die Umrisse in der Maskenbahn sind eine Näherung ohne weiche Kanten – die Wirkung siehst du nach Pass 2. Ein RawTherapee-Spot kann nur im Bild liegen; führt der Bogen hinaus, bleibt er am Rand. Hast du in der Engine zugeschnitten oder gedreht, kann der gezeichnete Umriss etwas versetzt erscheinen; das Ergebnis der Engine stimmt trotzdem.</div>
+</section>
+
+<section class="chapter" id="pass2">
+  <h2>5 · Video rendern (Pass 2)</h2>
+  <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Bild folgt</span><code>13_video_de.png</code></div><figcaption>Video rendern: Video-Einstellungen, Effekte und Ablaufanzeige.</figcaption></figure>
+  <h3>Video</h3>
+  <dl class="einst">
+    <dt>Auflösung</dt><dd>720p bis 8K (16:9), Vorgabe 4K. Lieber in 4K rendern und später verkleinern als umgekehrt.</dd>
+    <dt>Bildrate</dt><dd>25 fps für Europa und Web, 24 fps für Kinolook, 30 fps für USA/YouTube, 50/60 fps für sehr ruhige Bewegung (braucht doppelt so viele Bilder je Sekunde Video).</dd>
+    <dt>Codec</dt><dd><b>H.264</b> spielt überall. <b>H.265</b> ist kleiner bei gleicher Qualität, <b>H.265 10 Bit</b> zeigt Himmelsverläufe ohne Stufen. <b>ProRes 422 HQ</b> für den Schnitt im Videoprogramm. Hardware-Encoder (NVIDIA, Intel QuickSync, VAAPI) sind schneller; Purelapse prüft vorher, ob sie auf deinem Rechner funktionieren.</dd>
+    <dt>Qualität</dt><dd>Visuell verlustfrei (CRF 16) zum Archivieren, <b>Hoch (CRF 20)</b> als Vorgabe, Standard und Niedrig für Vorschauen. Die geschätzte Dateigröße steht vor dem Start da.</dd>
+    <dt>Ein-/Ausblenden</dt><dd>0,5 bis 3 Sekunden aus und nach Schwarz.</dd>
+    <dt>16-Bit-Zwischenbilder</dt><dd>Die Engine entwickelt in 16 Bit, das Video wird durchgehend in 16 Bit gerechnet. Nur sinnvoll mit H.265 10 Bit oder ProRes und bei feinen Himmelsverläufen; braucht ein Vielfaches an Platz (Purelapse prüft vorher).</dd>
+  </dl>
+  <h3>Bild und Effekte</h3>
+  <dl class="einst">
+    <dt>Motion Blur</dt><dd>Mittelt 3 bis 25 Bilder – für weiche, filmische Bewegung. Wolken und Wasser 3–6, Verkehr und Menschen 6–12. Bei Sternen sparsam (höchstens 3–4), sonst verschmieren sie zu Strichen.</dd>
+    <dt>16:9 Kamerafahrt / Crop</dt><dd>Ausschnitt für das erste und das letzte Bild festlegen; dazwischen fährt die Kamera weich von A nach B. Ohne Angabe wird mittig auf 16:9 zugeschnitten. Der Ausschnitt sollte mindestens so groß sein wie die Videoauflösung.</dd>
+    <dt>Optische Stabilisierung</dt><dd>Gleicht Wackler aus (Wind, weicher Boden); kostet etwas Bildrand.</dd>
+    <dt>Denoise</dt><dd>Rauschminderung, stärker bei hohem ISO.</dd>
+    <dt>Tote / heiße Pixel</dt><dd>Bei RAW über die Engine, bei JPG über die ganze Serie – Sterne bleiben unangetastet.</dd>
+    <dt>Astro-Clean</dt><dd>Entfernt Satelliten- und Flugzeugspuren durch Vergleich mit den Nachbarbildern.</dd>
+    <dt>Telemetrie-Overlay</dt><dd>Uhrzeit, ISO, Blende, Belichtungszeit im Bild – praktisch zur Kontrolle.</dd>
+    <dt>Rückwärts rendern</dt><dd>Spielt die Serie rückwärts ab.</dd>
+  </dl>
+  <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Bild folgt</span><code>14_kamerafahrt.png</code></div><figcaption>16:9 Kamerafahrt: Start- und Endausschnitt.</figcaption></figure>
+  <h3>Speicherort und Dateiname</h3>
+  <p>Standard ist der Ordner <code>Purelapse</code> im Bilderordner. Der Name enthält Ordner, Auflösung, Bildrate und bei RAW das Kürzel der Engine, z. B. <code>Nacht01_Purelapse_2160p_25fps_RT_v2.mp4</code> (<code>AR</code> ART, <code>RT</code> RawTherapee, <code>DT</code> darktable, <code>RR</code> RapidRAW, <code>LR</code> Lightroom). Vorhandene Dateien werden nicht überschrieben, sondern als neue Version abgelegt – so kannst du Varianten vergleichen.</p>
+  <p>Ein abgebrochener Lauf setzt beim nächsten Start dort fort, wo er war; unveränderte Bilder werden nicht noch einmal entwickelt.</p>
+</section>
+
+<section class="chapter" id="vorschau">
+  <h2>6 · Vorschau und Vergleich</h2>
+  <dl class="einst">
+    <dt>⚡ Schnellvorschau</dt><dd>Ein grobes Video in Minuten aus den eingebetteten Kamerabildern, mit der Glättung aus dem Diagramm und dem gewählten Ausschnitt. Ideal, um Deflicker-Stärke und Lichtverlauf zu prüfen, bevor die Engine stundenlang rechnet.</dd>
+    <dt>Vorschau (5 Bilder)</dt><dd>Entwickelt fünf über die Serie verteilte Bilder mit allen Einstellungen – zeigt Farben und Keyframes in echter Qualität.</dd>
+    <dt>Rohfassung</dt><dd>Der Zeitraffer ganz ohne Bearbeitung, als Referenz.</dd>
+    <dt>Vergleichsvideo</dt><dd>Zwei fertige Videos nebeneinander, als geteiltes Bild oder mit <b>wandernder Grenze</b> <span class="neu">Nächste Version</span>: links bzw. oben Video A (meist die Rohfassung), rechts bzw. unten Video B (Purelapse). Die Grenze fährt links ↔ rechts, oben ↔ unten, diagonal oder kreist um die Bildmitte; Dauer einer Runde und Beschriftung beider Seiten sind einstellbar.</dd>
+  </dl>
+  <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Bild folgt</span><code>15_vergleich_dialog_de.png</code></div><figcaption>Vergleichsvideo mit wandernder Grenze: Bewegung, Dauer, Beschriftung.</figcaption></figure>
+  <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Bild folgt</span><code>16_vergleich_bild.png</code></div><figcaption>Ein Bild aus dem Vergleichsvideo: links Rohfassung, rechts Purelapse.</figcaption></figure>
+  <div class="tip"><b>Für die Rohfassung im Vergleich:</b> gleiche Auflösung und Bildrate wie das Purelapse-Video wählen – dann passen beide Bild für Bild aufeinander.</div>
+</section>
+
+<section class="chapter" id="situationen">
+  <h2>Situationen und Empfehlungen</h2>
+  <p>Ausgangspunkte, keine Gesetze – jede Serie ist anders. Mit der Schnellvorschau siehst du in Minuten, ob es passt.</p>
+  <div class="situ">
+    <article><h4>Wolken am Tag</h4><ul>
+      <li>Lichtverlauf: Gleichbleibend</li><li>Deflicker-Stärke: 30–50 %</li>
+      <li>Motion Blur: 3–5 Bilder</li><li>Keyframes: meist keine nötig</li></ul></article>
+    <article><h4>Sonnenuntergang</h4><ul>
+      <li>Lichtverlauf: Sonnenuntergang</li><li>Deflicker-Stärke: 50–70 %</li>
+      <li>Keyframes: goldene Stunde, Sonnenuntergang, blaue Stunde</li>
+      <li>Lichter-Rekonstruktion, wenn die Sonne rosa wird</li></ul></article>
+    <article><h4>Sonnenaufgang</h4><ul>
+      <li>Lichtverlauf: Sonnenaufgang</li><li>Deflicker-Stärke: 50–70 %</li>
+      <li>Keyframes: Nacht, blaue Stunde, Sonnenaufgang</li>
+      <li>Belichtung (EV) leicht senken, damit der Himmel nicht ausbrennt</li></ul></article>
+    <article><h4>Holy Grail (Tag ↔ Nacht)</h4><ul>
+      <li>Lichtverlauf: passende Richtung, bei Buckel Gleichbleibend</li><li>Deflicker-Stärke: 60–75 %</li>
+      <li>Sonnenstand einblenden, Keyframes an die Dämmerungsgrenzen</li>
+      <li>Nachkalibrierung: 2–3 Durchgänge</li></ul></article>
+    <article><h4>Milchstraße und Sterne</h4><ul>
+      <li>Lichtverlauf: Gleichbleibend</li><li>Deflicker-Stärke: 40–60 %</li>
+      <li>Masken: im Bogen, 3 Keyframes</li>
+      <li>Motion Blur höchstens 3, Astro-Clean an, Denoise an</li>
+      <li>Star Trails für einen Abschnitt: Start- und End-Keyframe, 2 s ausklingen</li></ul></article>
+    <article><h4>Stadt bei Nacht</h4><ul>
+      <li>Messbereich (ROI) auf ruhige Fläche – ohne Scheinwerfer</li><li>Deflicker-Stärke: 40–60 %</li>
+      <li>Motion Blur 6–12 für Lichtspuren</li><li>Lichter-Rekonstruktion bei Straßenlaternen</li></ul></article>
+    <article><h4>24 Stunden</h4><ul>
+      <li>Nacht entfernen, Grenze im Diagramm anpassen</li><li>Lichtverlauf: Gleichbleibend</li>
+      <li>Deflicker-Stärke: 60–75 %</li><li>Keyframes je Dämmerung</li></ul></article>
+    <article><h4>Starkes Flackern (Blende, alte Objektive)</h4><ul>
+      <li>Deflicker-Stärke: 60–80 %</li><li>Nachkalibrierung: 3 Durchgänge</li>
+      <li>Messbereich ohne bewegte Teile</li><li>Restflackern im Diagramm einblenden</li></ul></article>
+  </div>
+</section>
+
+<section class="chapter" id="leistung">
+  <h2>Große Serien und Leistung</h2>
+  <ul>
+    <li><b>Parallele Prozesse:</b> <em>Automatisch</em> richtet sich nach Kernen und Arbeitsspeicher. Mehrere Engine-Prozesse mit wenigen Kernen sind auf vielkernigen Rechnern deutlich schneller als einer mit allen.</li>
+    <li><b>Warteschlange:</b> Mehrere Ordner mit eigenen Einstellungen einreihen und über Nacht abarbeiten lassen; ein Abbruch hält den Stapel an, der nächste Start macht weiter.</li>
+    <li><b>Telegram:</b> Purelapse meldet sich, wenn ein Lauf fertig ist oder ein Fehler auftritt – mit Dauer und Restflackern.</li>
+    <li><b>Platz:</b> Die entwickelten Bilder liegen in <code>Purelapse/Deflickered_JPG</code>; mit 16-Bit-Zwischenbildern ein Vielfaches davon.</li>
+  </ul>
+</section>
+
+<section class="chapter" id="probleme">
+  <h2>Häufige Fragen und Probleme</h2>
+  <dl class="faq">
+    <dt>Das Video flackert noch leicht.</dt>
+    <dd>Restflackern im Diagramm einblenden. Nachkalibrierung auf 2–3 Durchgänge, Deflicker-Stärke etwas höher, Messbereich auf eine ruhige Fläche. Bewegte Lichter im Bild sind die häufigste Ursache.</dd>
+    <dt>In der Mitte zwischen zwei Keyframes springt etwas.</dt>
+    <dd>Eine Einstellung lässt sich nicht überblenden (Schalter, Modul nur in einem Keyframe, Kurve mit anderer Punktzahl). Das Protokoll von Pass 2 nennt sie unter „ACHTUNG“. Bei Masken: <a href="#masken">Masken führen</a> einschalten.</dd>
+    <dt>Eine Maske wird nicht geführt.</dt>
+    <dd>Die Zeile unter „Masken zwischen Keyframes“ sagt warum – meist steht die Maske in zu wenigen Keyframes hintereinander, oder es gibt in einem Keyframe mehrere Masken derselben Art mit anderen Namen. Kopieren statt neu zeichnen hilft.</dd>
+    <dt>RapidRAW: „Noch keine RapidRAW-Bearbeitung“.</dt>
+    <dd>Mindestens ein Bild der Serie muss in RapidRAW bearbeitet sein – daraus kommt der Look für alle anderen. RapidRAW ab Version 1.6.</dd>
+    <dt>Lightroom: Es passiert nichts.</dt>
+    <dd>In Lightroom vor Pass 1 <em>Metadaten in Datei speichern</em>, nach Pass 2 <em>Metadaten aus Dateien lesen</em>, dann nach <code>Purelapse/Lightroom_Export</code> exportieren und Pass 2 noch einmal starten. DNG-Dateien gehen nicht.</dd>
+    <dt>Windows: „Der Computer wurde durch Windows geschützt“.</dt>
+    <dd>Die Datei ist nicht signiert: <em>Weitere Informationen → Trotzdem ausführen</em>.</dd>
+    <dt>Wie fange ich neu an?</dt>
+    <dd><em>Zurücksetzen</em> löscht gezielt Arbeitsdateien im Bilderordner – auf Wunsch auch die Begleitdateien der Engine.</dd>
+  </dl>
+</section>
+
+<section class="chapter" id="dateien">
+  <h2>Was wo liegt</h2>
+  <ul>
+    <li><b>Neben den Bildern:</b> nur die Begleitdateien der Engine (<code>.arp</code>, <code>.pp3</code>, <code>.xmp</code>, <code>.rrdata</code>).</li>
+    <li><b>Im Unterordner <code>Purelapse</code>:</b> Videos, entwickelte Bilder (<code>Deflickered_JPG</code>), Messwerte und Protokolle.</li>
+    <li><b>Einstellungen:</b> <code>~/.config/purelapse/purelapse.json</code>, unter Windows <code>%APPDATA%\Purelapse\purelapse.json</code>.</li>
+  </ul>
+  <p class="small">Mehr Technik – Messung, Formeln, Engine-Details – steht auf der <a href="index.html#technik">Startseite unter „Technik“</a>, alle Änderungen unter <a href="versionen.html">Versionen</a>.</p>
+</section>
+
+      <p class="guide-end"><a href="#main">↑ Nach oben</a><a href="index.html">Zur Startseite</a></p>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="index.html"><img src="assets/icon.png" alt="" width="24" height="24">Purelapse</a>
+    <span>Purelapse steht unter der <a href="https://github.com/purelapse/purelapse/blob/main/LICENSE">GPL-3.0</a>. ART, RawTherapee, darktable und FFmpeg gehören ihren jeweiligen Projekten. Lightroom ist eine Marke von Adobe Inc. in den USA und/oder anderen Ländern; Purelapse ist ein unabhängiges Projekt und steht in keiner Verbindung zu Adobe.</span>
+    <nav aria-label="Links"><a href="https://github.com/purelapse/purelapse">GitHub</a><a rel="me" href="https://mastodon.social/@purelapse">Mastodon</a><a href="https://github.com/purelapse/purelapse/issues">Fehler melden</a><a href="versionen.html">Versionen</a><a href="https://github.com/purelapse/purelapse/releases">GitHub-Releases</a></nav>
+  </div>
+</footer>
+
+<script>
+document.querySelectorAll("[data-lang]").forEach(function (a) {
+  a.addEventListener("click", function () { try { localStorage.setItem("purelapse-lang", a.getAttribute("data-lang")); } catch (e) {} });
+});
+(function () {
+  var links = Array.prototype.slice.call(document.querySelectorAll(".guide-toc a"));
+  var ziele = links.map(function (a) { return document.getElementById(a.getAttribute("href").slice(1)); });
+  if (!("IntersectionObserver" in window)) return;
+  var io = new IntersectionObserver(function (eintraege) {
+    eintraege.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      links.forEach(function (a) { a.classList.toggle("on", a.getAttribute("href") === "#" + e.target.id); });
+    });
+  }, { rootMargin: "-20% 0px -70% 0px" });
+  ziele.forEach(function (z) { if (z) io.observe(z); });
+})();
+</script>
+</body>
+</html>
