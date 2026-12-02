@@ -180,7 +180,7 @@ pruef(not fen.chk_entflackern.isChecked(), "beim Zurueckkehren vergessen")
 p = fen._collect_params()
 pruef(p and p['entflackern'] is False and p['nacht_auslassen'] == [], f"Parameter: {p and p.get('entflackern')}")
 fen.chk_entflackern.setChecked(True)
-pruef(pm.ordner_optionen(orr) == {'entflackern': True, 'nacht': None}, "Standard wird nicht wieder geloescht")
+pruef(pm.ordner_optionen(orr) == {'entflackern': True, 'nacht': None, 'masken': 'aus', 'unterordner': False}, "Standard wird nicht wieder geloescht")
 # Nacht: die Kurve des Ordners kennt keine Nacht - Helligkeit nachstellen
 nn = len(fen.tiles)
 pruef(nn == 52 and len(fen.luma_history) == 52, f"Kacheln {nn}, Kurve {len(fen.luma_history)}")
@@ -214,6 +214,53 @@ pruef(not fen._nacht_staemme and not any(t.get('draussen') for t in fen.tiles), 
 pruef(not fen.nacht_linie.sichtbar and not fen._nacht_baender, "ausgeschaltet bleibt die Linie stehen")
 pruef(fen._collect_params()['nacht_auslassen'] == [], "ausgeschaltet reist die Nacht mit")
 pruef(pm.ordner_optionen(orr)['nacht'] is None, "ausgeschaltet noch gemerkt")
+
+print("=== 6. Die Nacht wird weder gemessen noch entwickelt ===")
+d100 = [f"/x/B_{i:03d}.NEF" for i in range(100)]
+weg = [pm.datei_stamm(f) for f in d100[40:90]]       # 50 Bilder Nacht
+noetig = pm.dateien_fuer_messung(d100, weg, saum=12)
+pruef([pm.datei_stamm(f) for f in noetig] ==
+      [pm.datei_stamm(f) for f in d100[:52] + d100[78:]],
+      f"Tag plus 12 Bilder Saum an jedem Nachtrand: {len(noetig)} Bilder")
+pruef(pm.dateien_fuer_messung(d100, [], saum=12) == d100, "ohne Nacht bleibt alles")
+pruef(pm.dateien_fuer_messung(d100, weg, saum=0) ==
+      [f for f in d100 if pm.datei_stamm(f) not in weg], "ohne Saum faellt die ganze Nacht weg")
+kurz = [pm.datei_stamm(f) for f in d100[40:50]]
+pruef(pm.dateien_fuer_messung(d100, kurz, saum=12) == d100,
+      "eine kurze Nacht laeuft ganz mit - der Saum deckt sie ab")
+zwei = [pm.datei_stamm(f) for f in d100[10:40] + d100[60:95]]
+n2 = [pm.datei_stamm(f) for f in pm.dateien_fuer_messung(d100, zwei, saum=5)]
+pruef(all(pm.datei_stamm(d100[i]) in n2 for i in list(range(10, 15)) + list(range(35, 40))
+          + list(range(60, 65)) + list(range(90, 95))) and pm.datei_stamm(d100[20]) not in n2,
+      f"jede von zwei Nachtstrecken bekommt ihren Saum: {len(n2)}")
+pruef(pm.datei_stamm(d100[70]) not in
+      [pm.datei_stamm(f) for f in pm.dateien_fuer_messung(d100, weg, saum=12)]
+      and pm.datei_stamm(d100[70]) in
+      [pm.datei_stamm(f) for f in pm.dateien_fuer_messung(d100, weg, saum=12,
+                                                          behalten=[pm.datei_stamm(d100[70])])],
+      "ein Keyframe mitten in der Nacht bleibt drin")
+pruef(pm.dateien_fuer_messung(d100, [pm.datei_stamm(f) for f in d100], saum=3)
+      == d100[:3] + d100[-3:], "ist alles Nacht, bleiben nur die Saeume")
+
+orn = O("nacht_sparen"); dn, _ = szene(orn, n=100, seed=11)
+lang = [pm.datei_stamm(f) for f in dn[40:90]]
+e = lauf(parameter(orn, dn, raw_mode='pass1', make_video=False, art_cli_path=RT_CLI,
+                   nacht_auslassen=lang))
+pruef(e.ok(), f"Pass 1 mit langer Nacht: {meld(e)[:120]}")
+pruef(any("26 von 100 Bildern werden weder gemessen" in z for z in e.log),
+      f"Protokoll sagt nicht, was ausgelassen wird: {[z for z in e.log if 'Nacht' in z][:2]}")
+mit_profil = {pm.datei_stamm(f) for f in dn if os.path.exists(pe.sidecar(f))}
+pruef(mit_profil == {pm.datei_stamm(f) for f in dn[:52] + dn[78:]},
+      f"Profile nur fuer die noetigen Bilder: {len(mit_profil)}")
+pruef(len(pm.load_base_ev(orn)) == 74, f"Basiswerte: {len(pm.load_base_ev(orn))}")
+e = lauf(parameter(orn, dn, raw_mode='pass2', art_cli_path=RT_CLI, nacht_auslassen=lang,
+                   calib_rounds=1))
+pruef(e.ok(), f"Pass 2 mit langer Nacht: {meld(e)[:150]}")
+entw2 = {pm.datei_stamm(x) for x in os.listdir(pm.zwischen_ordner(orn)) if x.lower().endswith(".jpg")}
+pruef(entw2 == {pm.datei_stamm(f) for f in dn[:52] + dn[78:]},
+      f"entwickelt werden nur die noetigen Bilder: {len(entw2)}")
+v = videos(orn)
+pruef(v and video_flackern(v[-1])[1] == 50, f"im Video nur der Tag: {video_flackern(v[-1])[1] if v else None}")
 
 print(f"\n{OK} Pruefungen bestanden, {FEHL} fehlgeschlagen")
 sys.exit(1 if FEHL else 0)

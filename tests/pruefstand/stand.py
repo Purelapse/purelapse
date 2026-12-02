@@ -22,6 +22,10 @@ os.makedirs(HEIM, exist_ok=True)
 import site
 os.environ.setdefault("PYTHONUSERBASE", site.getuserbase())
 os.environ["HOME"] = HEIM
+# Zwischenspeicher (cache_ordner) ebenfalls in die Pruefumgebung, damit
+# keine Pruefung in den echten Cache des Rechners schreibt.
+os.environ["XDG_CACHE_HOME"] = os.path.join(HEIM, ".cache")
+os.environ["LOCALAPPDATA"] = os.path.join(HEIM, "AppData")
 # Basisprofile frueherer Laeufe weg: sie stammen von der nachgebauten
 # Engine, wie sie DAMALS war. Kennt die heutige ein Werkzeug mehr, fehlte
 # es sonst im Profil, und die Pruefung liefe gegen einen alten Stand.

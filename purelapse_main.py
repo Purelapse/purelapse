@@ -37,9 +37,11 @@ import multiprocessing
 import concurrent.futures
 from collections import deque
 import json
+import sqlite3
 import hashlib
 import threading
 import contextlib
+import functools
 import re
 import html
 import datetime
@@ -65,7 +67,7 @@ import purelapse_design as design
 # === VERSIONSNUMMER ===
 # "-beta": oeffentliche Testversion. Fuer die erste stabile Ausgabe das
 # Anhaengsel entfernen (siehe CHANGELOG.md).
-VERSION = "2.47.0-beta"
+VERSION = "2.48.0-beta"
 # ======================
 
 # Startbild und Endbild je Ordner: was davor und danach liegt, bleibt im
@@ -86,6 +88,21 @@ def speichere_bereich(ordner, start, ende):
     konfig_setzen('bereiche', d)
 
 
+def bild_name(pfad, wurzel=None):
+    """Der Name eines Bildes, wie ihn die Bildleiste zeigt und merkt: mit
+    Unterordnern der Weg ab dem gewaehlten Ordner, sonst der Dateiname."""
+    name = str(pfad)
+    wurzel = STAMM_WURZEL if wurzel is None else wurzel
+    if wurzel and os.path.isabs(name):
+        try:
+            rel = os.path.relpath(name, wurzel)
+            if not rel.startswith(".."):
+                return rel.replace(os.sep, "/")
+        except ValueError:
+            pass
+    return os.path.basename(name)
+
+
 def bereich_anwenden(files, start_name, end_name):
     """
     Schneidet eine Dateiliste auf Startbild bis Endbild zu.
@@ -95,7 +112,7 @@ def bereich_anwenden(files, start_name, end_name):
     n = len(files)
     if n == 0:
         return [], 0, -1
-    namen = [os.path.basename(f) for f in files]
+    namen = [bild_name(f) for f in files]
     a = namen.index(start_name) if start_name in namen else 0
     b = namen.index(end_name) if end_name in namen else n - 1
     if a > b:
@@ -109,8 +126,37 @@ def bereich_anwenden(files, start_name, end_name):
 #  Beides gehoert zur Aufnahme, nicht zum Programm: ein 24-Stunden-Zeitraffer
 #  will die Nacht los sein, der Sonnenuntergang daneben nicht.
 # ==========================================================================
+# Welche Masken je Engine gefuehrt werden (Schalter, Statuszeile, Protokoll)
+MASKEN_ARTEN = {
+    'rr': ("radiale und lineare Masken, Rechtecke und Pfade",
+           "radial and linear masks, rectangles and paths"),
+    'rt': ("Spots der lokalen Anpassungen und der Verlaufsfilter",
+           "spots of the local adjustments and the graduated filter"),
+    'art': ("Bereichsmasken: Rechteck, Verlauf und Polygon",
+            "area masks: rectangle, gradient and polygon"),
+    'dt': ("gezeichnete Formen: Kreis, Ellipse, Verlauf und Pfad",
+           "drawn shapes: circle, ellipse, gradient and path"),
+    'lr': ("–", "–"),
+}
+
+
+def bild_masse(pfad):
+    """(Breite, Hoehe) eines RAWs, wie es entwickelt herauskommt (Hochformat
+    gedreht); None, wenn es sich nicht lesen laesst."""
+    try:
+        with rawpy.imread(pfad) as raw:
+            w, h = int(raw.sizes.width), int(raw.sizes.height)
+            if getattr(raw.sizes, 'flip', 0) in (5, 6):
+                w, h = h, w
+            return (w, h) if w > 0 and h > 0 else None
+    except Exception:
+        return None
+
+
 def ordner_optionen(ordner):
-    """{'entflackern': bool, 'nacht': Grenze in EV oder None} fuer einen Ordner."""
+    """{'entflackern': bool, 'nacht': Grenze in EV oder None,
+    'masken': 'aus' | 'gerade' | 'bogen', 'unterordner': bool}
+    fuer einen Ordner."""
     alle = konfig_lesen('ordner_optionen', standard={})
     d = alle.get(ordner) if isinstance(alle, dict) else None
     d = d if isinstance(d, dict) else {}
@@ -119,20 +165,29 @@ def ordner_optionen(ordner):
         nacht = None if nacht is None else float(nacht)
     except (TypeError, ValueError):
         nacht = None
-    return {'entflackern': bool(d.get('entflackern', True)), 'nacht': nacht}
+    masken = d.get('masken', 'aus')
+    return {'entflackern': bool(d.get('entflackern', True)), 'nacht': nacht,
+            'masken': masken if masken in MASKEN_MODI else 'aus',
+            'unterordner': bool(d.get('unterordner', False))}
 
 
-def ordner_optionen_setzen(ordner, entflackern=True, nacht=None):
+def ordner_optionen_setzen(ordner, entflackern=True, nacht=None, masken='aus',
+                           unterordner=False):
     """Merkt sich die Einstellungen; Standardwerte werden nicht gespeichert."""
     if not ordner:
         return
     alle = konfig_lesen('ordner_optionen', standard={})
     alle = dict(alle) if isinstance(alle, dict) else {}
-    if entflackern and nacht is None:
+    masken = masken if masken in MASKEN_MODI else 'aus'
+    if entflackern and nacht is None and masken == 'aus' and not unterordner:
         alle.pop(ordner, None)
     else:
         alle[ordner] = {'entflackern': bool(entflackern),
                         'nacht': None if nacht is None else round(float(nacht), 2)}
+        if masken != 'aus':
+            alle[ordner]['masken'] = masken
+        if unterordner:
+            alle[ordner]['unterordner'] = True
     konfig_setzen('ordner_optionen', alle)
 
 
@@ -248,9 +303,69 @@ def nacht_strecken(maske):
     return out
 
 
-def datei_stamm(pfad):
-    """Dateiname ohne Ordner und Endung - verbindet RAW, Sidecar und JPG."""
+# --------------------------------------------------------------------------
+#  KENNUNG EINES BILDES
+#
+#  Purelapse spricht jedes Bild ueber eine Kennung an: sie verbindet RAW,
+#  Begleitdatei, Zwischenbild, Kachel, Keyframe, Nacht und Messwert. Solange
+#  alle Bilder in einem Ordner liegen, ist das der Dateiname ohne Endung.
+#
+#  Werden Unterordner einbezogen, reicht der Name nicht mehr: Kameras
+#  nummerieren in jedem Ordner von vorne, und zwei DSC_0001 waeren dann ein
+#  und dasselbe Bild. Dann ist die Kennung der Weg ab dem gewaehlten Ordner
+#  ("100/DSC_0001"), und die entwickelten Zwischenbilder liegen in genauso
+#  benannten Unterordnern. Welcher Ordner die Wurzel ist, steht in
+#  STAMM_WURZEL - gesetzt beim Oeffnen des Ordners und zu Beginn eines
+#  Laufs, so wie die eingestellte Engine (set_engine).
+# --------------------------------------------------------------------------
+STAMM_WURZEL = None
+
+
+def stamm_wurzel_setzen(ordner):
+    """Setzt die Wurzel der Kennungen (None: nur Dateinamen)."""
+    global STAMM_WURZEL
+    STAMM_WURZEL = os.path.abspath(ordner) if ordner else None
+
+
+def nur_name(pfad):
+    """Dateiname ohne Ordner und Endung - fuer flache Ablagen (etwa den
+    Arbeitsordner der Bildleiste), die nie Unterordner haben."""
     return os.path.splitext(os.path.basename(str(pfad)))[0]
+
+
+def datei_stamm(pfad, wurzel=None):
+    """
+    Die Kennung eines Bildes (siehe oben): ohne Unterordner der Dateiname
+    ohne Endung, mit Unterordnern der Weg ab der Wurzel.
+
+    wurzel: ausdruecklich ein anderer Bezugsordner - etwa der Ordner der
+    Zwischenbilder, wenn die Kennung eines entwickelten Bildes gesucht ist.
+    False heisst: nur der Dateiname.
+    """
+    name = os.path.splitext(str(pfad))[0]
+    wurzel = STAMM_WURZEL if wurzel is None else wurzel
+    if not wurzel:
+        return os.path.basename(name)
+    if not os.path.isabs(name):
+        # Schon ein Weg ab der Wurzel (etwa der Name einer Kachel)
+        return name.replace(os.sep, "/")
+    try:
+        rel = os.path.relpath(name, wurzel)
+    except ValueError:                      # anderes Laufwerk unter Windows
+        return os.path.basename(name)
+    if rel.startswith(".."):
+        return os.path.basename(name)
+    return rel.replace(os.sep, "/")
+
+
+def kennung_datei(ordner, kennung, endung):
+    """Der Weg zu einer Datei mit dieser Kennung - mit Unterordner, wenn
+    die Kennung einen nennt. Legt den Unterordner bei Bedarf an."""
+    pfad = os.path.join(ordner, *kennung.split("/")) + endung
+    unter = os.path.dirname(pfad)
+    if unter and unter != ordner:
+        os.makedirs(unter, exist_ok=True)
+    return pfad
 
 
 def ohne_nacht(files, auslassen):
@@ -259,6 +374,37 @@ def ohne_nacht(files, auslassen):
     if not weg:
         return list(files)
     return [f for f in files if datei_stamm(f) not in weg]
+
+
+NACHT_SAUM = 12          # Bilder je Nachtrand, die noch mitlaufen
+
+
+def dateien_fuer_messung(files, auslassen, saum=NACHT_SAUM, behalten=None):
+    """
+    Die Bilder, die gemessen und entwickelt werden muessen.
+
+    Was als Nacht aus dem Video faellt, braucht auch keine Messung und
+    keine Entwicklung - bei einer langen Nacht ist das der groesste Teil
+    der Serie. Nur ein Saum von 'saum' Bildern an jedem Rand einer
+    Nachtstrecke laeuft mit: an ihm haengt die geglaettete Zielkurve in
+    der Daemmerung, sonst knickte sie am Schnitt ab. Keyframes bleiben
+    immer drin ('behalten': Dateistaemme).
+    """
+    weg = set(auslassen or ())
+    if not weg:
+        return list(files)
+    maske = np.array([datei_stamm(f) in weg for f in files], dtype=bool)
+    noetig = ~maske
+    saum = max(0, int(saum))
+    for a, b in nacht_strecken(maske):
+        if saum:
+            noetig[a:min(b + 1, a + saum)] = True
+            noetig[max(a, b - saum + 1):b + 1] = True
+    for stamm in (behalten or ()):
+        for i, f in enumerate(files):
+            if datei_stamm(f) == stamm:
+                noetig[i] = True
+    return [f for f, k in zip(files, noetig) if k]
 
 # ==========================================================================
 #  RAW-FORMATE
@@ -289,29 +435,96 @@ def ohne_doppelte(pfade):
     return sorted(out)
 
 
-def bilder_suchen(ordner, endungen):
-    """Alle Dateien mit den Endungen (klein und gross), ohne Doppelte."""
+def eigener_ordner(name):
+    """Ordner, die Purelapse selbst anlegt (oder die nichts zu suchen
+    haben): sie werden beim Blick in die Unterordner uebersprungen."""
+    n = name.lower()
+    return (n == PL_ORDNER.lower() or n == ZWISCHEN_ORDNER.lower()
+            or n.startswith(".") or n == "__macosx")
+
+
+def bilder_suchen(ordner, endungen, tief=False):
+    """
+    Alle Dateien mit den Endungen (klein und gross), ohne Doppelte.
+
+    tief=True sieht auch in die Unterordner. Was Purelapse selbst angelegt
+    hat - der Purelapse-Ordner mit den entwickelten Zwischenbildern und
+    den Videos - bleibt aussen vor, sonst kaemen die eigenen Ergebnisse
+    als neue Bilder zurueck. Sortiert wird ueber den ganzen Pfad: die
+    Bilder eines Unterordners bleiben in ihrer Reihenfolge beieinander.
+    """
+    endungen = tuple(e.lower() for e in endungen)
+    if not tief:
+        out = []
+        for ext in endungen:
+            out += glob.glob(os.path.join(ordner, "*" + ext))
+            out += glob.glob(os.path.join(ordner, "*" + ext.upper()))
+        return ohne_doppelte(out)
     out = []
-    for ext in endungen:
-        out += glob.glob(os.path.join(ordner, "*" + ext.lower()))
-        out += glob.glob(os.path.join(ordner, "*" + ext.upper()))
+    for wurzel, unter, dateien in os.walk(ordner):
+        unter[:] = sorted(u for u in unter if not eigener_ordner(u))
+        for n in dateien:
+            if os.path.splitext(n)[1].lower() in endungen:
+                out.append(os.path.join(wurzel, n))
     return ohne_doppelte(out)
 
 
-def find_jpg_files(target_dir):
+def find_jpg_files(target_dir, tief=False):
     """Alle JPG-Dateien eines Ordners."""
-    return bilder_suchen(target_dir, (".jpg",))
+    return bilder_suchen(target_dir, (".jpg",), tief)
 
 
-def find_raw_files(target_dir):
+def find_raw_files(target_dir, tief=False):
     """Alle RAW-Dateien eines Ordners, unabhaengig vom Kamerahersteller."""
-    return bilder_suchen(target_dir, RAW_EXTS)
+    return bilder_suchen(target_dir, RAW_EXTS, tief)
+
+
+def bilder_unten(ordner, zeit=1.5, grenze=50000):
+    """
+    Wie viele Bilder liegen in den Unterordnern? (Anzahl, vollstaendig)
+
+    Fuer den Hinweis "hier nichts, aber unten etwas": ein Ordner, in dem
+    nur die Unterordner die Bilder haben, sieht sonst leer aus. Gezaehlt
+    wird mit Zeitlimit - bei zehntausenden Bildern auf einer langsamen
+    Platte soll niemand warten.
+    """
+    ende = time.monotonic() + float(zeit)
+    endungen = tuple(e.lower() for e in RAW_EXTS) + (".jpg",)
+    n = 0
+    for wurzel, unter, dateien in os.walk(ordner):
+        if wurzel == ordner:
+            unter[:] = sorted(u for u in unter if not eigener_ordner(u))
+            continue
+        unter[:] = sorted(u for u in unter if not eigener_ordner(u))
+        for name in dateien:
+            if name.lower().endswith(endungen):
+                n += 1
+        if n >= grenze or time.monotonic() > ende:
+            return n, False
+    return n, True
+
+
+def doppelte_namen(files):
+    """
+    {Dateiname: [Pfade]} fuer Namen, die mehrfach vorkommen.
+
+    Purelapse spricht jedes Bild ueber seinen Dateinamen an - das
+    entwickelte Zwischenbild, der Keyframe, die Nacht. Zwei Bilder
+    gleichen Namens aus verschiedenen Unterordnern wuerden einander
+    ueberschreiben; deshalb wird davor gewarnt, bevor etwas laeuft.
+    """
+    nach_namen = {}
+    for f in files:
+        nach_namen.setdefault(nur_name(f).lower(), []).append(f)
+    return {k: v for k, v in nach_namen.items() if len(v) > 1}
 
 def find_original_raw(target_dir, stem):
-    """Sucht zu einem Dateinamen-Stamm (ohne Endung) die zugehoerige RAW-Datei."""
+    """Sucht zu einer Kennung (Dateiname ohne Endung, mit Unterordnern
+    "100/DSC_0001") die zugehoerige RAW-Datei."""
+    teile = str(stem).split("/")
     for ext in RAW_EXTS:
         for e in (ext, ext.upper()):
-            p = os.path.join(target_dir, stem + e)
+            p = os.path.join(target_dir, *teile[:-1], teile[-1] + e)
             if os.path.exists(p):
                 return p
     return os.path.join(target_dir, stem + ".NEF")  # Fallback wie zuvor
@@ -645,6 +858,46 @@ def maske_weich(ev, radius, eps=0.25):
             + cv2.boxFilter(b, -1, k)).astype(np.float32)
 
 
+def bild_roh(pfad):
+    """
+    Die Bytes einer Bilddatei als Array fuer cv2.imdecode - oder None.
+
+    Eine fehlende, leere oder unlesbare Datei ergibt None. Ohne diese
+    Pruefung bricht cv2.imdecode in OpenCV 5 mit einer Zusicherung ab
+    ("!buf.empty()"), waehrend es in OpenCV 4 noch None lieferte - eine
+    einzige kaputte Datei wuerde sonst einen ganzen Lauf beenden.
+    """
+    try:
+        roh = np.fromfile(pfad, dtype=np.uint8)
+    except (OSError, ValueError):
+        return None
+    return roh if roh.size else None
+
+
+def bild_dekodieren(roh, flags=cv2.IMREAD_COLOR):
+    """
+    Bild aus Bytes oder Array - oder None, wenn nichts zu holen ist.
+    Nimmt auch die eingebetteten Vorschauen aus RAW-Dateien an.
+    """
+    if roh is None:
+        return None
+    if isinstance(roh, (bytes, bytearray, memoryview)):
+        if len(roh) == 0:
+            return None
+        roh = np.frombuffer(roh, np.uint8)
+    if getattr(roh, 'size', 0) == 0:
+        return None
+    try:
+        return cv2.imdecode(roh, flags)
+    except cv2.error:
+        return None
+
+
+def bild_datei_lesen(pfad, flags=cv2.IMREAD_COLOR):
+    """Bilddatei als BGR-Array - oder None, wenn sie nicht lesbar ist."""
+    return bild_dekodieren(bild_roh(pfad), flags)
+
+
 def tiefen_lichter(linear, tiefen=0.0, lichter=0.0):
     """Hellt Tiefen auf und dunkelt Lichter ab - lokal, ueber eine Maske."""
     b = np.asarray(linear, dtype=np.float32)
@@ -759,8 +1012,7 @@ def vorschau_basis_pegel(pfad, breite=VORSCHAU_BREITE):
                                       output_bps=16)
             bild = roh.astype(np.float32) / 65535.0
         else:
-            roh = cv2.imdecode(np.fromfile(pfad, dtype=np.uint8),
-                               cv2.IMREAD_COLOR)
+            roh = bild_datei_lesen(pfad, cv2.IMREAD_COLOR)
             if roh is None:
                 return None, 0.0
             # srgb_to_linear() arbeitet mit einer Tabelle und erwartet
@@ -2238,7 +2490,7 @@ def load_preview_image(filepath, max_width=None):
                                       no_auto_bright=True)
             img = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
         else:
-            img = cv2.imdecode(np.fromfile(filepath, dtype=np.uint8), cv2.IMREAD_COLOR)
+            img = bild_datei_lesen(filepath, cv2.IMREAD_COLOR)
     except Exception:
         return None
     if img is None:
@@ -2255,7 +2507,7 @@ def save_last_path(path):
     konfig_setzen('letzter_ordner', path)
 
 def get_brightness_jpg(filepath, roi_rel=None):
-    img = cv2.imdecode(np.fromfile(filepath, dtype=np.uint8), cv2.IMREAD_COLOR)
+    img = bild_datei_lesen(filepath, cv2.IMREAD_COLOR)
     if img is None:
         return None
     if roi_rel:
@@ -2655,8 +2907,7 @@ def schnell_bild_laden(pfad, breite, roi_rel=None):
                 try:
                     th = raw.extract_thumb()
                     if th.format == rawpy.ThumbFormat.JPEG:
-                        img = cv2.imdecode(np.frombuffer(th.data, np.uint8),
-                                           cv2.IMREAD_REDUCED_COLOR_2)
+                        img = bild_dekodieren(th.data, cv2.IMREAD_REDUCED_COLOR_2)
                     else:
                         img = cv2.cvtColor(th.data, cv2.COLOR_RGB2BGR)
                 except Exception:
@@ -2664,10 +2915,10 @@ def schnell_bild_laden(pfad, breite, roi_rel=None):
                                           no_auto_bright=True)
                     img = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
         else:
-            daten = np.fromfile(pfad, dtype=np.uint8)
-            img = cv2.imdecode(daten, cv2.IMREAD_REDUCED_COLOR_2)
+            daten = bild_roh(pfad)
+            img = bild_dekodieren(daten, cv2.IMREAD_REDUCED_COLOR_2)
             if img is not None and img.shape[1] < breite:
-                img = cv2.imdecode(daten, cv2.IMREAD_COLOR)
+                img = bild_dekodieren(daten, cv2.IMREAD_COLOR)
     except Exception:
         img = None
     if img is None or img.size == 0:
@@ -2700,43 +2951,303 @@ def helligkeit_lut(faktor):
     return np.clip(s * 255.0 + 0.5, 0, 255).astype(np.uint8)
 
 
-def process_single_thumb(args):
-    f, roi_rel = args
-    img = None
-    is_raw = is_raw_file(f)
+def bild_fuer_kachel(f):
+    """
+    Das Bild fuer die Bildleiste, so klein wie moeglich gelesen.
+
+    RAW: das eingebettete Kamera-JPEG. Es ist meist so gross wie die
+    Aufnahme selbst (4288 x 2848); entpackt wird es deshalb nur in
+    Viertelgroesse - das ist dreimal schneller und immer noch weit mehr,
+    als die 128 Bildpunkte breite Kachel braucht. Nur wenn die Kamera ein
+    winziges Vorschaubild eingebettet hat, wird noch einmal ganz gelesen.
+    """
     try:
-        if is_raw:
+        if is_raw_file(f):
             with rawpy.imread(f) as raw:
                 try:
                     thumb = raw.extract_thumb()
-                    if thumb.format == rawpy.ThumbFormat.JPEG:
-                        img = cv2.imdecode(np.frombuffer(thumb.data, np.uint8), cv2.IMREAD_COLOR)
-                    else:
-                        img = cv2.cvtColor(thumb.data, cv2.COLOR_RGB2BGR)
+                    if thumb.format != rawpy.ThumbFormat.JPEG:
+                        return cv2.cvtColor(thumb.data, cv2.COLOR_RGB2BGR)
+                    roh = thumb.data
+                    img = bild_dekodieren(roh, cv2.IMREAD_REDUCED_COLOR_4)
+                    if img is None or img.shape[1] < KACHEL_BREITE or img.shape[0] < KACHEL_HOEHE:
+                        img = bild_dekodieren(roh, cv2.IMREAD_COLOR)
+                    return img
                 except Exception:
                     rgb = raw.postprocess(use_camera_wb=True, half_size=True, no_auto_bright=True)
-                    img = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
-        else:
-            img = cv2.imdecode(np.fromfile(f, dtype=np.uint8), cv2.IMREAD_COLOR)
+                    return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+        roh = bild_roh(f)
+        img = bild_dekodieren(roh, cv2.IMREAD_REDUCED_COLOR_4)
+        if img is None or img.shape[1] < KACHEL_BREITE or img.shape[0] < KACHEL_HOEHE:
+            img = bild_dekodieren(roh, cv2.IMREAD_COLOR)
+        return img
+    except Exception:
+        return None
+
+
+def kachel_aus_klein(img_small, roi_rel, is_kf, werte=None):
+    """
+    Kachel und Messwerte aus dem schon verkleinerten Bild (128 x 85).
+    'werte' sind die beim ersten Lesen gemessenen Zahlen; fehlen sie -
+    etwa weil der Messbereich inzwischen ein anderer ist -, werden sie
+    aus dem kleinen Bild neu gerechnet.
+    """
+    combined_img, rgb_img, klein, (b_mean, g_mean, r_mean) = kachel_bauen(img_small, roi_rel)
+    if werte is None:
+        luma = 0.2989 * r_mean + 0.5870 * g_mean + 0.1140 * b_mean
+        werte = {
+            # Farbstich in den Lichtern schon beim Einlesen messen - das
+            # kostet auf dem 128er Vorschaubild nichts und zeigt, ob das
+            # Problem die ganze Sequenz betrifft oder nur ein paar Bilder.
+            'hl_bunt': float(lichter_farbstich(rgb_img, linear=False)[0]),
+            'luma': float(luma),
+            'wb': float(np.log2(max(r_mean, 1e-3) / max(b_mean, 1e-3))),
+            'clip': ausgebrannt_anteil(klein),
+        }
+    daten = dict(werte)
+    daten['kf'] = bool(is_kf)
+    return combined_img, daten
+
+
+def process_single_thumb(args):
+    """
+    (Datei, Kachel, Messwerte, kleines Bild) fuer die Bildleiste.
+
+    Liegt das Bild schon im Zwischenspeicher (vierter Wert der Aufgabe),
+    wird es von dort genommen - dann faellt das Lesen der RAW-Datei weg
+    und das kleine Bild muss nicht noch einmal gemerkt werden.
+    """
+    f, roi_rel = args[0], args[1]
+    is_kf = args[2] if len(args) > 2 else None
+    eintrag = args[3] if len(args) > 3 else None
+    if is_kf is None:
+        is_kf = check_is_keyframe(sidecar(f))
+    if eintrag is not None:
+        kachel, daten = vorschau_aus_speicher(eintrag, roi_rel, is_kf)
+        if kachel is not None:
+            return f, kachel, daten, None
+    img = bild_fuer_kachel(f)
+    if img is None:
+        return f, None, None, None
+    klein = cv2.resize(img, (KACHEL_BREITE, KACHEL_HOEHE), interpolation=cv2.INTER_AREA)
+    combined_img, daten = kachel_aus_klein(klein, roi_rel, is_kf)
+    return f, combined_img, daten, klein
+
+
+def video_eckdaten(pfad):
+    """
+    (Breite, Hoehe, Bilder je Sekunde, Dauer in s) eines Videos, gelesen aus
+    der Meldung von "ffmpeg -i" (ffprobe ist nicht ueberall dabei).
+    None, wenn kein Videostrom zu finden ist. Dauer 0.0, wenn unbekannt.
+    """
+    try:
+        r = subprocess.run([FFMPEG_BIN, "-hide_banner", "-i", pfad],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           timeout=30, **OHNE_FENSTER)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    text = r.stderr.decode("utf-8", "ignore")
+    zeile = next((z for z in text.splitlines() if "Video:" in z), None)
+    if not zeile:
+        return None
+    m = re.search(r"[ ,](\d{2,5})x(\d{2,5})[ ,\[]", zeile + " ")
+    if not m:
+        return None
+    w, h = int(m.group(1)), int(m.group(2))
+    fps = 25.0
+    for muster in (r"([\d.]+) fps", r"([\d.]+)k? tbr"):
+        mf = re.search(muster, zeile)
+        if mf:
+            try:
+                fps = float(mf.group(1)) or fps
+                break
+            except ValueError:
+                pass
+    dauer = 0.0
+    md = re.search(r"Duration: (\d+):(\d+):([\d.]+)", text)
+    if md:
+        dauer = int(md.group(1)) * 3600 + int(md.group(2)) * 60 + float(md.group(3))
+    return w, h, fps, dauer
+
+
+WANDER_RAND = 0.05
+WANDER_ARTEN = ('lr', 'ou', 'diag', 'kreis')
+
+
+def wander_linie(art, t, periode, breite, hoehe, rand=WANDER_RAND):
+    """
+    Lage der wandernden Grenze zur Zeit t (s) als (Punkt, Normale): Video A
+    liegt auf der Seite, wo (p - Punkt) . Normale < 0 ist.
+
+    'lr'     senkrechte Linie, faehrt links <-> rechts (A links)
+    'ou'     waagrechte Linie, faehrt oben <-> unten (A oben)
+    'diag'   Linie parallel zur Bilddiagonale von links unten nach rechts
+             oben, faehrt von links oben nach rechts unten (A links oben)
+    'kreis'  Linie durch die Bildmitte, dreht sich einmal je Periode
+             (im Uhrzeigersinn; zu Beginn senkrecht, A links)
+
+    Die fahrenden Arten starten in der Mitte und kehren 'rand' vor dem Rand
+    um - sinusfoermig, an den Umkehrpunkten langsam und ohne Ruck. Eine
+    Periode ist einmal hin und zurueck bzw. eine Umdrehung.
+    """
+    phase = 2.0 * math.pi * t / max(periode, 0.1)
+    s = rand + (0.5 + 0.5 * math.sin(phase)) * (1.0 - 2.0 * rand)
+    if art == 'ou':
+        return (breite / 2.0, s * hoehe), (0.0, 1.0)
+    if art == 'diag':
+        laenge = math.hypot(breite, hoehe)
+        return (s * breite, s * hoehe), (hoehe / laenge, breite / laenge)
+    if art == 'kreis':
+        return (breite / 2.0, hoehe / 2.0), (math.cos(phase), math.sin(phase))
+    return (s * breite, hoehe / 2.0), (1.0, 0.0)
+
+
+def grenze_x(t, periode, breite, rand=WANDER_RAND):
+    """x der senkrechten Grenze ('lr') zur Zeit t - ganzzahlig."""
+    (x, _y), _n = wander_linie('lr', t, periode, breite, 1, rand)
+    return int(round(x))
+
+
+_UMLAUTE = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe",
+                          "Ü": "Ue", "ß": "ss", "„": '"', "“": '"', "”": '"',
+                          "–": "-", "—": "-", "…": "..."})
+
+
+@functools.lru_cache(maxsize=16)
+def wander_etikett(text, pixel):
+    """
+    Die Schrift einer Beschriftung als Deckungsmaske (float32, 0..1), etwa
+    'pixel' Punkte hoch, mit Innenabstand - der Kasten ist die ganze Maske.
+    Gezeichnet mit Qt (jede Schrift, Umlaute); geht das nicht, mit
+    OpenCV (Umlaute umschrieben).
+    """
+    innen = max(4, int(round(pixel * 0.4)))
+    try:
+        font = QtGui.QFont()
+        font.setPixelSize(int(pixel))
+        font.setBold(True)
+        fm = QtGui.QFontMetrics(font)
+        tw = int(fm.horizontalAdvance(text)) if hasattr(fm, 'horizontalAdvance') \
+            else int(fm.width(text))
+        th = int(fm.height())
+        bw, bh = tw + 2 * innen, th + 2 * innen
+        img = QtGui.QImage(bw, bh, QtGui.QImage.Format_Grayscale8)
+        img.fill(0)
+        maler = QtGui.QPainter(img)
+        maler.setRenderHint(QtGui.QPainter.Antialiasing, True)
+        maler.setRenderHint(QtGui.QPainter.TextAntialiasing, True)
+        maler.setFont(font)
+        maler.setPen(QtGui.QColor(255, 255, 255))
+        maler.drawText(innen, innen + int(fm.ascent()), text)
+        maler.end()
+        zeile = img.bytesPerLine()
+        roh = np.frombuffer(img.constBits().asstring(zeile * bh), np.uint8)
+        maske = roh.reshape(bh, zeile)[:, :bw].astype(np.float32) / 255.0
+        if maske.shape == (bh, bw) and maske.max() > 0.5:
+            return maske
     except Exception:
         pass
-    if img is None:
-        return f, None, None
-    combined_img, rgb_img, img_small, (b_mean, g_mean, r_mean) = kachel_bauen(img, roi_rel)
-    luma = 0.2989 * r_mean + 0.5870 * g_mean + 0.1140 * b_mean
-    is_kf = check_is_keyframe(sidecar(f))
-    # Farbstich in den Lichtern schon beim Einlesen messen - das kostet
-    # auf dem 128er Vorschaubild nichts und zeigt, ob das Problem die
-    # ganze Sequenz betrifft oder nur ein paar Bilder.
-    hl_bunt = lichter_farbstich(rgb_img, linear=False)[0]
-    daten = {
-        'hl_bunt': float(hl_bunt),
-        'luma': float(luma),
-        'kf': bool(is_kf),
-        'wb': float(np.log2(max(r_mean, 1e-3) / max(b_mean, 1e-3))),
-        'clip': ausgebrannt_anteil(img_small),
-    }
-    return f, combined_img, daten
+    schrift = cv2.FONT_HERSHEY_SIMPLEX
+    t_ = text.translate(_UMLAUTE).encode("ascii", "replace").decode("ascii")
+    groesse = pixel / 30.0
+    dicke = max(1, int(round(pixel / 15.0)))
+    (tw, th), grund = cv2.getTextSize(t_, schrift, groesse, dicke)
+    ebene = np.zeros((th + grund + 2 * innen, tw + 2 * innen), np.uint8)
+    cv2.putText(ebene, t_, (innen, innen + th), schrift, groesse, 255, dicke, cv2.LINE_AA)
+    return ebene.astype(np.float32) / 255.0
+
+
+def wander_bild(a, b, linie, texte=("Rohfassung", "Purelapse"), art='lr'):
+    """
+    Setzt ein Bild des Vergleichs zusammen: auf der einen Seite der Linie
+    Bild a, auf der anderen Bild b (siehe wander_linie), an der Grenze eine
+    helle Linie mit dunklem Saum (sichtbar vor hellem wie dunklem Himmel).
+    'linie' ist (Punkt, Normale) oder - wie frueher - nur die x-Lage einer
+    senkrechten Grenze.
+
+    Beschriftung: bei 'lr' oben links / oben rechts, bei 'ou' oben links /
+    unten links, bei 'diag' oben links / unten rechts, bei 'kreis' in der
+    Mitte der jeweiligen Haelfte (wandert mit). Ragt ein Kasten an die
+    Grenze heran, blendet er weich aus.
+    """
+    h, w = a.shape[:2]
+    if not isinstance(linie, tuple):
+        linie = ((float(linie), h / 2.0), (1.0, 0.0))
+    (px, py), (nx, ny) = linie
+    bild = b.copy()
+    if abs(nx) < 1e-9:
+        # waagrecht: A oben (ny > 0) oder unten
+        yb = int(round(min(max(py, 0), h)))
+        if ny > 0:
+            bild[:yb] = a[:yb]
+        else:
+            bild[yb:] = a[yb:]
+    elif abs(ny) < 1e-9:
+        xb = int(round(min(max(px, 0), w)))
+        if nx > 0:
+            bild[:, :xb] = a[:, :xb]
+        else:
+            bild[:, xb:] = a[:, xb:]
+    else:
+        # je Zeile ein Stueck: die Grenze schneidet jede Zeile hoechstens einmal
+        ys = np.arange(h, dtype=np.float64)
+        xb = np.clip(np.round(px - (ys - py) * ny / nx), 0, w).astype(np.int64)
+        if nx > 0:
+            for y, x_ in enumerate(xb):
+                if x_:
+                    bild[y, :x_] = a[y, :x_]
+        else:
+            for y, x_ in enumerate(xb):
+                if x_ < w:
+                    bild[y, x_:] = a[y, x_:]
+    dicke = max(2, int(round(h / 540.0)))
+    saum = max(1, dicke // 2)
+    lang = float(w + h)
+    p1 = (int(round((px - ny * lang) * 16)), int(round((py + nx * lang) * 16)))
+    p2 = (int(round((px + ny * lang) * 16)), int(round((py - nx * lang) * 16)))
+    gerade = abs(nx) < 1e-9 or abs(ny) < 1e-9
+    stil = cv2.LINE_8 if gerade else cv2.LINE_AA
+    cv2.line(bild, p1, p2, (28, 28, 28), dicke + 2 * saum, stil, shift=4)
+    cv2.line(bild, p1, p2, (255, 255, 255), dicke, stil, shift=4)
+
+    skala = h / 1080.0
+    abstand = int(round(24 * skala))
+    pixel = max(10, int(round(30 * skala)))
+    for seite, text in enumerate(texte):
+        text = (text or "").strip()
+        if not text:
+            continue
+        maske = wander_etikett(text, pixel)
+        bh, bw = maske.shape
+        vz = -1.0 if seite == 0 else 1.0       # A: negative Seite
+        if art == 'kreis':
+            r = 0.3 * min(w, h)
+            cx, cy = w / 2.0 + vz * nx * r, h / 2.0 + vz * ny * r
+            kx, ky = int(round(cx - bw / 2.0)), int(round(cy - bh / 2.0))
+        else:
+            rechts = seite == 1 and art in ('lr', 'diag')
+            unten = seite == 1 and art in ('ou', 'diag')
+            kx = w - abstand - bw if rechts else abstand
+            ky = h - abstand - bh if unten else abstand
+        kx = min(max(kx, 0), max(0, w - bw))
+        ky = min(max(ky, 0), max(0, h - bh))
+        ecken = [(kx, ky), (kx + bw, ky), (kx, ky + bh), (kx + bw, ky + bh)]
+        innen = min(vz * ((ex - px) * nx + (ey - py) * ny) for ex, ey in ecken)
+        luecke = dicke + saum + 4 * skala
+        deckung = min(1.0, max(0.0, (innen - luecke) / max(1.0, 0.5 * bh)))
+        if deckung <= 0.0:
+            continue
+        kx1, ky1 = min(w, kx + bw), min(h, ky + bh)
+        m = maske[:ky1 - ky, :kx1 - kx, None]
+        stueck = bild[ky:ky1, kx:kx1].astype(np.float32)
+        ueber = stueck * 0.45 * (1.0 - m) + 255.0 * m
+        mischung = stueck * (1.0 - deckung) + ueber * deckung
+        bild[ky:ky1, kx:kx1] = np.clip(mischung + 0.5, 0, 255).astype(np.uint8)
+    return bild
+
+
+KACHEL_BREITE, KACHEL_HOEHE = 128, 85
+KACHEL_HOEHE_GESAMT = KACHEL_HOEHE + 30      # mit dem Histogramm darunter
 
 
 def kachel_bauen(img, roi_rel=None):
@@ -2746,8 +3257,13 @@ def kachel_bauen(img, roi_rel=None):
     Messbereich)
     """
     # --- Kleineres 3:2 Format für das Raster-Layout ---
-    thumb_w, thumb_h = 128, 85
-    img_small = cv2.resize(img, (thumb_w, thumb_h))
+    thumb_w, thumb_h = KACHEL_BREITE, KACHEL_HOEHE
+    # INTER_AREA mittelt die weggelassenen Bildpunkte, statt sie zu
+    # ueberspringen: aus einem 4288 Punkte breiten Bild kommt so eine
+    # ruhige Kachel - und der Anteil ausgefressener Lichter zaehlt die
+    # Flaeche, nicht zufaellig getroffene einzelne Punkte.
+    img_small = (img if img.shape[1] == thumb_w and img.shape[0] == thumb_h
+                 else cv2.resize(img, (thumb_w, thumb_h), interpolation=cv2.INTER_AREA))
     if roi_rel:
         rx, ry, rw, rh = roi_rel
         x1 = min(max(0, int(rx * thumb_w)), thumb_w - 1)
@@ -2819,15 +3335,32 @@ def exif_series(files):
             intervall.append(float('nan'))
     return ev, intervall
 
-def scan_exif(files):
+def scan_exif(files, bekannt=None, threads=None):
     """
     Liest die Aufnahmedaten einmal fuer die ganze Sequenz.
+
+    Die Dateien werden nebeneinander gelesen - bei tausend Bildern ist
+    das der Unterschied zwischen einer halben Minute und ein paar
+    Sekunden. Was schon im Zwischenspeicher steht ('bekannt', nach
+    Dateiname), wird gar nicht erst angefasst.
     Rueckgabe: dict mit 'times', 'ev' und 'interval', jeweils in Dateireihenfolge.
     """
     import datetime
+    bekannt = bekannt or {}
+    fehlen = [f for f in files if f not in bekannt]
+    gelesen = {}
+    if fehlen:
+        n = max(1, min(int(threads or (multiprocessing.cpu_count() or 2)), 16))
+        if n > 1 and len(fehlen) > 4:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=n) as pool:
+                for f, d in zip(fehlen, pool.map(get_exif_data, fehlen)):
+                    gelesen[f] = d
+        else:
+            for f in fehlen:
+                gelesen[f] = get_exif_data(f)
     times, ev = [], []
     for f in files:
-        d = get_exif_data(f)
+        d = gelesen.get(f) or bekannt.get(f) or {}
         try:
             times.append(datetime.datetime.strptime(d.get('time', ''), "%Y:%m:%d %H:%M:%S"))
         except ValueError:
@@ -2847,7 +3380,7 @@ def scan_exif(files):
                 interval[i] = d
     if len(interval) > 1 and not math.isnan(interval[1]):
         interval[0] = interval[1]
-    return {'times': times, 'ev': ev, 'interval': interval}
+    return {'times': times, 'ev': ev, 'interval': interval, 'daten': dict(gelesen)}
 
 def find_sequence_gaps(times, tolerance=1.6, window=21):
     """
@@ -2891,6 +3424,144 @@ def pl_ordner(target_dir, anlegen=False):
     if anlegen:
         os.makedirs(d, exist_ok=True)
     return d
+
+
+# --------------------------------------------------------------------------
+#  Star Trails: ab einem Keyframe Sternspuren, bis zu einem zweiten (oder
+#  bis zum Ende), danach laeuft das Video normal weiter
+# --------------------------------------------------------------------------
+STERNSPUREN_DB = "purelapse_sternspuren.json"
+SPUR_ARTEN = ('wachsend', 'komet')
+SPUR_AUSKLINGEN = (0.0, 1.0, 2.0, 3.0, 5.0)     # Sekunden nach dem Ende
+SPUR_SCHWEIF_STANDARD = 30
+
+
+def sternspuren_normal(d):
+    """Gespeicherte Einstellungen in gueltiger Form (oder None ohne Start)."""
+    if not isinstance(d, dict) or not d.get('start'):
+        return None
+    art = d.get('art') if d.get('art') in SPUR_ARTEN else 'wachsend'
+    try:
+        schweif = max(2, min(1000, int(d.get('schweif', SPUR_SCHWEIF_STANDARD))))
+    except (TypeError, ValueError):
+        schweif = SPUR_SCHWEIF_STANDARD
+    try:
+        aus = float(d.get('ausklingen', 2.0))
+    except (TypeError, ValueError):
+        aus = 2.0
+    aus = min(SPUR_AUSKLINGEN, key=lambda s: abs(s - aus))
+    return {'start': str(d['start']), 'ende': str(d['ende']) if d.get('ende') else None,
+            'art': art, 'schweif': schweif, 'ausklingen': aus}
+
+
+def sternspuren_laden(target_dir):
+    if not target_dir:
+        return None
+    try:
+        with open(pl_datei(target_dir, STERNSPUREN_DB), encoding="utf-8") as f:
+            return sternspuren_normal(json.load(f))
+    except (OSError, ValueError):
+        return None
+
+
+def sternspuren_speichern(target_dir, d):
+    """Merkt sich die Star-Trails-Einstellung des Ordners (None: loeschen)."""
+    if not target_dir:
+        return
+    d = sternspuren_normal(d)
+    pfad = pl_datei(target_dir, STERNSPUREN_DB, anlegen=d is not None)
+    if d is None:
+        try:
+            os.remove(pfad)
+        except OSError:
+            pass
+        return
+    datei_atomar(pfad, json.dumps(d, ensure_ascii=False, indent=1))
+
+
+def sternspuren_bereich(d, staemme):
+    """Die Dateistaemme mit Star Trails, in der Reihenfolge der Serie -
+    vom Start-Keyframe bis zum End-Keyframe (oder bis zum letzten Bild).
+    Leer, wenn der Start nicht (mehr) in der Serie ist."""
+    d = sternspuren_normal(d)
+    staemme = list(staemme)
+    if d is None or d['start'] not in staemme:
+        return []
+    a = staemme.index(d['start'])
+    e = staemme.index(d['ende']) if d['ende'] in staemme else len(staemme) - 1
+    if e < a:
+        e = len(staemme) - 1
+    return staemme[a:e + 1]
+
+
+def sternspuren_text(d, staemme, de=True):
+    """Kurzbeschreibung fuer Statuszeile und Dialog."""
+    d = sternspuren_normal(d)
+    if d is None:
+        return ("Keine Star Trails." if de else "No star trails.")
+    bereich = sternspuren_bereich(d, staemme)
+    if not bereich:
+        return (f"Star Trails: Start-Keyframe {d['start']} ist nicht in der Serie – ohne Wirkung."
+                if de else f"Star trails: start keyframe {d['start']} is not in the sequence – no effect.")
+    bis = (d['ende'] if d['ende'] and d['ende'] in staemme
+           else ("Ende" if de else "end"))
+    art = ({'wachsend': "wachsende Spuren", 'komet': f"Kometenschweif ({d['schweif']} Bilder)"}
+           if de else {'wachsend': "growing trails", 'komet': f"comet tail ({d['schweif']} frames)"})[d['art']]
+    aus = (f", danach {d['ausklingen']:g} s ausklingen" if de else f", then fading out over {d['ausklingen']:g} s") \
+        if d['ausklingen'] else (", danach sofort normal" if de else ", then straight back to normal")
+    return (f"★ Star Trails von {d['start']} bis {bis} ({len(bereich)} Bilder): {art}{aus}."
+            if de else f"★ Star trails from {d['start']} to {bis} ({len(bereich)} frames): {art}{aus}.")
+
+
+class SternSpuren:
+    """
+    Rechnet Bild fuer Bild die Sternspuren fuers Video.
+
+    Im Bereich (vom Start- bis zum End-Keyframe) zeigt jedes Videobild das
+    Hellste aller Bilder seit dem Start - die Sterne ziehen Spuren
+    (wachsend). Als Kometenschweif verblassen aeltere Spuren gleichmaessig:
+    jedes Bild nimmt der Spur 1/'schweif' der vollen Helligkeit, ein heller
+    Stern ist nach 'schweif' Bildern ganz weg, ein schwacher frueher. Nie
+    wird ein Bild dunkler als die Aufnahme selbst. Nach dem Ende blenden die
+    Spuren in 'ausklingen' Sekunden gleichmaessig aus (oder sind sofort
+    weg), dann laeuft das Video normal weiter.
+    """
+
+    def __init__(self, einst, staemme, fps):
+        d = sternspuren_normal(einst)
+        self.bereich = set(sternspuren_bereich(d, staemme)) if d else set()
+        self.aktiv = bool(self.bereich)
+        self.komet = d['schweif'] if (d and d['art'] == 'komet') else None
+        try:
+            fps = float(fps)
+        except (TypeError, ValueError):
+            fps = 25.0
+        self.aus_schritte = int(round((d['ausklingen'] if d else 0.0) * fps))
+        self.acc = None
+        self.nach = 0
+
+    def bild(self, roh, final, stamm):
+        """roh: das Bild des Augenblicks; final: was ohne Spuren ins Video
+        ginge (mit Bewegungsunschaerfe). Rueckgabe: das Videobild."""
+        if not self.aktiv:
+            return final
+        if stamm in self.bereich:
+            self.nach = 0
+            if self.acc is None or self.acc.shape != roh.shape:
+                self.acc = roh.astype(np.float32)
+            else:
+                if self.komet:
+                    self.acc -= bild_hoechstwert(roh) / float(self.komet)
+                np.maximum(self.acc, roh, out=self.acc)
+            return np.clip(self.acc + 0.5, 0, bild_hoechstwert(roh)).astype(roh.dtype)
+        if self.acc is not None and self.nach < self.aus_schritte and self.acc.shape == final.shape:
+            self.nach += 1
+            gewicht = 1.0 - self.nach / float(self.aus_schritte + 1)
+            f = final.astype(np.float32)
+            out = f + np.maximum(self.acc - f, 0) * gewicht
+            return np.clip(out + 0.5, 0, bild_hoechstwert(final)).astype(final.dtype)
+        self.acc = None
+        return final
 
 
 def pl_datei(target_dir, name, anlegen=False):
@@ -2964,12 +3635,14 @@ RR_HINWEIS_KURZ = {
 }
 RR_KEYFRAME_HINWEIS = {
     'de': "RapidRAW: Keyframes in RapidRAW bearbeiten und dort mit 5 Sternen "
-          "markieren – Purelapse liest die Sterne aus der .rrdata. Masken und "
-          "KI-Retusche gehen nicht weich über; sie wechseln in der Mitte "
+          "markieren – Purelapse liest die Sterne aus der .rrdata. Formmasken "
+          "wandern mit, wenn unten „Masken zwischen Keyframes“ gewählt ist; "
+          "sonst, wie Pinsel und KI-Retusche, wechseln sie in der Mitte "
           "zwischen zwei Keyframes.",
     'en': "RapidRAW: edit keyframes in RapidRAW and mark them there with 5 "
-          "stars – Purelapse reads the stars from the .rrdata. Masks and AI "
-          "retouching do not blend; they switch halfway between two keyframes.",
+          "stars – Purelapse reads the stars from the .rrdata. Shape masks "
+          "move along when “Masks between keyframes” is set below; otherwise, "
+          "like brush and AI retouching, they switch halfway between two keyframes.",
 }
 
 
@@ -3028,7 +3701,8 @@ class RrStillstand(RuntimeError):
 
 
 def rr_export_lauf(cli, files, out_dir, tief=False, quality=100, abbruch=None,
-                   takt=None, beginn=None, bericht=None, einzeln_gleichzeitig=2):
+                   takt=None, beginn=None, bericht=None, einzeln_gleichzeitig=2,
+                   pausiert=None, prozess=None):
     """
     Entwickelt 'files' mit "RapidRAW export" nach out_dir/STAMM.jpg
     (16 Bit: STAMM.tif). Gemeinsamer Kern fuer Pass 2, die Vorschau und
@@ -3049,6 +3723,9 @@ def rr_export_lauf(cli, files, out_dir, tief=False, quality=100, abbruch=None,
     takt(fertig)     nach jedem Blick auf den Fortschritt
     beginn(art, cmds, gleichzeitig)   bevor der erste Prozess startet
     bericht          dict, wird gefuellt: procs, cmds, logs, art
+    pausiert()       True: gerade angehalten (Bildleiste) - kein neuer
+                     Prozess, und die Zeit zaehlt nicht zum Stillstand
+    prozess(proc)    bekommt jeden gestarteten Prozess
     """
     if bericht is None:
         bericht = {}
@@ -3059,7 +3736,7 @@ def rr_export_lauf(cli, files, out_dir, tief=False, quality=100, abbruch=None,
     ausgabe = os.path.join(out_dir, ".rapidraw_ausgabe")
     shutil.rmtree(ausgabe, ignore_errors=True)
     os.makedirs(ausgabe, exist_ok=True)
-    stems = [os.path.splitext(os.path.basename(f))[0] for f in files]
+    stems = [nur_name(f) for f in files]
     gesucht = set(stems)
     art = rr_verknuepfen(files, quelle)
     bericht['art'] = art
@@ -3099,8 +3776,15 @@ def rr_export_lauf(cli, files, out_dir, tief=False, quality=100, abbruch=None,
                 pass
 
     durch = False
+    blick = time.time()
     try:
         while offen or laufend:
+            jetzt = time.time()
+            angehalten = bool(pausiert and pausiert())
+            if angehalten:
+                # Angehalten rechnet niemand: die Zeit zaehlt nicht
+                zuletzt_neu += jetzt - blick
+            blick = jetzt
             if abbruch and abbruch():
                 for pr in laufend:
                     prozess_beenden(pr)
@@ -3110,7 +3794,7 @@ def rr_export_lauf(cli, files, out_dir, tief=False, quality=100, abbruch=None,
                     except subprocess.TimeoutExpired:
                         pass
                 raise RrAbbruch()
-            while offen and len(laufend) < gleichzeitig:
+            while offen and len(laufend) < gleichzeitig and not angehalten:
                 cmd = offen.pop(0)
                 try:
                     lf = tempfile.TemporaryFile()
@@ -3122,6 +3806,8 @@ def rr_export_lauf(cli, files, out_dir, tief=False, quality=100, abbruch=None,
                     stderr=subprocess.STDOUT if lf else subprocess.DEVNULL,
                     **OHNE_FENSTER)
                 laufend.append(pr)
+                if prozess:
+                    prozess(pr)
                 bericht['procs'].append(pr)
                 bericht['logs'].append(lf)
                 bericht['cmds'].append(cmd)
@@ -3286,9 +3972,10 @@ def zw_endungen(tief=False):
 
 
 def zw_datei(out_dir, stem, tief=False):
-    """Pfad des vorhandenen Zwischenbildes oder None."""
+    """Pfad des vorhandenen Zwischenbildes oder None. 'stem' ist die
+    Kennung - mit Unterordnern also "100/DSC_0001"."""
     for ext in zw_endungen(tief):
-        pfad = os.path.join(out_dir, stem + ext)
+        pfad = os.path.join(out_dir, *stem.split("/")) + ext
         if os.path.exists(pfad):
             return pfad
     return None
@@ -3304,7 +3991,7 @@ def pending_development(files, out_dir, tief=False):
     index = load_dev_index(out_dir)
     todo = []
     for f in files:
-        stem = os.path.splitext(os.path.basename(f))[0]
+        stem = datei_stamm(f)
         if zw_datei(out_dir, stem, tief) is None or index.get(stem, "") != _dev_kennung(f, tief):
             todo.append(f)
     return todo
@@ -3314,7 +4001,7 @@ def mark_developed(files, out_dir, tief=False):
     aber nur fuer Bilder, deren Zwischenbild auch wirklich da ist."""
     index = load_dev_index(out_dir)
     for f in files:
-        stem = os.path.splitext(os.path.basename(f))[0]
+        stem = datei_stamm(f)
         if zw_datei(out_dir, stem, tief) is not None:
             index[stem] = _dev_kennung(f, tief)
     save_dev_index(out_dir, index)
@@ -3322,11 +4009,7 @@ def mark_developed(files, out_dir, tief=False):
 
 def bild_lesen(pfad):
     """JPG (8 Bit) oder TIFF (16 Bit bleibt 16 Bit), immer als BGR."""
-    try:
-        daten = np.fromfile(pfad, dtype=np.uint8)
-    except OSError:
-        return None
-    return cv2.imdecode(daten, cv2.IMREAD_ANYDEPTH | cv2.IMREAD_COLOR)
+    return bild_datei_lesen(pfad, cv2.IMREAD_ANYDEPTH | cv2.IMREAD_COLOR)
 
 
 def bild_hoechstwert(img):
@@ -3356,7 +4039,7 @@ def load_residuals(target_dir, files=None):
         return [float(v) for _, v in sorted(data.items())]
     out = []
     for f in files:
-        key = os.path.basename(f)
+        key = bild_name(f)
         try:
             out.append(float(data.get(key, float('nan'))))
         except (TypeError, ValueError):
@@ -3490,7 +4173,7 @@ def build_hotpixel_map(files, status_sig, check_abort, samples=15, threshold=24)
     used = 0
     for i, f in enumerate(picks):
         check_abort()
-        img = cv2.imdecode(np.fromfile(f, dtype=np.uint8), cv2.IMREAD_COLOR)
+        img = bild_datei_lesen(f, cv2.IMREAD_COLOR)
         if img is None:
             continue
         med = cv2.medianBlur(img, 3)
@@ -3636,7 +4319,7 @@ def calculate_stabilization(files, status_sig, prog_sig, check_abort):
     start_time = time.time()
     for i, f in enumerate(files):
         check_abort()
-        img = cv2.imdecode(np.fromfile(f, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
+        img = bild_datei_lesen(f, cv2.IMREAD_GRAYSCALE)
         if img is None:
             continue
         scale = 800.0 / max(img.shape[0], img.shape[1])
@@ -4026,14 +4709,66 @@ class CompareDialog(QtWidgets.QDialog):
         self.cmb_style = QtWidgets.QComboBox()
         self.cmb_style.addItems(
             ["Nebeneinander (beide Videos vollstaendig)",
-             "Geteiltes Bild (linke Haelfte / rechte Haelfte)"] if de else
+             "Geteiltes Bild (linke Haelfte / rechte Haelfte)",
+             "Wandernde Grenze (die Grenze faehrt hin und her)"] if de else
             ["Side by side (both videos in full)",
-             "Split screen (left half / right half)"])
+             "Split screen (left half / right half)",
+             "Moving boundary (the boundary sweeps back and forth)"])
         lay.addWidget(self.cmb_style)
+        # Nur fuer die wandernde Grenze: Bewegung, Dauer, Beschriftung
+        self.box_wandern = QtWidgets.QWidget()
+        gw = QtWidgets.QGridLayout(self.box_wandern)
+        gw.setContentsMargins(0, 4, 0, 0)
+        self.cmb_bewegung = QtWidgets.QComboBox()
+        self.cmb_bewegung.addItems(
+            ["Links \u2194 rechts", "Oben \u2195 unten", "Diagonal",
+             "Kreisend (dreht sich um die Mitte)"] if de else
+            ["Left \u2194 right", "Top \u2195 bottom", "Diagonal",
+             "Rotating (turns around the centre)"])
+        art = konfig_lesen('vergleich', 'bewegung', standard='lr')
+        self.cmb_bewegung.setCurrentIndex(WANDER_ARTEN.index(art) if art in WANDER_ARTEN else 0)
+        self.lbl_periode = QtWidgets.QLabel(
+            "Eine Runde (hin und zurueck bzw. eine Umdrehung):" if de else
+            "One round (there and back, or one turn):")
+        self.spn_periode = QtWidgets.QSpinBox()
+        self.spn_periode.setRange(2, 60)
+        try:
+            self.spn_periode.setValue(int(konfig_lesen('vergleich', 'periode', standard=8)))
+        except (TypeError, ValueError):
+            self.spn_periode.setValue(8)
+        self.spn_periode.setSuffix(" s")
+        # Gemerkt wird auch eine leere Beschriftung (= keine)
+        text_a = konfig_lesen('vergleich', 'text_a', standard=None)
+        text_b = konfig_lesen('vergleich', 'text_b', standard=None)
+        self.txt_text_a = QtWidgets.QLineEdit(
+            ("Rohfassung" if de else "Untouched") if text_a is None else str(text_a))
+        self.txt_text_b = QtWidgets.QLineEdit("Purelapse" if text_b is None else str(text_b))
+        for feld in (self.txt_text_a, self.txt_text_b):
+            feld.setMaxLength(40)
+            feld.setPlaceholderText("leer: keine Beschriftung" if de else "empty: no label")
+        gw.addWidget(QtWidgets.QLabel("Bewegung:" if de else "Movement:"), 0, 0)
+        gw.addWidget(self.cmb_bewegung, 0, 1)
+        gw.addWidget(self.lbl_periode, 1, 0)
+        gw.addWidget(self.spn_periode, 1, 1)
+        gw.addWidget(QtWidgets.QLabel("Beschriftung Video A (links/oben):" if de else
+                                      "Label video A (left/top):"), 2, 0)
+        gw.addWidget(self.txt_text_a, 2, 1)
+        gw.addWidget(QtWidgets.QLabel("Beschriftung Video B (rechts/unten):" if de else
+                                      "Label video B (right/bottom):"), 3, 0)
+        gw.addWidget(self.txt_text_b, 3, 1)
+        gw.setColumnStretch(1, 1)
+        lay.addWidget(self.box_wandern)
+        stil = konfig_lesen('vergleich', 'stil', standard='side')
+        self.cmb_style.setCurrentIndex({'split': 1, 'wandern': 2}.get(stil, 0))
+        self.cmb_style.currentIndexChanged.connect(self._stil_gewaehlt)
+        self._stil_gewaehlt(self.cmb_style.currentIndex())
         hint = QtWidgets.QLabel(
-            "Das geteilte Bild setzt voraus, dass beide Videos dieselbe Groesse und "
-            "denselben Bildausschnitt haben." if de else
-            "Split screen requires both videos to share the same size and framing.")
+            "Geteiltes Bild und wandernde Grenze setzen voraus, dass beide Videos "
+            "denselben Bildausschnitt haben. Die wandernde Grenze kehrt 5 % vor dem "
+            "Rand um; eine leere Beschriftung bleibt weg." if de else
+            "Split screen and moving boundary require both videos to share the same "
+            "framing. The moving boundary turns 5 % before the edge; an empty label "
+            "is left out.")
         hint.setWordWrap(True)
         hint.setStyleSheet("color: #888888; font-style: italic;")
         lay.addWidget(hint)
@@ -4061,13 +4796,14 @@ class CompareDialog(QtWidgets.QDialog):
 
     def _pick(self, edit, save):
         flt = "Video (*.mp4 *.mov *.mkv);;" + ("Alle Dateien (*)" if self._de else "All files (*)")
-        if save:
-            path, _ = QtWidgets.QFileDialog.getSaveFileName(
-                self, "Ziel-Datei" if self._de else "Output file",
-                os.path.join(self.start_dir, "Vergleich.mp4"), flt)
-        else:
-            path, _ = QtWidgets.QFileDialog.getOpenFileName(
-                self, "Video waehlen" if self._de else "Select video", self.start_dir, flt)
+        with BILDLEISTE_PAUSE.waehrend('dateiwahl'):
+            if save:
+                path, _ = QtWidgets.QFileDialog.getSaveFileName(
+                    self, "Ziel-Datei" if self._de else "Output file",
+                    os.path.join(self.start_dir, "Vergleich.mp4"), flt)
+            else:
+                path, _ = QtWidgets.QFileDialog.getOpenFileName(
+                    self, "Video waehlen" if self._de else "Select video", self.start_dir, flt)
         if path:
             edit.setText(path)
             if not self.txt_out.text():
@@ -4087,10 +4823,30 @@ class CompareDialog(QtWidgets.QDialog):
             return
         self.accept()
 
+    def _stil_gewaehlt(self, idx):
+        self.box_wandern.setVisible(idx == 2)
+
     def values(self):
-        style = 'split' if self.cmb_style.currentIndex() == 1 else 'side'
+        style = {1: 'split', 2: 'wandern'}.get(self.cmb_style.currentIndex(), 'side')
         return (self.txt_a.text().strip(), self.txt_b.text().strip(),
                 style, self.txt_out.text().strip())
+
+    def periode(self):
+        """Sekunden fuer eine Runde (wandernde Grenze)."""
+        return float(self.spn_periode.value())
+
+    def wandern(self):
+        """Einstellungen der wandernden Grenze fuer den Lauf - und gemerkt
+        fuers naechste Mal."""
+        art = WANDER_ARTEN[max(0, min(len(WANDER_ARTEN) - 1, self.cmb_bewegung.currentIndex()))]
+        werte = {'compare_periode': self.periode(), 'compare_bewegung': art,
+                 'compare_text_a': self.txt_text_a.text().strip(),
+                 'compare_text_b': self.txt_text_b.text().strip()}
+        konfig_setzen('vergleich', 'bewegung', art)
+        konfig_setzen('vergleich', 'periode', int(self.periode()))
+        konfig_setzen('vergleich', 'text_a', werte['compare_text_a'])
+        konfig_setzen('vergleich', 'text_b', werte['compare_text_b'])
+        return werte
 
 
 class PreviewDialog(QtWidgets.QDialog):
@@ -4199,7 +4955,7 @@ def ordner_vorschau_bild(pfad, kante=320):
                     thumb = raw.extract_thumb()
                     if thumb.format == rawpy.ThumbFormat.JPEG:
                         # Eingebettete Vorschauen sind meist nur 1 bis 2 MP gross
-                        img = cv2.imdecode(np.frombuffer(thumb.data, np.uint8), cv2.IMREAD_COLOR)
+                        img = bild_dekodieren(thumb.data, cv2.IMREAD_COLOR)
                     else:
                         img = cv2.cvtColor(thumb.data, cv2.COLOR_RGB2BGR)
                 except Exception:
@@ -4207,7 +4963,7 @@ def ordner_vorschau_bild(pfad, kante=320):
                     rgb = raw.postprocess(use_camera_wb=True, half_size=True, no_auto_bright=True)
                     img = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
         else:
-            img = cv2.imdecode(np.fromfile(pfad, dtype=np.uint8), cv2.IMREAD_REDUCED_COLOR_4)
+            img = bild_datei_lesen(pfad, cv2.IMREAD_REDUCED_COLOR_4)
     except Exception:
         img = None
     if img is None or img.size == 0:
@@ -4362,8 +5118,19 @@ class OrdnerDialog(QtWidgets.QFileDialog):
         self._bilder = bilder
         self.lbl_v_titel.setText(os.path.basename(os.path.normpath(ordner or "")) or (ordner or ""))
         if not bilder:
-            self.lbl_v_info.setText(self._t("Keine Bilder in diesem Ordner.",
-                                            "No images in this folder."))
+            unten, ganz = bilder_unten(ordner) if ordner else (0, True)
+            if unten:
+                wieviel = (f"{unten}" if ganz else f"mehr als {unten}")
+                self.lbl_v_info.setText(self._t(
+                    f"Keine Bilder in diesem Ordner - aber {wieviel} in den "
+                    "Unterordnern.\nDiesen Ordner waehlen und dann den Schalter "
+                    "„Unterordner“ setzen.",
+                    f"No images in this folder - but {wieviel} in the subfolders."
+                    "\nChoose this folder and then set the “Subfolders” "
+                    "switch."))
+            else:
+                self.lbl_v_info.setText(self._t("Keine Bilder in diesem Ordner.",
+                                                "No images in this folder."))
             return
         endung = os.path.splitext(bilder[0])[1].lstrip(".").upper()
         anzahl = len(bilder)
@@ -4582,6 +5349,22 @@ def unscharf_zeigen(rgb):
     return cv2.GaussianBlur(rgb, (0, 0), sigma)
 
 
+# Faeden, deren Fenster schon zu ist, die aber noch einen Augenblick
+# brauchen, bis die abgebrochene Engine wirklich fort ist. Hier gehalten,
+# damit Python sie nicht wegraeumt, solange sie laufen (Qt stuerzte sonst ab).
+NACHLAUFENDE_FAEDEN = []
+
+
+def faden_nachlaufen(faden):
+    """Laesst einen abgebrochenen Faden im Hintergrund zu Ende laufen."""
+    if faden is None or not faden.isRunning():
+        return
+    if faden not in NACHLAUFENDE_FAEDEN:
+        NACHLAUFENDE_FAEDEN.append(faden)
+        faden.finished.connect(
+            lambda f=faden: NACHLAUFENDE_FAEDEN.remove(f) if f in NACHLAUFENDE_FAEDEN else None)
+
+
 class EngineVorschau(QtCore.QThread):
     """
     Laesst die Engine ein Bild mit einem bestimmten Profil entwickeln.
@@ -4624,7 +5407,7 @@ class EngineVorschau(QtCore.QThread):
 
 
 def engine_einzelbild(cli, bild, profil, kante, abbruch=None, prozess=None,
-                      dt_ablage="darktable_vorschau", zeitlimit=240):
+                      dt_ablage="darktable_vorschau", zeitlimit=240, pausiert=None):
     """
     Laesst die eingestellte Engine EIN Bild mit einem bestimmten Profil
     entwickeln, hoechstens 'kante' Pixel gross. Gearbeitet wird in einem
@@ -4636,6 +5419,8 @@ def engine_einzelbild(cli, bild, profil, kante, abbruch=None, prozess=None,
     prozess(proc)  bekommt den gestarteten Prozess (zum Beenden von aussen)
     dt_ablage      eigener Konfigurationsordner fuer darktable-cli - zwei
                    gleichzeitige Aufrufe duerfen sich keine Datenbank teilen
+    pausiert()     True: das Programm ist gerade angehalten - die Zeit
+                   zaehlt nicht zum Zeitlimit
     Rueckgabe: {'bgr': Bild oder None, 'fehler': Text, 'abgebrochen': bool}
     """
     erg = {'bgr': None, 'fehler': "", 'abgebrochen': False}
@@ -4663,16 +5448,25 @@ def engine_einzelbild(cli, bild, profil, kante, abbruch=None, prozess=None,
             prozess(proc)
         if abbruch():
             prozess_beenden(proc)
-        try:
-            ausgabe, _ = proc.communicate(timeout=zeitlimit)
-        except subprocess.TimeoutExpired:
-            prozess_beenden(proc)
-            ausgabe, _ = proc.communicate()
-            erg['fehler'] = "Zeitueberschreitung"
+        gelaufen, zuletzt = 0.0, time.monotonic()
+        while True:
+            try:
+                ausgabe, _ = proc.communicate(timeout=1.0 if pausiert else zeitlimit)
+                break
+            except subprocess.TimeoutExpired:
+                jetzt = time.monotonic()
+                if not (pausiert and pausiert()):
+                    gelaufen += jetzt - zuletzt
+                zuletzt = jetzt
+                if pausiert is None or gelaufen > zeitlimit:
+                    prozess_beenden(proc)
+                    ausgabe, _ = proc.communicate()
+                    erg['fehler'] = "Zeitueberschreitung"
+                    break
         if abbruch():
             erg['abgebrochen'] = True
         elif os.path.exists(ziel):
-            roh = cv2.imdecode(np.fromfile(ziel, dtype=np.uint8), cv2.IMREAD_COLOR)
+            roh = bild_datei_lesen(ziel, cv2.IMREAD_COLOR)
             if roh is not None:
                 h, w = roh.shape[:2]
                 f = float(kante) / max(h, w)
@@ -4698,6 +5492,316 @@ def engine_einzelbild(cli, bild, profil, kante, abbruch=None, prozess=None,
     return erg
 
 
+class BahnBildLader(QtCore.QThread):
+    """
+    Laedt die Vorschaubilder fuer die Ansicht "Maskenbahn" im Hintergrund:
+    die Wunschliste (zuerst das gezeigte Bild, dann die naechsten in
+    Abspielrichtung) kann der Dialog jederzeit ersetzen. Der Faden endet,
+    wenn die Liste leer ist.
+    """
+    bild = QtCore.pyqtSignal(int, QtGui.QImage)
+
+    def __init__(self, dateien, kante=1280):
+        super().__init__()
+        self.dateien = list(dateien)
+        self.kante = kante
+        self._sperre = threading.Lock()
+        self._wunsch = []
+        self._abort = False
+
+    def wuensche(self, nummern):
+        with self._sperre:
+            self._wunsch = [n for n in nummern if 0 <= n < len(self.dateien)]
+
+    def _naechster(self):
+        with self._sperre:
+            return self._wunsch.pop(0) if self._wunsch else None
+
+    def run(self):
+        while not self._abort:
+            n = self._naechster()
+            if n is None:
+                return
+            img = ordner_vorschau_bild(self.dateien[n], self.kante)
+            if img is None or self._abort:
+                continue
+            rgb = np.ascontiguousarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+            h, w = rgb.shape[:2]
+            qimg = QtGui.QImage(rgb.data, w, h, 3 * w, QtGui.QImage.Format_RGB888).copy()
+            self.bild.emit(n, qimg)
+
+
+class MaskenBahnFlaeche(QtWidgets.QWidget):
+    """Zeichenflaeche: Vorschaubild, darueber Bahn, Keyframe-Lagen und die
+    Umrisse der Masken im gezeigten Bild."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.hintergrund = None
+        self.spuren = {}          # Schluessel -> {'spur': [...], 'keyframes': [...]}
+        self.umrisse = []         # [(Name, [Linien], Keyframe?)]
+        self.setMinimumSize(640, 400)
+
+    def _bildrahmen(self):
+        """Wo das Bild in der Flaeche steht (Seitenverhaeltnis bleibt)."""
+        bw, bh = self.width(), self.height()
+        if self.hintergrund is not None and not self.hintergrund.isNull():
+            iw, ih = self.hintergrund.width(), self.hintergrund.height()
+        else:
+            iw, ih = 3, 2
+        f = min(bw / float(iw), bh / float(ih))
+        w, h = iw * f, ih * f
+        return QtCore.QRectF((bw - w) / 2.0, (bh - h) / 2.0, w, h)
+
+    def paintEvent(self, _e):
+        maler = QtGui.QPainter(self)
+        maler.setRenderHint(QtGui.QPainter.Antialiasing, True)
+        maler.fillRect(self.rect(), QtGui.QColor(18, 18, 20))
+        r = self._bildrahmen()
+        if self.hintergrund is not None and not self.hintergrund.isNull():
+            maler.drawImage(r, self.hintergrund)
+        punkt = lambda u, v: QtCore.QPointF(r.x() + u * r.width(), r.y() + v * r.height())
+        maler.setClipRect(r)
+        # Bahnen: duenn, hell, halb durchsichtig; Keyframe-Lagen als Punkte
+        for daten in self.spuren.values():
+            stift = QtGui.QPen(QtGui.QColor(255, 255, 255, 150), 1.5)
+            stift.setStyle(QtCore.Qt.DashLine)
+            maler.setPen(stift)
+            pkt = [punkt(u, v) for _b, (u, v) in daten['spur']]
+            for a, b in zip(pkt, pkt[1:]):
+                maler.drawLine(a, b)
+            maler.setPen(QtGui.QPen(QtGui.QColor(0, 0, 0, 200), 1.0))
+            maler.setBrush(QtGui.QColor(*PULS_FARBE))
+            for _b, (u, v) in daten['keyframes']:
+                maler.drawEllipse(punkt(u, v), 5.0, 5.0)
+        maler.setBrush(QtCore.Qt.NoBrush)
+        for name, linien, kf in self.umrisse:
+            farbe = QtGui.QColor(*PULS_FARBE)
+            for breite, f in ((4.0, QtGui.QColor(0, 0, 0, 160)), (2.0, farbe)):
+                maler.setPen(QtGui.QPen(f, breite))
+                for linie in linien:
+                    pkt = [punkt(u, v) for u, v in linie]
+                    for a, b in zip(pkt, pkt[1:]):
+                        maler.drawLine(a, b)
+            if linien and linien[0]:
+                u = sum(p[0] for p in linien[0]) / len(linien[0])
+                v = sum(p[1] for p in linien[0]) / len(linien[0])
+                maler.setPen(QtGui.QColor(255, 255, 255))
+                maler.drawText(punkt(u, v) + QtCore.QPointF(8, -8), name + (" ★" if kf else ""))
+        maler.end()
+
+
+class MaskenBahnDialog(QtWidgets.QDialog):
+    """
+    Maskenbahn ansehen: zeigt vor Pass 2, wie die gefuehrten Masken ueber
+    die Bilder wandern - Vorschaubild, Bahn, Keyframe-Lagen, Umriss im
+    gezeigten Bild. Spulen mit dem Schieberegler oder den Pfeiltasten,
+    Abspielen als kleiner Film, gerade/Bogen direkt umschaltbar. Gezeichnet
+    werden nur Umrisse auf den Kamera-Vorschaubildern; entwickelt wird
+    nichts.
+    """
+    TEMPI = (6, 12, 25)
+
+    def __init__(self, parent, dateien, modus='bogen', lang='de'):
+        super().__init__(parent)
+        self._de = (lang != 'en')
+        self.dateien = list(dateien)
+        self.kf_idx = [i for i, f in enumerate(self.dateien) if check_is_keyframe(sidecar(f))]
+        self.keyframes = [(i, strip_rank(read_arp_dict(sidecar(self.dateien[i]))))
+                          for i in self.kf_idx]
+        self.masse = bild_masse(self.dateien[0]) if self.dateien else None
+        self.nummer = self.kf_idx[0] if self.kf_idx else 0
+        self._bilder = {}            # Nummer -> QImage (die letzten paar)
+        self._lader = None
+        self._richtung = 1
+        self.setWindowTitle(self._t("Maskenbahn ansehen", "View mask path"))
+        self.resize(1100, 820)
+        lay = QtWidgets.QVBoxLayout(self)
+        kopf = QtWidgets.QHBoxLayout()
+        kopf.addWidget(QtWidgets.QLabel(self._t("Führung:", "Guiding:")))
+        self.cmb_modus = QtWidgets.QComboBox()
+        self.cmb_modus.addItems([self._t("Gerade (ab 2 Keyframes)", "Straight (from 2 keyframes)"),
+                                 self._t("Im Bogen (ab 3 Keyframes)", "Along an arc (from 3 keyframes)")])
+        self.cmb_modus.setCurrentIndex(0 if modus == 'gerade' else 1)
+        self.cmb_modus.currentIndexChanged.connect(self._planen)
+        kopf.addWidget(self.cmb_modus)
+        kopf.addStretch(1)
+        self.lbl_bild = QtWidgets.QLabel()
+        kopf.addWidget(self.lbl_bild)
+        lay.addLayout(kopf)
+        self.flaeche = MaskenBahnFlaeche(self)
+        lay.addWidget(self.flaeche, 1)
+        # Schieberegler zum Spulen ueber alle Bilder
+        self.slider = QtWidgets.QSlider(QtCore.Qt.Horizontal)
+        self.slider.setRange(0, max(0, len(self.dateien) - 1))
+        self.slider.setValue(self.nummer)
+        self.slider.valueChanged.connect(self.zeigen)
+        lay.addWidget(self.slider)
+        knoepfe = QtWidgets.QHBoxLayout()
+        self.btn_kf_zurueck = QtWidgets.QPushButton(self._t("◆◀ Keyframe", "◆◀ keyframe"))
+        self.btn_zurueck = QtWidgets.QPushButton("◀")
+        self.btn_play = QtWidgets.QPushButton(self._t("▶ Abspielen", "▶ Play"))
+        self.btn_vor = QtWidgets.QPushButton("▶")
+        self.btn_kf_vor = QtWidgets.QPushButton(self._t("Keyframe ▶◆", "keyframe ▶◆"))
+        self.btn_kf_zurueck.clicked.connect(lambda: self._keyframe(-1))
+        self.btn_zurueck.clicked.connect(lambda: self.zeigen(self.nummer - 1))
+        self.btn_play.clicked.connect(self._abspielen)
+        self.btn_vor.clicked.connect(lambda: self.zeigen(self.nummer + 1))
+        self.btn_kf_vor.clicked.connect(lambda: self._keyframe(1))
+        for b in (self.btn_kf_zurueck, self.btn_zurueck, self.btn_play, self.btn_vor, self.btn_kf_vor):
+            knoepfe.addWidget(b)
+        knoepfe.addStretch(1)
+        knoepfe.addWidget(QtWidgets.QLabel(self._t("Tempo:", "Speed:")))
+        self.cmb_tempo = QtWidgets.QComboBox()
+        self.cmb_tempo.addItems([f"{t} " + self._t("Bilder/s", "frames/s") for t in self.TEMPI])
+        self.cmb_tempo.setCurrentIndex(1)
+        self.cmb_tempo.currentIndexChanged.connect(self._tempo)
+        knoepfe.addWidget(self.cmb_tempo)
+        lay.addLayout(knoepfe)
+        self.lbl_masken = QtWidgets.QLabel()
+        self.lbl_masken.setWordWrap(True)
+        lay.addWidget(self.lbl_masken)
+        hinweis = QtWidgets.QLabel(self._t(
+            "Gezeigt werden die Umrisse auf den Vorschaubildern der Kamera – ungefähr, ohne "
+            "weiche Kanten. Die Wirkung der Maske siehst du nach Pass 2. Spulen: Schieberegler "
+            "oder Pfeiltasten (mit Bild auf/ab von Keyframe zu Keyframe).",
+            "The outlines are drawn on the camera's preview images – approximately, without "
+            "feathering. You see the mask's effect after pass 2. Scrub: slider or arrow keys "
+            "(page up/down jumps from keyframe to keyframe)."))
+        hinweis.setWordWrap(True)
+        hinweis.setStyleSheet("color: #888888; font-style: italic;")
+        lay.addWidget(hinweis)
+        self.timer = QtCore.QTimer(self)
+        self.timer.timeout.connect(self._schritt)
+        self._tempo()
+        self._planen()
+
+    def _t(self, de, en):
+        return de if self._de else en
+
+    def modus(self):
+        return 'gerade' if self.cmb_modus.currentIndex() == 0 else 'bogen'
+
+    def _planen(self, *_):
+        self.plan = masken_planen(self.keyframes, self.modus(), self.masse)
+        self.flaeche.spuren = maskenbahn_spur(self.plan, self.masse,
+                                              schritt=max(1, len(self.dateien) // 400))
+        zeilen = []
+        for z in self.plan['bericht']:
+            if z['gefuehrt']:
+                zeilen.append(self._t(f"✓ „{z['name']}“: {z['keyframes']} Keyframes",
+                                      f"✓ “{z['name']}”: {z['keyframes']} keyframes"))
+            else:
+                zeilen.append(self._t(
+                    f"– „{z['name']}“: nur {z['keyframes']} Keyframe(s) hintereinander – nicht geführt",
+                    f"– “{z['name']}”: only {z['keyframes']} consecutive keyframe(s) – not guided"))
+        if not zeilen:
+            zeilen.append(self._t("In den Keyframes steht keine Formmaske, die sich führen lässt.",
+                                  "The keyframes contain no shape mask that can be guided."))
+        self.lbl_masken.setText("   ".join(zeilen))
+        self.zeigen(self.nummer)
+
+    def zeigen(self, nummer):
+        """Bild 'nummer' zeigen: Umrisse sofort, das Vorschaubild sobald geladen."""
+        if not self.dateien:
+            return
+        nummer = max(0, min(len(self.dateien) - 1, int(nummer)))
+        self.nummer = nummer
+        if self.slider.value() != nummer:
+            self.slider.blockSignals(True)
+            self.slider.setValue(nummer)
+            self.slider.blockSignals(False)
+        self.flaeche.umrisse = [(name, masken_umriss(form, self.masse), kf)
+                                for _k, name, form, kf in
+                                maskenbahn_bild(self.plan, self.keyframes, nummer, self.masse)]
+        stern = " ★" if nummer in self.kf_idx else ""
+        self.lbl_bild.setText(self._t(
+            f"Bild {nummer + 1} von {len(self.dateien)} – {os.path.basename(self.dateien[nummer])}{stern}",
+            f"Frame {nummer + 1} of {len(self.dateien)} – {os.path.basename(self.dateien[nummer])}{stern}"))
+        if nummer in self._bilder:
+            self.flaeche.hintergrund = self._bilder[nummer]
+        self._laden()
+        self.flaeche.update()
+
+    def _laden(self):
+        vorne = [self.nummer + self._richtung * k for k in range(0, 10)]
+        fehlt = [n for n in vorne if 0 <= n < len(self.dateien) and n not in self._bilder]
+        if not fehlt:
+            return
+        if self._lader is None:
+            self._lader = BahnBildLader(self.dateien)
+            self._lader.bild.connect(self._geladen)
+        self._lader.wuensche(fehlt)
+        if not self._lader.isRunning():
+            self._lader.start()
+
+    def _geladen(self, nummer, qimg):
+        self._bilder[nummer] = qimg
+        while len(self._bilder) > 60:
+            weit = max(self._bilder, key=lambda n: abs(n - self.nummer))
+            del self._bilder[weit]
+        if nummer == self.nummer or self.flaeche.hintergrund is None:
+            self.flaeche.hintergrund = qimg
+            self.flaeche.update()
+
+    def _keyframe(self, richtung):
+        ziele = [i for i in self.kf_idx if (i - self.nummer) * richtung > 0]
+        if ziele:
+            self.zeigen(min(ziele, key=lambda i: abs(i - self.nummer)))
+
+    def _tempo(self, *_):
+        tempo = self.TEMPI[max(0, min(len(self.TEMPI) - 1, self.cmb_tempo.currentIndex()))]
+        self.timer.setInterval(int(1000 / tempo))
+
+    def _abspielen(self):
+        if self.timer.isActive():
+            self.timer.stop()
+            self.btn_play.setText(self._t("▶ Abspielen", "▶ Play"))
+            return
+        if self.nummer >= len(self.dateien) - 1:
+            self.zeigen(0)
+        self._richtung = 1
+        self.timer.start()
+        self.btn_play.setText(self._t("⏸ Anhalten", "⏸ Pause"))
+
+    def _schritt(self):
+        if self.nummer >= len(self.dateien) - 1:
+            self._abspielen()
+            return
+        self.zeigen(self.nummer + 1)
+
+    def keyPressEvent(self, e):
+        k = e.key()
+        if k == QtCore.Qt.Key_Right:
+            self._richtung = 1
+            self.zeigen(self.nummer + 1)
+        elif k == QtCore.Qt.Key_Left:
+            self._richtung = -1
+            self.zeigen(self.nummer - 1)
+        elif k == QtCore.Qt.Key_PageDown:
+            self._keyframe(1)
+        elif k == QtCore.Qt.Key_PageUp:
+            self._keyframe(-1)
+        elif k == QtCore.Qt.Key_Space:
+            self._abspielen()
+        else:
+            super().keyPressEvent(e)
+
+    def _beenden(self):
+        self.timer.stop()
+        if self._lader is not None:
+            self._lader._abort = True
+            faden_nachlaufen(self._lader)
+
+    def closeEvent(self, e):
+        self._beenden()
+        super().closeEvent(e)
+
+    def reject(self):
+        self._beenden()
+        super().reject()
+
+
 class QuickLookDialog(QtWidgets.QDialog):
     """
     Schnelleinstellungen fuer ein Keyframe-Bild, ohne ART oder
@@ -4720,9 +5824,13 @@ class QuickLookDialog(QtWidgets.QDialog):
     """
 
     def __init__(self, parent, bildname, profil, lang='de', bild_pfad=None,
-                 andere=None, cli_pfad=None):
+                 andere=None, cli_pfad=None, sternspuren=None, reihe=None):
         super().__init__(parent)
         self.lang = lang
+        # Star Trails: gilt fuer den Ordner, gesetzt an Keyframes
+        self._stamm = datei_stamm(bildname)
+        self._reihe = list(reihe or [])
+        self._spuren = sternspuren_normal(sternspuren) or {}
         # Echte Vorschau: die Engine entwickelt selbst. Geht nur mit einem
         # RAW, einem auffindbaren Programm und einem INI-Profil.
         self._profil0 = {sec: dict(par) for sec, par in (profil or {}).items()}
@@ -5135,6 +6243,8 @@ class QuickLookDialog(QtWidgets.QDialog):
                                               "No preview available."))
             self.lbl_vorschau.setMinimumHeight(0)
 
+        self._spuren_bauen(aussen)
+
         aussen.addStretch()
         knoepfe = QtWidgets.QDialogButtonBox(
             QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
@@ -5177,6 +6287,137 @@ class QuickLookDialog(QtWidgets.QDialog):
 
     def _t(self, de, en):
         return de if self._de else en
+
+    # ---- Star Trails --------------------------------------------------
+    def _spuren_bauen(self, aussen):
+        """Star Trails ab diesem Keyframe beginnen oder hier enden lassen."""
+        self.box_spuren = QtWidgets.QGroupBox("Star Trails")
+        g = QtWidgets.QGridLayout(self.box_spuren)
+        self.btn_spur_start = QtWidgets.QPushButton(
+            self._t("▶ Star Trails beginnen hier", "▶ Star trails start here"))
+        self.btn_spur_ende = QtWidgets.QPushButton(
+            self._t("■ Star Trails enden hier", "■ Star trails end here"))
+        for b in (self.btn_spur_start, self.btn_spur_ende):
+            b.setCheckable(True)
+        self.btn_spur_start.setChecked(self._spuren.get('start') == self._stamm)
+        self.btn_spur_ende.setChecked(bool(self._spuren.get('start'))
+                                      and self._spuren.get('ende') == self._stamm)
+        self.btn_spur_start.toggled.connect(self._spur_start)
+        self.btn_spur_ende.toggled.connect(self._spur_ende)
+        g.addWidget(self.btn_spur_start, 0, 0)
+        g.addWidget(self.btn_spur_ende, 0, 1)
+        g.addWidget(QtWidgets.QLabel(self._t("Art:", "Kind:")), 1, 0)
+        self.cmb_spur_art = QtWidgets.QComboBox()
+        self.cmb_spur_art.addItems([self._t("Wachsende Spuren", "Growing trails"),
+                                    self._t("Kometenschweif", "Comet tail")])
+        self.cmb_spur_art.setCurrentIndex(1 if self._spuren.get('art') == 'komet' else 0)
+        self.cmb_spur_art.currentIndexChanged.connect(self._spur_geaendert)
+        g.addWidget(self.cmb_spur_art, 1, 1)
+        self.lbl_spur_schweif = QtWidgets.QLabel(self._t("Schweiflänge:", "Tail length:"))
+        self.spn_spur_schweif = QtWidgets.QSpinBox()
+        self.spn_spur_schweif.setRange(2, 1000)
+        self.spn_spur_schweif.setValue(int(self._spuren.get('schweif', SPUR_SCHWEIF_STANDARD)))
+        self.spn_spur_schweif.setSuffix(self._t(" Bilder", " frames"))
+        self.spn_spur_schweif.valueChanged.connect(self._spur_geaendert)
+        g.addWidget(self.lbl_spur_schweif, 2, 0)
+        g.addWidget(self.spn_spur_schweif, 2, 1)
+        g.addWidget(QtWidgets.QLabel(self._t("Nach dem Ende:", "After the end:")), 3, 0)
+        self.cmb_spur_aus = QtWidgets.QComboBox()
+        self.cmb_spur_aus.addItems(
+            [self._t("sofort normal", "straight back to normal")]
+            + [self._t(f"in {s:g} s ausklingen", f"fade out over {s:g} s") for s in SPUR_AUSKLINGEN[1:]])
+        aus = self._spuren.get('ausklingen', 2.0)
+        self.cmb_spur_aus.setCurrentIndex(
+            min(range(len(SPUR_AUSKLINGEN)), key=lambda i: abs(SPUR_AUSKLINGEN[i] - aus)))
+        self.cmb_spur_aus.currentIndexChanged.connect(self._spur_geaendert)
+        g.addWidget(self.cmb_spur_aus, 3, 1)
+        self.lbl_spur = QtWidgets.QLabel()
+        self.lbl_spur.setWordWrap(True)
+        g.addWidget(self.lbl_spur, 4, 0, 1, 2)
+        self.box_spuren.setToolTip(self._t(
+            "Star Trails: Ab einem Keyframe zieht jeder Stern eine Spur – das Video zeigt "
+            "das Hellste aller Bilder seit dem Start.\n\n"
+            "„Beginnen hier“ an einem Keyframe setzen. Ohne Ende laufen die Spuren bis "
+            "zum letzten Bild; mit „Enden hier“ an einem späteren Keyframe hören sie dort "
+            "auf, und das Video läuft normal weiter – wahlweise klingen die Spuren ein "
+            "paar Sekunden aus.\n\n"
+            "Wachsende Spuren werden immer länger. Beim Kometenschweif verblassen ältere "
+            "Teile, die Spur hat eine feste Länge.\n\n"
+            "Gilt für den ganzen Ordner und wird mit OK gespeichert. Am besten mit fester "
+            "Kamera und ohne Kamerafahrt; Motion Blur wirkt im Spurbereich nicht.",
+            "Star trails: from a keyframe on, every star draws a trail – the video shows the "
+            "brightest of all frames since the start.\n\n"
+            "Set “start here” on a keyframe. Without an end the trails run to the last "
+            "frame; with “end here” on a later keyframe they stop there and the video "
+            "continues normally – optionally fading the trails out over a few seconds.\n\n"
+            "Growing trails keep getting longer. With a comet tail older parts fade, the "
+            "trail has a fixed length.\n\n"
+            "Applies to the whole folder and is saved with OK. Best with a fixed camera and "
+            "no camera move; motion blur has no effect within the trail section."))
+        aussen.addWidget(self.box_spuren)
+        self._spur_zeigen()
+
+    def _spur_start(self, an):
+        if an:
+            self._spuren = sternspuren_normal(dict(self._spuren, start=self._stamm)) or {}
+            ende = self._spuren.get('ende')
+            if ende and self._reihe and ende in self._reihe and self._stamm in self._reihe \
+                    and self._reihe.index(ende) <= self._reihe.index(self._stamm):
+                self._spuren['ende'] = None
+            if self._spuren.get('ende') == self._stamm:
+                self._spuren['ende'] = None
+        elif self._spuren.get('start') == self._stamm:
+            self._spuren = {}
+        self._spur_zeigen()
+
+    def _spur_ende(self, an):
+        if an:
+            start = self._spuren.get('start')
+            vorne = (start and self._reihe and start in self._reihe and self._stamm in self._reihe
+                     and self._reihe.index(self._stamm) > self._reihe.index(start))
+            if not start or start == self._stamm or (self._reihe and not vorne):
+                self.btn_spur_ende.blockSignals(True)
+                self.btn_spur_ende.setChecked(False)
+                self.btn_spur_ende.blockSignals(False)
+                self._spur_zeigen(self._t(
+                    "Ein Ende braucht zuerst einen Start an einem früheren Keyframe.",
+                    "An end needs a start on an earlier keyframe first."))
+                return
+            self._spuren['ende'] = self._stamm
+        elif self._spuren.get('ende') == self._stamm:
+            self._spuren['ende'] = None
+        self._spur_zeigen()
+
+    def _spur_geaendert(self, *_):
+        if self._spuren.get('start'):
+            self._spuren['art'] = SPUR_ARTEN[self.cmb_spur_art.currentIndex()]
+            self._spuren['schweif'] = self.spn_spur_schweif.value()
+            self._spuren['ausklingen'] = SPUR_AUSKLINGEN[self.cmb_spur_aus.currentIndex()]
+        self._spur_zeigen()
+
+    def _spur_zeigen(self, hinweis=""):
+        an = bool(self._spuren.get('start'))
+        if an:
+            self._spuren['art'] = SPUR_ARTEN[self.cmb_spur_art.currentIndex()]
+            self._spuren['schweif'] = self.spn_spur_schweif.value()
+            self._spuren['ausklingen'] = SPUR_AUSKLINGEN[self.cmb_spur_aus.currentIndex()]
+        for w in (self.btn_spur_start, self.btn_spur_ende):
+            w.blockSignals(True)
+        self.btn_spur_start.setChecked(self._spuren.get('start') == self._stamm)
+        self.btn_spur_ende.setChecked(an and self._spuren.get('ende') == self._stamm)
+        for w in (self.btn_spur_start, self.btn_spur_ende):
+            w.blockSignals(False)
+        for w in (self.cmb_spur_art, self.cmb_spur_aus):
+            w.setEnabled(an)
+        komet = an and self.cmb_spur_art.currentIndex() == 1
+        self.spn_spur_schweif.setEnabled(komet)
+        self.lbl_spur_schweif.setEnabled(komet)
+        text = sternspuren_text(self._spuren, self._reihe or [self._stamm], self._de)
+        self.lbl_spur.setText((hinweis + "\n" if hinweis else "") + text)
+
+    def sternspuren(self):
+        """Die Star-Trails-Einstellung, wie sie mit OK gilt (None: keine)."""
+        return sternspuren_normal(self._spuren)
 
     def _freigeben(self, kid, an):
         """
@@ -5697,14 +6938,20 @@ class QuickLookDialog(QtWidgets.QDialog):
                 f"Developed in {erg.get('dauer', 0.0):.1f} s."))
 
     def _echt_beenden(self):
-        """Beim Schliessen: nichts im Hintergrund weiterlaufen lassen."""
+        """
+        Beim Schliessen: die Engine abbrechen, aber nicht darauf warten.
+        Bisher wartete das Fenster bis zu 5 s je Faden, bis die Engine fort
+        war - der erste Klick auf "Abbrechen" schien nichts zu tun, man
+        klickte ein zweites Mal. Jetzt schliesst es sofort; die Faeden
+        laufen im Hintergrund zu Ende (faden_nachlaufen).
+        """
         self._zu = True
         for t in (self._echt_timer, self._v_timer, self._puls_timer):
             t.stop()
         for faden in self._echt_alle:
             faden.abbrechen()
         for faden in self._echt_alle:
-            faden.wait(5000)
+            faden_nachlaufen(faden)
 
     def done(self, ergebnis):
         self._echt_beenden()
@@ -5713,7 +6960,7 @@ class QuickLookDialog(QtWidgets.QDialog):
     def closeEvent(self, event):
         """Den Ladethread nicht im Hintergrund weiterlaufen lassen."""
         if self._lader is not None and self._lader.isRunning():
-            self._lader.wait(3000)
+            faden_nachlaufen(self._lader)
         super().closeEvent(event)
 
     def werte(self):
@@ -5756,14 +7003,14 @@ class QuickLookDialog(QtWidgets.QDialog):
             self.lbl_hl_warnung.setVisible(False)
             return
         t = THEMES[self.parent().theme] if hasattr(self.parent(), 'theme') \
-            else {'warn': '#a55f00'}
+            else {'warn': '#8d7100'}
         self.lbl_hl_warnung.setText(self._t(
             f"⚠ {100 * anteil:.0f} % der hellsten Stellen sind "
             "rosa verfärbt",
             f"⚠ {100 * anteil:.0f} % of the brightest areas are "
             "pink-tinted"))
         self.lbl_hl_warnung.setStyleSheet(
-            f"color: {t.get('warn', '#a55f00')}; font-weight: bold;")
+            f"color: {t.get('warn', '#8d7100')}; font-weight: bold;")
         self.lbl_hl_warnung.setToolTip(self._t(
             f"Gemessen an {100 * am_bild:.2f} % der Bildflaeche. "
             "Das ist der ausgebrannte Sonnenball: dort steht ein Kanal am "
@@ -5792,7 +7039,7 @@ def entwickelte_vorschau(target_dir, dateien):
     if eng('kind') == 'lightroom':
         ordner = lr_export_ordner(target_dir)
         for f in dateien:
-            q = lr_export_datei(ordner, os.path.splitext(os.path.basename(f))[0])
+            q = lr_export_datei(ordner, nur_name(f))
             if q is None:
                 continue
             try:
@@ -5806,7 +7053,7 @@ def entwickelte_vorschau(target_dir, dateien):
     if not index:
         return out
     for f in dateien:
-        stamm = os.path.splitext(os.path.basename(f))[0]
+        stamm = datei_stamm(f)
         eintrag = index.get(stamm)
         if not eintrag:
             continue
@@ -5819,6 +7066,80 @@ def entwickelte_vorschau(target_dir, dateien):
 
 BILDLEISTE_KANTE = 480
 BILDLEISTE_SPERRE = threading.Lock()
+
+
+class BildleistenPause:
+    """
+    Haelt die Bildleiste im Hintergrund an, solange etwas anderes Vorrang
+    hat - etwa der Dialog zum Oeffnen eines Ordners, der selbst Vorschaubilder
+    laedt. Die Engine im Hintergrund (RapidRAW mit acht Faeden, darktable ...)
+    braeuchte sonst Prozessor, Platte und Grafikkarte und braechte das
+    System ins Stocken.
+
+    Angehalten wird wirklich: laufende Engine-Prozesse samt ihren Kindern
+    stehen still (prozess_anhalten), neue starten nicht, und auch das
+    Einlesen fertiger Bilder wartet. Danach geht es dort weiter, wo es
+    stand - nichts wird verworfen oder doppelt entwickelt.
+
+    Mehrere Gruende koennen gleichzeitig gelten; weiter geht es erst, wenn
+    der letzte weg ist.
+    """
+
+    def __init__(self):
+        self._sperre = threading.Lock()
+        self._gruende = set()
+        self._prozesse = []
+        self._frei = threading.Event()
+        self._frei.set()
+
+    def aktiv(self):
+        return not self._frei.is_set()
+
+    def an(self, grund):
+        with self._sperre:
+            erster = not self._gruende
+            self._gruende.add(grund)
+            if erster:
+                self._frei.clear()
+                for pr in self._lebende():
+                    prozess_anhalten(pr)
+
+    def aus(self, grund):
+        with self._sperre:
+            self._gruende.discard(grund)
+            if not self._gruende and not self._frei.is_set():
+                for pr in self._lebende():
+                    prozess_fortsetzen(pr)
+                self._frei.set()
+
+    @contextlib.contextmanager
+    def waehrend(self, grund):
+        self.an(grund)
+        try:
+            yield
+        finally:
+            self.aus(grund)
+
+    def prozess(self, pr):
+        """Ein Engine-Prozess der Bildleiste - wird mit angehalten."""
+        with self._sperre:
+            self._prozesse = self._lebende()
+            self._prozesse.append(pr)
+            if self._gruende:
+                prozess_anhalten(pr)
+
+    def warten(self, abbruch=None):
+        """Blockiert, solange angehalten. False: abgebrochen."""
+        while not self._frei.wait(0.2):
+            if abbruch and abbruch():
+                return False
+        return not (abbruch and abbruch())
+
+    def _lebende(self):
+        return [pr for pr in self._prozesse if pr.poll() is None]
+
+
+BILDLEISTE_PAUSE = BildleistenPause()
 
 
 def bildleiste_cache(f):
@@ -5853,7 +7174,8 @@ def _bildleiste_ablegen(f, img):
     return ziel
 
 
-def bildleiste_engine_entwickeln(cli, dateien, abbruch=None, prozess=None):
+def bildleiste_engine_entwickeln(cli, dateien, abbruch=None, prozess=None,
+                                 pause=BILDLEISTE_PAUSE):
     """
     ART, RawTherapee, darktable: jedes Bild einzeln und gleich verkleinert
     entwickeln lassen - so wie die echte Vorschau im Keyframe-Dialog.
@@ -5861,6 +7183,13 @@ def bildleiste_engine_entwickeln(cli, dateien, abbruch=None, prozess=None):
     Rueckgabe: {RAW: Vorschaubild}
     """
     out = {}
+
+    def melden(pr):
+        if pause is not None:
+            pause.prozess(pr)
+        if prozess:
+            prozess(pr)
+
     for f in dateien:
         if abbruch and abbruch():
             break
@@ -5868,18 +7197,21 @@ def bildleiste_engine_entwickeln(cli, dateien, abbruch=None, prozess=None):
         if os.path.exists(z):
             out[f] = z
             continue
+        if pause is not None and not pause.warten(abbruch):
+            break
         profil = read_arp_dict(sidecar(f))
         if not profile_is_complete(profil):
             continue
         e = engine_einzelbild(cli, f, profil, BILDLEISTE_KANTE, abbruch=abbruch,
-                              prozess=prozess, dt_ablage="darktable_bildleiste")
+                              prozess=melden, dt_ablage="darktable_bildleiste",
+                              pausiert=pause.aktiv if pause is not None else None)
         pfad = _bildleiste_ablegen(f, e['bgr'])
         if pfad:
             out[f] = pfad
     return out
 
 
-def bildleiste_rr_entwickeln(cli, dateien, abbruch=None):
+def bildleiste_rr_entwickeln(cli, dateien, abbruch=None, pause=BILDLEISTE_PAUSE):
     """
     Laesst RapidRAW die Bilder fuer die Bildleiste entwickeln und legt sie
     verkleinert ab. Vorhandene (unveraenderte) werden nicht neu entwickelt.
@@ -5896,11 +7228,13 @@ def bildleiste_rr_entwickeln(cli, dateien, abbruch=None):
     arbeit = tempfile.mkdtemp(prefix="bildleiste_", dir=ablage)
     try:
         try:
-            rr_export_lauf(cli, fehlt, arbeit, quality=90, abbruch=abbruch)
+            rr_export_lauf(cli, fehlt, arbeit, quality=90, abbruch=abbruch,
+                           pausiert=pause.aktiv if pause is not None else None,
+                           prozess=pause.prozess if pause is not None else None)
         except (RrAbbruch, RrStillstand, OSError):
             pass
         for f in fehlt:
-            q = zw_datei(arbeit, os.path.splitext(os.path.basename(f))[0])
+            q = zw_datei(arbeit, nur_name(f))
             pfad = _bildleiste_ablegen(f, bild_lesen(q) if q else None)
             if pfad:
                 out[f] = pfad
@@ -5945,8 +7279,7 @@ class BildleisteEntwickelt(QtCore.QThread):
         img = None
         if pfad.lower().endswith((".jpg", ".jpeg")):
             try:
-                img = cv2.imdecode(np.fromfile(pfad, dtype=np.uint8),
-                                   cv2.IMREAD_REDUCED_COLOR_8)
+                img = bild_datei_lesen(pfad, cv2.IMREAD_REDUCED_COLOR_8)
             except (OSError, ValueError):
                 img = None
         if img is None:
@@ -5958,12 +7291,12 @@ class BildleisteEntwickelt(QtCore.QThread):
         kachel = np.ascontiguousarray(kachel_bauen(img, self.roi_rel)[0])
         h, w, ch = kachel.shape
         qimg = QtGui.QImage(kachel.data, w, h, ch * w, QtGui.QImage.Format_RGB888).copy()
-        self.bild.emit(os.path.basename(f), qimg, quelle)
+        self.bild.emit(bild_name(f), qimg, quelle)
 
     def run(self):
         try:
             dateien = [f for f in self.dateien
-                       if self.nur is None or os.path.basename(f) in self.nur]
+                       if self.nur is None or bild_name(f) in self.nur]
             fertig = entwickelte_vorschau(self.target_dir, dateien)
             art = eng('kind')
             kf = []
@@ -5974,9 +7307,9 @@ class BildleisteEntwickelt(QtCore.QThread):
                 else:
                     kf = [f for f in kf if profile_is_complete(read_arp_dict(sidecar(f)))]
             if self.nur is None:
-                self.bestand.emit({os.path.basename(f) for f in list(fertig) + kf})
+                self.bestand.emit({bild_name(f) for f in list(fertig) + kf})
             for f, pfad in fertig.items():
-                if self._abort:
+                if self._abort or not BILDLEISTE_PAUSE.warten(lambda: self._abort):
                     return
                 self._senden(f, pfad, 'pass2')
             if not kf or self._abort:
@@ -5987,7 +7320,7 @@ class BildleisteEntwickelt(QtCore.QThread):
             # mit demselben Konfigurationsordner, und RapidRAW teilt sich
             # die Grafikkarte besser mit sich selbst.
             with BILDLEISTE_SPERRE:
-                if self._abort:
+                if self._abort or not BILDLEISTE_PAUSE.warten(lambda: self._abort):
                     return
                 if art == 'rapidraw':
                     bilder = bildleiste_rr_entwickeln(self.cli, kf,
@@ -5997,12 +7330,262 @@ class BildleisteEntwickelt(QtCore.QThread):
                         self.cli, kf, abbruch=lambda: self._abort,
                         prozess=lambda pr: setattr(self, '_proc', pr))
             for f, pfad in bilder.items():
-                if self._abort:
+                if self._abort or not BILDLEISTE_PAUSE.warten(lambda: self._abort):
                     return
                 self._senden(f, pfad, 'engine')
         except Exception:
             # Nur eine Ansicht: geht etwas schief, bleibt das Kamerabild
             pass
+
+
+def vorschau_datei(target_dir):
+    """Die Zwischenspeicher-Datei eines Bilderordners."""
+    kennung = hashlib.sha1(os.path.abspath(target_dir).encode("utf-8")).hexdigest()[:24]
+    return os.path.join(cache_ordner(), "vorschau", kennung + ".db")
+
+
+def vorschau_cache_begrenzen(grenze=None):
+    """Nur die zuletzt benutzten Ordner behalten - der Zwischenspeicher
+    soll nicht unbegrenzt wachsen."""
+    ordner = os.path.join(cache_ordner(), "vorschau")
+    try:
+        dateien = [os.path.join(ordner, n) for n in os.listdir(ordner)
+                   if n.endswith(".db")]
+    except OSError:
+        return
+    grenze = VorschauSpeicher.ORDNER_GRENZE if grenze is None else grenze
+    if len(dateien) <= grenze:
+        return
+    def alter(p):
+        try:
+            return os.path.getmtime(p)
+        except OSError:
+            return 0.0
+    for p in sorted(dateien, key=alter)[:len(dateien) - grenze]:
+        for endung in ("", "-wal", "-shm"):
+            try:
+                os.remove(p + endung)
+            except OSError:
+                pass
+
+
+class VorschauSpeicher:
+    """
+    Zwischenspeicher der Bildleiste, einer je Bilderordner.
+
+    Zu jedem Bild merkt er sich das kleine Vorschaubild (128 x 85) und
+    was daran gemessen wurde, dazu die Aufnahmedaten aus dem EXIF. Beim
+    naechsten Oeffnen desselben Ordners muessen die RAW-Dateien nicht
+    noch einmal angefasst werden - aus Minuten werden Sekunden.
+
+    Die Datei liegt nicht beim Bilderordner, sondern im Zwischenspeicher
+    von Purelapse (cache_ordner()): so entsteht beim blossen Ansehen kein
+    Ordner neben den Bildern, und auch Bilder auf einer schreibgeschuetzten
+    Speicherkarte lassen sich merken. Weggeworfen werden darf sie
+    jederzeit - dann liest Purelapse die Bilder einmal neu.
+
+    Ein Eintrag gilt, solange Groesse und Zeitstempel der Datei passen.
+    Aendert sich der Messbereich, bleibt das kleine Bild gueltig; die
+    Messwerte werden daraus neu gerechnet.
+
+    Alles ist best effort: laesst sich die Datei nicht anlegen oder
+    lesen, liest Purelapse die Bilder wie eh und je.
+    """
+    STAND = 1                 # Aufbau der Tabelle
+    BUENDEL = 64              # so viele Eintraege je Schreibvorgang
+    ORDNER_GRENZE = 60        # so viele Ordner bleiben gemerkt
+
+    def __init__(self, target_dir, schreiben=True):
+        self.db = None
+        self.offen = []
+        self.ordner = target_dir
+        self.schreiben = bool(schreiben)
+        self._oeffnen(anlegen=False)
+
+    def _oeffnen(self, anlegen):
+        """Oeffnet die Datei; angelegt wird sie erst, wenn der erste
+        Eintrag geschrieben wird - ein Ordner, den jemand nur ansieht,
+        bekommt keinen Purelapse-Ordner."""
+        if self.db is not None:
+            return self.db is not None
+        try:
+            pfad = vorschau_datei(self.ordner)
+            if not anlegen and not os.path.exists(pfad):
+                return False
+            os.makedirs(os.path.dirname(pfad), exist_ok=True)
+            self.db = sqlite3.connect(pfad)
+            self.db.execute("PRAGMA journal_mode=WAL")
+            self.db.execute("PRAGMA synchronous=NORMAL")
+            self.db.execute("CREATE TABLE IF NOT EXISTS stand (nr INTEGER)")
+            nr = self.db.execute("SELECT nr FROM stand").fetchone()
+            if nr is None or nr[0] != self.STAND:
+                self.db.execute("DROP TABLE IF EXISTS bilder")
+                self.db.execute("DELETE FROM stand")
+                self.db.execute("INSERT INTO stand (nr) VALUES (?)", (self.STAND,))
+            self.db.execute(
+                "CREATE TABLE IF NOT EXISTS bilder ("
+                "name TEXT PRIMARY KEY, mtime REAL, groesse INTEGER, roi TEXT,"
+                " luma REAL, wb REAL, clip REAL, hl_bunt REAL, klein BLOB,"
+                " shutter REAL, iso INTEGER, blende REAL, zeit TEXT)")
+            self.db.commit()
+        except (sqlite3.Error, OSError):
+            self.schliessen()
+        return self.db is not None
+
+    @staticmethod
+    def _roi_text(roi_rel):
+        return "" if not roi_rel else ",".join(f"{float(v):.4f}" for v in roi_rel)
+
+    def _schluessel(self, pfad):
+        """Der Name, unter dem ein Bild gemerkt wird - bei Unterordnern
+        der Weg dorthin, sonst gaebe es zwei Bilder gleichen Namens."""
+        try:
+            rel = os.path.relpath(pfad, self.ordner)
+        except ValueError:
+            rel = os.path.basename(pfad)
+        return rel.replace(os.sep, "/")
+
+    @staticmethod
+    def _stempel(pfad):
+        try:
+            s = os.stat(pfad)
+            return float(s.st_mtime), int(s.st_size)
+        except OSError:
+            return None, None
+
+    def lesen(self, files):
+        """
+        {Datei: Eintrag} fuer alle Bilder, die unveraendert sind - ohne die
+        Vorschaubilder selbst. Die holt 'bilder_holen' spaeter in Haeppchen:
+        bei 40.000 Bildern waeren es sonst einige hundert Megabyte auf
+        einmal im Arbeitsspeicher.
+        """
+        if self.db is None:
+            return {}
+        gesucht = {self._schluessel(f): f for f in files}
+        aus = {}
+        try:
+            for z in self.db.execute(
+                    "SELECT name, mtime, groesse, roi, luma, wb, clip, hl_bunt,"
+                    " shutter, iso, blende, zeit FROM bilder"):
+                f = gesucht.get(z[0])
+                if f is None:
+                    continue
+                mtime, groesse = self._stempel(f)
+                if groesse is None or groesse != z[2] or abs(mtime - z[1]) > 0.001:
+                    continue
+                aus[f] = {'name': z[0], 'roi': z[3],
+                          'werte': {'luma': z[4], 'wb': z[5],
+                                    'clip': z[6], 'hl_bunt': z[7]},
+                          'klein': None,
+                          'exif': {'shutter': z[8] or 0.0, 'iso': z[9] or 0,
+                                   'aperture': z[10] or 0.0, 'time': z[11] or ""}}
+        except (sqlite3.Error, ValueError):
+            return {}
+        return aus
+
+    def bild_holen(self, name):
+        """Das gemerkte Vorschaubild eines Bildes (PNG-Bytes) oder None."""
+        if self.db is None:
+            return None
+        try:
+            z = self.db.execute("SELECT klein FROM bilder WHERE name = ?",
+                                (name,)).fetchone()
+        except sqlite3.Error:
+            return None
+        return z[0] if z else None
+
+    def bilder_holen(self, eintraege):
+        """Die Vorschaubilder zu einigen Eintraegen nachladen (siehe lesen)."""
+        offen = [e for e in eintraege if e is not None and e.get('klein') is None]
+        if self.db is None or not offen:
+            return
+        nach_namen = {}
+        for e in offen:
+            nach_namen.setdefault(e['name'], []).append(e)
+        namen = list(nach_namen)
+        try:
+            for i in range(0, len(namen), 200):
+                teil = namen[i:i + 200]
+                frage = ",".join("?" * len(teil))
+                for name, klein in self.db.execute(
+                        f"SELECT name, klein FROM bilder WHERE name IN ({frage})", teil):
+                    for e in nach_namen.get(name, ()):
+                        e['klein'] = klein
+        except sqlite3.Error:
+            pass
+
+    def merken(self, pfad, roi_rel, daten, klein, exif=None):
+        """Einen Eintrag vormerken; geschrieben wird gebuendelt."""
+        if not self.schreiben or klein is None or daten is None:
+            return
+        ok, kodiert = cv2.imencode(".png", klein, [cv2.IMWRITE_PNG_COMPRESSION, 6])
+        if not ok:
+            return
+        mtime, groesse = self._stempel(pfad)
+        if groesse is None:
+            return
+        e = exif or {}
+        self.offen.append((self._schluessel(pfad), mtime, groesse,
+                           self._roi_text(roi_rel), float(daten.get('luma', 0.0)),
+                           float(daten.get('wb', 0.0)), float(daten.get('clip', 0.0)),
+                           float(daten.get('hl_bunt', 0.0)), sqlite3.Binary(kodiert.tobytes()),
+                           float(e.get('shutter', 0.0) or 0.0), int(e.get('iso', 0) or 0),
+                           float(e.get('aperture', 0.0) or 0.0), str(e.get('time', "") or "")))
+        if len(self.offen) >= self.BUENDEL:
+            self.sichern()
+
+    def sichern(self):
+        if not self.offen:
+            return
+        if self.db is None and not self._oeffnen(anlegen=True):
+            self.offen = []
+            return
+        try:
+            self.db.executemany("INSERT OR REPLACE INTO bilder VALUES "
+                                "(?,?,?,?,?,?,?,?,?,?,?,?,?)", self.offen)
+            self.db.commit()
+        except sqlite3.Error:
+            pass
+        self.offen = []
+
+    def aufraeumen(self, files):
+        """Eintraege von Bildern loeschen, die es nicht mehr gibt."""
+        self.sichern()
+        if self.db is None:
+            return
+        namen = {self._schluessel(f) for f in files}
+        try:
+            alt = [z[0] for z in self.db.execute("SELECT name FROM bilder")
+                   if z[0] not in namen]
+            if alt:
+                self.db.executemany("DELETE FROM bilder WHERE name = ?",
+                                    [(n,) for n in alt])
+                self.db.commit()
+        except sqlite3.Error:
+            pass
+
+    def schliessen(self):
+        self.sichern()
+        try:
+            if self.db is not None:
+                self.db.close()
+        except sqlite3.Error:
+            pass
+        self.db = None
+
+
+def vorschau_aus_speicher(eintrag, roi_rel, is_kf):
+    """Kachel und Messwerte aus einem Eintrag des Zwischenspeichers."""
+    try:
+        klein = bild_dekodieren(eintrag['klein'], cv2.IMREAD_COLOR)
+    except Exception:
+        klein = None
+    if klein is None:
+        return None, None
+    passt = eintrag.get('roi') == VorschauSpeicher._roi_text(roi_rel)
+    return kachel_aus_klein(klein, roi_rel, is_kf,
+                            eintrag['werte'] if passt else None)
 
 
 class GalleryWorker(QtCore.QThread):
@@ -6014,28 +7597,51 @@ class GalleryWorker(QtCore.QThread):
     image_ready = QtCore.pyqtSignal(int, str, QtGui.QImage, object)
     finished_loading = QtCore.pyqtSignal()
 
-    def __init__(self, target_dir, roi_rel=None, lang='de'):
+    def __init__(self, target_dir, roi_rel=None, lang='de', tief=False):
         super().__init__()
         self.target_dir = target_dir
         self.roi_rel = roi_rel
         self.lang = lang
+        self.tief = bool(tief)
         self._abort = False
+        # Gesetzt von der Oberflaeche: hoechstens so viele Bilder unterwegs,
+        # wie sie Marken vergibt; jede fertige Kachel gibt eine zurueck.
+        self.gegendruck = None
+
+    def _warten_auf_platz(self):
+        """Wartet, bis die Oberflaeche wieder Platz fuer ein Bild hat.
+        Nach 5 s geht es trotzdem weiter - ein verlorenes Signal darf das
+        Einlesen nicht anhalten."""
+        takt = self.gegendruck
+        if takt is None:
+            return
+        ende = time.monotonic() + 5.0
+        while not takt.acquire(timeout=0.1):
+            if self._abort or time.monotonic() > ende:
+                return
 
     def run(self):
         d = self.target_dir
-        jpg = find_jpg_files(d)
-        nef = find_raw_files(d)
+        jpg = find_jpg_files(d, self.tief)
+        nef = find_raw_files(d, self.tief)
         if self._abort:
             return
         files = nef if len(nef) > 0 else jpg
         if len(files) == 0:
             self.scan_done.emit(len(jpg), len(nef), jpg, nef, 0)
             return
-        key_idx = [i for i, f in enumerate(files) if check_is_keyframe(sidecar(f))]
-        self.scan_done.emit(len(jpg), len(nef), jpg, nef, len(key_idx))
+        # Keyframe-Sterne einmal lesen und weiterreichen, statt sie fuer
+        # jedes Bild ein zweites Mal aus der Begleitdatei zu holen.
+        sterne = [check_is_keyframe(sidecar(f)) for f in files]
+        self.scan_done.emit(len(jpg), len(nef), jpg, nef, sum(sterne))
+        # Was beim letzten Mal schon gelesen wurde
+        speicher = VorschauSpeicher(d)
+        bekannt = speicher.lesen(files)
         # EXIF fuer die Kurven und die Sonnenstands-Berechnung
+        exif_neu = {}
         try:
-            exif = scan_exif(files)
+            exif = scan_exif(files, bekannt={f: e['exif'] for f, e in bekannt.items()})
+            exif_neu = exif.get('daten', {})
             self.curves_ready.emit({'ev': exif['ev'], 'interval': exif['interval'],
                                     'times': exif['times']})
             gaps, basis = find_sequence_gaps(exif['times'])
@@ -6044,14 +7650,36 @@ class GalleryWorker(QtCore.QThread):
         except Exception:
             pass
         if self._abort:
+            speicher.schliessen()
             return
+        en = self.lang == 'en'
+        if len(bekannt) >= len(files):
+            kopf = "Gallery from the cache" if en else "Bildleiste aus dem Zwischenspeicher"
+        elif bekannt:
+            kopf = (f"Reading images ({len(bekannt)} from the cache)" if en
+                    else f"Lese Bilder ein ({len(bekannt)} aus dem Zwischenspeicher)")
+        else:
+            kopf = "Reading images" if en else "Lese Bilder ein"
         workers = max(1, multiprocessing.cpu_count() - 1)
-        tasks = [(f, self.roi_rel) for f in files]
+        tasks = [[f, self.roi_rel, sterne[i], bekannt.get(f)]
+                 for i, f in enumerate(files)]
         total = len(tasks)
         start_time = time.time()
+        # Die gemerkten Vorschaubilder kommen haeppchenweise aus dem
+        # Zwischenspeicher, immer ein Stueck vor der Bildleiste her.
+        HAEPPCHEN = 256
+        speicher.bilder_holen([a[3] for a in tasks[:HAEPPCHEN]])
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as executor:
             results = executor.map(process_single_thumb, tasks)
-            for i, (f, combined_img, daten) in enumerate(results):
+            for i, (f, combined_img, daten, klein) in enumerate(results):
+                if i % HAEPPCHEN == 0:
+                    speicher.bilder_holen(
+                        [a[3] for a in tasks[i + HAEPPCHEN:i + 2 * HAEPPCHEN]])
+                    for a in tasks[max(0, i - HAEPPCHEN):max(0, i - 1)]:
+                        if a[3] is not None:
+                            a[3]['klein'] = None       # Speicher wieder freigeben
+                if klein is not None:
+                    speicher.merken(f, self.roi_rel, daten, klein, exif_neu.get(f))
                 if self._abort:
                     # map() hat alle Bilder schon eingereiht. Ohne das
                     # Streichen wartete das Ende des with-Blocks, bis jedes
@@ -6065,14 +7693,17 @@ class GalleryWorker(QtCore.QThread):
                     h, w, ch = combined_img.shape
                     bpl = ch * w
                     qimg = QtGui.QImage(combined_img.data, w, h, bpl, QtGui.QImage.Format_RGB888).copy()
-                    name = os.path.basename(f)
+                    name = bild_name(f, self.target_dir if self.tief else None)
+                    self._warten_auf_platz()
                     self.image_ready.emit(i, name, qimg, daten)
                 done = i + 1
-                kopf = ("Reading images" if self.lang == 'en'
-                        else "Lese Bilder ein")
                 self.status.emit(fortschritt_text(kopf, done, total,
                                                   start_time, lang=self.lang))
                 self.progress.emit(done, total)
+        if not self._abort:
+            speicher.aufraeumen(files)
+        speicher.schliessen()
+        vorschau_cache_begrenzen()
         self.finished_loading.emit()
 
 
@@ -6093,6 +7724,11 @@ class Worker(QtCore.QThread):
         super().__init__()
         self.p = params
         self._abort = False
+        # Entwickeln in mehreren Unterordnern: Stand und Gesamtzahl ueber
+        # alle Gruppen (siehe _render_with_engine)
+        self._dev_vorher = 0
+        self._dev_gesamt = None
+        self._dev_letzte = True
 
     def cancel(self):
         self._abort = True
@@ -6242,7 +7878,8 @@ class Worker(QtCore.QThread):
         return out_video_path
 
     def _video_bauen(self, eintraege, laden, exif_von, ffmpeg_proc, stab_diffs,
-                     width, calc_height, speichern=None, entrauschen=False):
+                     width, calc_height, speichern=None, entrauschen=False,
+                     wurzel=None):
         """
         Die Bildstrecke vom geladenen Einzelbild bis zum Encoder - eine fuer
         den JPG-Ablauf und fuer RAW Pass 2 (vorher zweimal fast gleich).
@@ -6265,6 +7902,14 @@ class Worker(QtCore.QThread):
         total = len(eintraege)
         threads = max(1, min(VIDEO_THREADS_MAX, int(p.get('cores', 1) or 1)))
         fenster = threads + 1
+        # Die Kennungen der Serie: aus den Vorlagen, sonst aus den Eintraegen
+        # (die im Ordner der Zwischenbilder liegen - daher 'wurzel').
+        reihe = ([datei_stamm(f) for f in p['files']] if p.get('files')
+                 else [datei_stamm(f, wurzel=wurzel) for f in eintraege])
+        spuren = SternSpuren(p.get('sternspuren'), reihe, p.get('fps'))
+        if spuren.aktiv and mach_video:
+            self.log.emit("> " + sternspuren_text(p.get('sternspuren'), reihe,
+                                                  self.p.get('lang') != 'en'))
         start_time = time.time()
         reverse = bool(p.get('reverse_play'))
 
@@ -6313,6 +7958,10 @@ class Worker(QtCore.QThread):
                     for fr in frames:
                         summe += fr
                     final = np.clip(summe / len(frames) + 0.5, 0, hoechst).astype(frames[0].dtype)
+                if spuren.aktiv:
+                    final = spuren.bild(klein, final, datei_stamm(pfad, wurzel=wurzel))
+                    if final is klein:
+                        final = klein.copy()
                 if entrauschen and p['denoise'] and exif['iso'] >= 800 and final.dtype == np.uint8:
                     d = min(15, max(3, int((exif['iso'] - 400) / 250)))
                     final = cv2.bilateralFilter(final, d, d * 2, d / 2)
@@ -6402,8 +8051,18 @@ class Worker(QtCore.QThread):
         return clean_img
 
     def run(self):
+        # Massen-Schreiben der Profile ohne Warten auf die Platte je Datei
+        # (siehe ohne_fsync) - nur in diesem Faden
+        with ohne_fsync():
+            self._run()
+
+    def _run(self):
         try:
             set_engine(self.p.get('engine', 'art'))
+            # Kennungen beziehen sich auf den gewaehlten Ordner, sobald
+            # Unterordner einbezogen werden (siehe datei_stamm)
+            stamm_wurzel_setzen(self.p['target_dir'] if self.p.get('unterordner') else None)
+            self._pruefe_doppelte(self.p.get('files') or ())
             # Auftraege aus der Warteschlange kommen ohne _set_folder hierher
             if self.p.get('target_dir'):
                 verschoben, _ = alte_ablage_umraeumen(self.p['target_dir'])
@@ -6451,7 +8110,65 @@ class Worker(QtCore.QThread):
                 return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
             except Exception:
                 return None
-        return cv2.imdecode(np.fromfile(filepath, dtype=np.uint8), cv2.IMREAD_COLOR)
+        return bild_datei_lesen(filepath, cv2.IMREAD_COLOR)
+
+    def _pruefe_doppelte(self, files):
+        """
+        Gleiche Dateinamen in mehreren Unterordnern kann Purelapse selbst:
+        jedes Bild wird ueber seinen Weg ab dem gewaehlten Ordner
+        angesprochen, und jeder Unterordner wird in einen eigenen Ordner
+        entwickelt (datei_stamm, _nach_unterordner).
+
+        Nur Lightroom nicht: es exportiert alle Bilder in EINEN Ordner,
+        benannt nach dem Dateinamen - dort wuerden sie einander
+        ueberschreiben.
+        """
+        if eng('kind') != 'lightroom':
+            return
+        doppelt = doppelte_namen(files)
+        if not doppelt:
+            return
+        beispiel = sorted(doppelt)[0]
+        wo = "\n".join("    " + p for p in doppelt[beispiel][:4])
+        raise RuntimeError(self._t(
+            f"{len(doppelt)} Dateinamen kommen mehrfach vor. Lightroom "
+            "exportiert alle Bilder in einen Ordner und benennt sie nach dem "
+            "Dateinamen - sie wuerden einander ueberschreiben.\n\nZum "
+            f"Beispiel „{beispiel}“:\n{wo}\n\nBitte die Bilder "
+            "eindeutig benennen oder die Unterordner einzeln abarbeiten. Mit "
+            "ART, RawTherapee, darktable oder RapidRAW ist das kein Problem.",
+            f"{len(doppelt)} file names occur more than once. Lightroom "
+            "exports all images into one folder and names them after the file "
+            f"name - they would overwrite each other.\n\nFor example "
+            f"“{beispiel}”:\n{wo}\n\nPlease give the images unique "
+            "names, or work through the subfolders one at a time. With ART, "
+            "RawTherapee, darktable or RapidRAW this is no problem."))
+
+    def _fuer_messung(self, files):
+        """
+        Die Bilder, die gemessen und entwickelt werden: ohne den Kern der
+        Nacht. Was nicht ins Video kommt, muss auch nicht durch die Engine
+        - nur ein Saum an jedem Nachtrand laeuft mit, damit die Zielkurve
+        in der Daemmerung stimmt (dateien_fuer_messung).
+        """
+        auslassen = self.p.get('nacht_auslassen') or ()
+        if not auslassen:
+            return list(files)
+        # Keyframes niemals auslassen: ihr Look gilt fuer die Bilder
+        # davor und danach.
+        keys = {datei_stamm(f) for f in files
+                if datei_stamm(f) in set(auslassen) and check_is_keyframe(sidecar(f))}
+        noetig = dateien_fuer_messung(files, auslassen, behalten=keys)
+        weg = len(files) - len(noetig)
+        if weg:
+            self.log.emit(self._t(
+                f"> Nacht: {weg} von {len(files)} Bildern werden weder gemessen "
+                f"noch entwickelt. Der Rand jeder Nachtstrecke "
+                f"({NACHT_SAUM} Bilder) laeuft mit, damit die Daemmerung stimmt.",
+                f"> Night: {weg} of {len(files)} frames are neither measured nor "
+                f"developed. The edge of every night stretch ({NACHT_SAUM} frames) "
+                f"comes along so the dusk stays right."))
+        return noetig
 
     def _ohne_nacht(self, files):
         """Die Dateien ohne die Nacht - und einmal ins Protokoll, wie viele."""
@@ -6492,7 +8209,7 @@ class Worker(QtCore.QThread):
             # ist, zeigt die Vorschau; sonst die eingebetteten Vorschaubilder.
             exp_dir = lr_export_ordner(p['target_dir'])
             for idx in picks:
-                q = lr_export_datei(exp_dir, os.path.splitext(os.path.basename(files[idx]))[0])
+                q = lr_export_datei(exp_dir, nur_name(files[idx]))
                 if q is not None:
                     results.append((idx, q))
             if len(results) < len(picks):
@@ -6524,7 +8241,7 @@ class Worker(QtCore.QThread):
                 f"> Preview: developing {len(sel)} images with {eng('label')}..."))
             self._render_with_engine(sel, out_dir, "Vorschau", quality=92)
             for idx, f in zip(picks, sel):
-                stem = os.path.splitext(os.path.basename(f))[0]
+                stem = nur_name(f)
                 for ext in (".jpg", ".JPG"):
                     q = os.path.join(out_dir, stem + ext)
                     if os.path.exists(q):
@@ -6646,6 +8363,7 @@ class Worker(QtCore.QThread):
             threads, self._check_abort,
             lambda fertig, anzahl: self._fortschritt(
                 "Schnellvorschau lesen", fertig, anzahl, start))
+        namen = [datei_stamm(f) for f, (b, l) in zip(files, erg) if b is not None and l and l > 0]
         bilder = [(b, l) for b, l in erg if b is not None and l and l > 0]
         if len(bilder) < 3:
             raise RuntimeError(self._t("Zu wenige Bilder fuer eine Schnellvorschau lesbar.",
@@ -6660,6 +8378,10 @@ class Worker(QtCore.QThread):
             faktoren = np.ones(luma.size)
         p['name_suffix'] = '_Schnellvorschau'
         p['versioning'] = False
+        if sternspuren_bereich(p.get('sternspuren'), [datei_stamm(f) for f in p['files']]):
+            self.log.emit("> " + sternspuren_text(p.get('sternspuren'),
+                                                  [datei_stamm(f) for f in p['files']],
+                                                  p.get('lang') != 'en'))
         out_video = os.path.splitext(self._get_output_video_path())[0] + ".mp4"
         cmd = [FFMPEG_BIN, "-y", "-loglevel", "error",
                "-f", "rawvideo", "-vcodec", "rawvideo",
@@ -6669,18 +8391,20 @@ class Worker(QtCore.QThread):
                "-pix_fmt", "yuv420p", out_video]
         self.log.emit(" ".join(cmd))
         proc = self._start_encoder(cmd)
-        reihe = list(zip(bilder, faktoren))
+        reihe = list(zip(bilder, faktoren, namen))
         if p.get('reverse_play'):
             reihe.reverse()
         gesamt = len(reihe)
         start = time.time()
-        for i, ((daten, _l), faktor) in enumerate(reihe):
+        spuren = SternSpuren(p.get('sternspuren'), [datei_stamm(f) for f in p['files']], p.get('fps'))
+        for i, ((daten, _l), faktor, stamm) in enumerate(reihe):
             self._check_abort()
-            img = cv2.imdecode(np.frombuffer(daten, np.uint8), cv2.IMREAD_COLOR)
+            img = bild_dekodieren(daten, cv2.IMREAD_COLOR)
             if img is None:
                 continue
             img = cv2.LUT(img, helligkeit_lut(faktor))
             frame = self._apply_camera_move(img, i, gesamt, width, calc_height)
+            frame = spuren.bild(frame, frame, stamm)
             try:
                 proc.stdin.write(np.ascontiguousarray(frame).tobytes())
             except BrokenPipeError:
@@ -6697,6 +8421,9 @@ class Worker(QtCore.QThread):
         left, right = p['video_a'], p['video_b']
         out_video = p['compare_out']
         style = p.get('compare_style', 'side')
+        if style == 'wandern':
+            return self._run_compare_wandern(left, right, out_video,
+                                             float(p.get('compare_periode', 8.0)))
         if style == 'split':
             fc = ("[0:v]crop=iw/2:ih:0:0[a];"
                   "[1:v]crop=iw/2:ih:iw/2:0[b];"
@@ -6725,10 +8452,118 @@ class Worker(QtCore.QThread):
         self.finished_ok.emit(self._t(f"Vergleichsvideo fertig:\n{out_video}",
                                       f"Comparison video done:\n{out_video}"))
 
+    def _run_compare_wandern(self, links, rechts, out_video, periode):
+        """
+        Vergleichsvideo mit wandernder Grenze: auf der einen Seite Video A
+        (meist die Rohfassung), auf der anderen Video B (Purelapse). Wie die
+        Grenze laeuft, sagt compare_bewegung (siehe wander_linie): links <->
+        rechts, oben <-> unten, diagonal oder kreisend um die Mitte. Die
+        Beschriftungen kommen aus compare_text_a / compare_text_b.
+
+        Beide Videos werden Bild fuer Bild eingelesen (FFmpeg -> Rohdaten),
+        an der Grenze zusammengesetzt und neu kodiert - schneller als ein
+        FFmpeg-Filter mit einer Formel je Bildpunkt, auch bei 4K. Video B
+        wird auf Groesse und Bildrate von A gebracht.
+        """
+        info_a = video_eckdaten(links)
+        info_b = video_eckdaten(rechts)
+        if not info_a or not info_b:
+            fehlt = links if not info_a else rechts
+            raise RuntimeError(self._t(f"Video nicht lesbar: {fehlt}",
+                                       f"Video not readable: {fehlt}"))
+        w, h, fps, dauer_a = info_a
+        dauer = min(dauer_a or 0, info_b[3] or 0) or (dauer_a or info_b[3] or 0)
+        gesamt = max(1, int(round(dauer * fps))) if dauer else 0
+        self.output_ready.emit(os.path.dirname(out_video))
+        self.log.emit(self._t("> Erzeuge Vergleichsvideo (wandernde Grenze):",
+                              "> Creating comparison video (moving boundary):"))
+        art = self.p.get('compare_bewegung', 'lr')
+        if art not in WANDER_ARTEN:
+            art = 'lr'
+        texte = (self.p.get('compare_text_a', self._t("Rohfassung", "Untouched")),
+                 self.p.get('compare_text_b', "Purelapse"))
+        namen = {'lr': ("links <-> rechts", "left <-> right"),
+                 'ou': ("oben <-> unten", "top <-> bottom"),
+                 'diag': ("diagonal", "diagonal"),
+                 'kreis': ("kreisend", "rotating")}[art]
+        self.log.emit(f"  {w}x{h}, {fps:g} fps, " + self._t(
+            f"{namen[0]}, eine Runde in {periode:g} s, Beschriftung: "
+            f"„{texte[0]}“ / „{texte[1]}“",
+            f"{namen[1]}, one round in {periode:g} s, labels: "
+            f"“{texte[0]}” / “{texte[1]}”"))
+        self.status.emit("Vergleichsvideo wird erstellt...")
+        lesen = [FFMPEG_BIN, "-loglevel", "error", "-i"]
+        roh = ["-an", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
+        cmd_a = lesen + [links, "-vf", f"scale={w}:{h}"] + roh
+        cmd_b = lesen + [rechts, "-vf", f"fps={fps:g},scale={w}:{h}"] + roh
+        cmd_enc = [FFMPEG_BIN, "-y", "-loglevel", "error",
+                   "-f", "rawvideo", "-vcodec", "rawvideo", "-s", f"{w}x{h}",
+                   "-pix_fmt", "bgr24", "-r", f"{fps:g}", "-i", "-",
+                   "-c:v", "libx264", "-preset", "fast", "-crf", "18",
+                   "-pix_fmt", "yuv420p", out_video]
+        self.log.emit(" ".join(cmd_enc) + "\n")
+        fehler_a, fehler_b = tempfile.TemporaryFile(), tempfile.TemporaryFile()
+        dec_a = subprocess.Popen(cmd_a, stdout=subprocess.PIPE, stderr=fehler_a, **OHNE_FENSTER)
+        dec_b = subprocess.Popen(cmd_b, stdout=subprocess.PIPE, stderr=fehler_b, **OHNE_FENSTER)
+        enc = None
+        groesse = w * h * 3
+        start = time.time()
+        n = 0
+        gelesen = False
+        try:
+            enc = self._start_encoder(cmd_enc)
+            while True:
+                self._check_abort()
+                ba = dec_a.stdout.read(groesse)
+                bb = dec_b.stdout.read(groesse)
+                if len(ba) < groesse or len(bb) < groesse:
+                    break
+                a = np.frombuffer(ba, np.uint8).reshape(h, w, 3)
+                b = np.frombuffer(bb, np.uint8).reshape(h, w, 3)
+                frame = wander_bild(a, b, wander_linie(art, n / fps, periode, w, h),
+                                    texte, art)
+                try:
+                    enc.stdin.write(frame.tobytes())
+                except BrokenPipeError:
+                    raise RuntimeError(self._t("Der Video-Encoder (FFmpeg) ist abgestuerzt:\n",
+                                               "The video encoder (FFmpeg) crashed:\n")
+                                       + self._encoder_error().strip())
+                n += 1
+                self._fortschritt("Vergleichsvideo", n, max(gesamt, n), start)
+            gelesen = n > 0
+        finally:
+            for d_ in (dec_a, dec_b):
+                prozess_beenden(d_)
+                try:
+                    d_.stdout.close()
+                except OSError:
+                    pass
+                d_.wait()
+            if not gelesen and enc is not None:
+                # Abbruch, Fehler oder nichts gelesen: kein halbes Video
+                prozess_beenden(enc)
+                enc.wait()
+                try:
+                    os.remove(out_video)
+                except OSError:
+                    pass
+        if n == 0:
+            meldung = []
+            for f_ in (fehler_a, fehler_b):
+                f_.seek(0)
+                meldung.append(f_.read().decode('utf-8', 'ignore').strip())
+            raise RuntimeError(self._t("FFmpeg konnte die Videos nicht lesen.\n",
+                                       "FFmpeg could not read the videos.\n")
+                               + " ".join(m for m in meldung if m)[:600])
+        self._finish_encoder(enc)
+        self.progress.emit(1, 1)
+        self.finished_ok.emit(self._t(f"Vergleichsvideo fertig:\n{out_video}",
+                                      f"Comparison video done:\n{out_video}"))
+
     def _run_jpg(self):
         p = self.p
         abs_target_dir = p['target_dir']
-        files = p['files']
+        files = self._fuer_messung(p['files'])
         roi = p.get('roi_rel')
         entflackern = bool(p.get('entflackern', True))
         if entflackern:
@@ -6740,6 +8575,7 @@ class Worker(QtCore.QThread):
                                   f"> JPG timelapse WITHOUT deflickering ({len(files)} images): "
                                   "the brightness stays as it is."))
         luma_vals, b_vals, g_vals, r_vals, valid_files = [], [], [], [], []
+        unlesbar = []
         start_time = time.time()
         for i, f in enumerate(files if entflackern else ()):
             self._check_abort()
@@ -6750,8 +8586,21 @@ class Worker(QtCore.QThread):
                 g_vals.append(res[2])
                 r_vals.append(res[3])
                 valid_files.append(f)
+            else:
+                unlesbar.append(f)
             self._fortschritt("Lese Daten", i + 1, len(files), start_time,
                               zusatz=os.path.basename(f))
+        if unlesbar:
+            # Eine kaputte oder leere Datei beendet den Lauf nicht - sie wird
+            # uebersprungen und hier benannt.
+            namen = ", ".join(os.path.basename(x) for x in unlesbar[:5])
+            mehr = f" (und {len(unlesbar) - 5} weitere)" if len(unlesbar) > 5 else ""
+            mehr_en = f" (and {len(unlesbar) - 5} more)" if len(unlesbar) > 5 else ""
+            self.log.emit(self._t(
+                f"! {len(unlesbar)} Datei(en) liessen sich nicht lesen und bleiben "
+                f"aussen vor: {namen}{mehr}",
+                f"! {len(unlesbar)} file(s) could not be read and are left out: "
+                f"{namen}{mehr_en}"))
         if not entflackern:
             valid_files = list(files)
             fac_b = fac_g = fac_r = np.ones(len(valid_files))
@@ -6771,9 +8620,9 @@ class Worker(QtCore.QThread):
             fac_b = _channel_gain(b_vals)
             fac_g = _channel_gain(g_vals)
             fac_r = _channel_gain(r_vals)
-        # Gemessen und geglaettet wird ueber die ganze Serie - auch ueber die
-        # Nacht, damit der Verlauf in der Daemmerung stimmt. Ins Video kommt
-        # sie nicht.
+        # Gemessen und geglaettet wird ueber den Saum der Nacht hinweg
+        # (_fuer_messung), damit der Verlauf in der Daemmerung stimmt. Ins
+        # Video kommt die Nacht nicht.
         video_files = self._ohne_nacht(valid_files)
         hot_idx = None
         if p.get('hotpixel'):
@@ -6810,7 +8659,7 @@ class Worker(QtCore.QThread):
             ffmpeg_proc = self._start_encoder(ffmpeg_cmd)
 
         def laden(f):
-            roh = cv2.imdecode(np.fromfile(f, dtype=np.uint8), cv2.IMREAD_COLOR)
+            roh = bild_datei_lesen(f, cv2.IMREAD_COLOR)
             if roh is None:
                 return None
             fb, fg, fr = verstaerkung[f]
@@ -7065,7 +8914,7 @@ class Worker(QtCore.QThread):
         geaendert = 0
         for i, f in enumerate(files):
             self._check_abort()
-            name = os.path.basename(f)
+            name = bild_name(f)
             arp_path = sidecar(f)
             vorher = read_arp_dict(arp_path)
             belichtung = 0.0
@@ -7097,7 +8946,7 @@ class Worker(QtCore.QThread):
     def _run_raw_pass1(self):
         p = self.p
         abs_target_dir = p['target_dir']
-        files = p['files']
+        files = self._fuer_messung(p['files'])
         roi = p.get('roi_rel')
         luma_vals, valid_files, meas = [], [], []
         if not p.get('entflackern', True):
@@ -7187,7 +9036,7 @@ class Worker(QtCore.QThread):
         report = []
         for i, f in enumerate(valid_files):
             self._check_abort()
-            name = os.path.basename(f)
+            name = bild_name(f)
             arp_path = sidecar(f)
             ev_offset = math.log2(max(float(target_luma[i]), 1e-6) / max(luma_vals[i], 1e-6))
             delta = 0.0
@@ -7308,12 +9157,12 @@ class Worker(QtCore.QThread):
 
         def _calib(idx):
             try:
-                return float(calib_map.get(os.path.basename(files[idx]), 0.0))
+                return float(calib_map.get(bild_name(files[idx]), 0.0))
             except (TypeError, ValueError):
                 return 0.0
 
         def _base_ev(idx):
-            value = base_map.get(os.path.basename(files[idx]))
+            value = base_map.get(bild_name(files[idx]))
             if value is None:
                 try:
                     value = float(read_arp_dict(arp_files[idx]).get('Exposure', {}).get('Compensation', 0.0))
@@ -7347,9 +9196,22 @@ class Worker(QtCore.QThread):
         self.log.emit(self._t(f"> {len(kf_idx)} Keyframes gefunden. Berechne weiche Übergänge...",
                 f"> {len(kf_idx)} keyframes found. Computing smooth transitions..."))
         first, last = kf_idx[0], kf_idx[-1]
+        # Fortschritt zeigen - vorher stand hier die Oberflaeche bei vielen
+        # Bildern eine Weile scheinbar still
+        verteilt = [0]
+        anzahl = len(files) - len(kf_idx)
+        start_verteilen = time.time()
+        titel = self._t("Keyframe-Übergänge schreiben", "Writing keyframe transitions")
+
+        def schreiben(i, profil):
+            write_arp_dict(arp_files[i], profil)
+            verteilt[0] += 1
+            if verteilt[0] % 20 == 0 or verteilt[0] == anzahl:
+                self._fortschritt(titel, verteilt[0], anzahl, start_verteilen)
         first_arp = strip_rank(read_arp_dict(arp_files[first]))
         last_arp = strip_rank(read_arp_dict(arp_files[last]))
         d_first, d_last = _kf_delta(first), _kf_delta(last)
+        masken_plan, masken_masse = self._masken_planen(files, arp_files, kf_idx)
         if eng('kind') == 'rapidraw':
             hinweise = set()
             for i in kf_idx:
@@ -7362,7 +9224,7 @@ class Worker(QtCore.QThread):
                     "> NOTE: A keyframe had RapidRAW's basic adjustments switched "
                     "off. The exposure lives there - Purelapse switches them on for "
                     "the deflicker."))
-            if 'masken' in hinweise:
+            if 'masken' in hinweise and masken_plan is None:
                 self.log.emit(self._t(
                     "> HINWEIS: Keyframes mit Masken oder KI-Retusche: diese gehen "
                     "nicht weich ueber, sondern wechseln in der Mitte zwischen zwei "
@@ -7386,13 +9248,16 @@ class Worker(QtCore.QThread):
             new_arp = {sec: dict(params) for sec, params in first_arp.items()}
             set_exposure(new_arp, _base_ev(i) + d_first + _calib(i))
             set_raw_hotpixel(new_arp, self.p.get('hotpixel', False))
-            write_arp_dict(arp_files[i], new_arp)
+            schreiben(i, new_arp)
         for a in range(len(kf_idx) - 1):
             s_i, e_i = kf_idx[a], kf_idx[a + 1]
             s_arp = strip_rank(read_arp_dict(arp_files[s_i]))
             e_arp = strip_rank(read_arp_dict(arp_files[e_i]))
             d_s, d_e = _kf_delta(s_i), _kf_delta(e_i)
             harte = nicht_ueberblendbar(s_arp, e_arp)
+            if masken_plan is not None:
+                # Masken fuehrt die Maskenfuehrung - sie springen nicht mehr
+                harte = [h for h in harte if h != (RR_SEK, 'masks') and h[1] != 'masks_history']
             if harte and e_i - s_i > 1:
                 self.log.emit(
                     self._t("> ACHTUNG: Zwischen den Keyframes "
@@ -7409,21 +9274,24 @@ class Worker(QtCore.QThread):
                 self._check_abort()
                 ratio = (i - s_i) / (e_i - s_i)
                 new_arp = interpolate_arp_dicts(s_arp, e_arp, ratio)
+                if masken_plan is not None:
+                    masken_einsetzen(new_arp, masken_fuer_bild(masken_plan, i), masken_masse,
+                                     s_arp, e_arp, ratio)
                 set_exposure(new_arp, _base_ev(i) + d_s + (d_e - d_s) * ratio + _calib(i))
                 set_raw_hotpixel(new_arp, self.p.get('hotpixel', False))
-                write_arp_dict(arp_files[i], new_arp)
+                schreiben(i, new_arp)
         for i in range(last + 1, len(files)):
             self._check_abort()
             new_arp = {sec: dict(params) for sec, params in last_arp.items()}
             set_exposure(new_arp, _base_ev(i) + d_last + _calib(i))
             set_raw_hotpixel(new_arp, self.p.get('hotpixel', False))
-            write_arp_dict(arp_files[i], new_arp)
+            schreiben(i, new_arp)
         prof = []
         for i, f in enumerate(files):
             d = read_arp_dict(arp_files[i])
             wb = d.get('White Balance', {})
             prof.append({
-                'idx': i, 'file': os.path.basename(f),
+                'idx': i, 'file': bild_name(f),
                 'keyframe': 1 if i in kf_idx else 0,
                 'exposure': d.get('Exposure', {}).get('Compensation', ''),
                 'wb_setting': wb.get('Setting', ''),
@@ -7434,6 +9302,60 @@ class Worker(QtCore.QThread):
             })
         self._save_report("purelapse_profiles.csv", prof)
         self._validate_profiles(files, first_arp, "nach der Keyframe-Verteilung")
+
+    def _masken_planen(self, files, arp_files, kf_idx):
+        """
+        Masken zwischen den Keyframes fuehren (Schalter im Schritt
+        Keyframes): plant die Bahnen und sagt im Protokoll, welche Maske
+        wie gefuehrt wird. Rueckgabe: (Plan oder None, Bildgroesse)
+        """
+        modus = self.p.get('masken_fuehrung', 'aus')
+        if modus not in MASKEN_MINDEST:
+            return None, None
+        art = (self._t("auf einem Bogen", "along an arc") if modus == 'bogen'
+               else self._t("auf einer Geraden", "along a straight line"))
+        if not masken_unterstuetzt():
+            self.log.emit(self._t(
+                f"> Masken fuehren gibt es fuer alle Engines ausser Lightroom - "
+                f"bei {eng('label')} bleiben die Masken wie bisher.",
+                f"> Guiding masks is available for all engines except Lightroom - "
+                f"with {eng('label')} masks stay as before."))
+            return None, None
+        masse = bild_masse(files[0]) if engine_key() in ('rt', 'art', 'dt') else None
+        plan = masken_planen([(i, strip_rank(read_arp_dict(arp_files[i]))) for i in kf_idx],
+                             modus, masse)
+        if not plan['bericht']:
+            self.log.emit(self._t(
+                f"> Masken {art} fuehren: In den Keyframes steht keine Formmaske, "
+                f"die sich fuehren laesst ({MASKEN_ARTEN[engine_key()][0]}). Pinsel- "
+                "und KI-Masken bleiben, wie sie sind.",
+                f"> Guide masks {art}: the keyframes contain no shape mask that can "
+                f"be guided ({MASKEN_ARTEN[engine_key()][1]}). Brush and AI masks "
+                "stay as they are."))
+            return plan, masse
+        mindest = MASKEN_MINDEST[modus]
+        for z in plan['bericht']:
+            if z['gefuehrt']:
+                self.log.emit(self._t(
+                    f"> Maske „{z['name']}“: {z['keyframes']} Keyframes - wandert {art} mit."
+                    + (" (Am Namen erkannt - in den Keyframes einzeln gezeichnet.)"
+                       if z.get('am_namen') else "")
+                    + (" (In jedem Keyframe die einzige Maske dieser Art - als dieselbe erkannt.)"
+                       if z.get('an_art') else ""),
+                    f"> Mask “{z['name']}”: {z['keyframes']} keyframes - moves {art}."
+                    + (" (Matched by name - drawn separately in the keyframes.)"
+                       if z.get('am_namen') else "")
+                    + (" (The only mask of its kind in each keyframe - taken as the same.)"
+                       if z.get('an_art') else "")))
+            else:
+                self.log.emit(self._t(
+                    f"> Maske „{z['name']}“: nur in {z['keyframes']} Keyframe(s) "
+                    f"hintereinander - {art} braucht mindestens {mindest}. Sie "
+                    "bleibt wie ohne Fuehrung.",
+                    f"> Mask “{z['name']}”: only in {z['keyframes']} consecutive "
+                    f"keyframe(s) - {art} needs at least {mindest}. It stays as "
+                    "without guiding."))
+        return plan, masse
 
     def _dt_stapel_melden(self, keyframes):
         """Sagt vor dem Verteilen, was aus den Darktable-Keyframes in die
@@ -7693,32 +9615,19 @@ class Worker(QtCore.QThread):
             start_time = time.time()
             while any(pr.poll() is None for pr in procs):
                 if self._abort:
-                    for pr in procs:
-                        if pr.poll() is None:
-                            # Windows: terminate() beendet nur den gestarteten
-                            # Prozess. Steckt die Engine hinter einer .cmd-
-                            # oder .bat-Huelle, entwickelte sie danach weiter
-                            # und schriebe noch Bilder, waehrend der Abbruch
-                            # schon festhaelt, was fertig ist. Sanft beenden
-                            # gibt es dort ohnehin nicht.
-                            if os.name == 'nt':
-                                prozess_beenden(pr)
-                            else:
-                                pr.terminate()
-                    for pr in procs:
-                        try:
-                            pr.wait(timeout=5)
-                        except subprocess.TimeoutExpired:
-                            prozess_beenden(pr)
+                    # Samt allem, was die Engine gestartet hat: hinter
+                    # "flatpak run" bzw. einer .cmd-Huelle rechnete sie
+                    # sonst nach dem Abbruch weiter (prozesse_sanft_beenden)
+                    prozesse_sanft_beenden(procs, warten=5.0)
                     raise RuntimeError(self._t("Vom Benutzer abgebrochen.",
                                                "Cancelled by user."))
                 done = self._count_rendered(out_dir, expected_stems)
-                self._fortschritt(label, done, total_dev, start_time)
+                self._dev_fortschritt(label, done, total_dev, start_time)
                 time.sleep(1.0)
             fertig = self._count_rendered(out_dir, expected_stems)
-            self.progress.emit(fertig, total_dev)
+            self.progress.emit(self._dev_vorher + fertig, self._dev_gesamt or total_dev)
             if abschluss:
-                self._schritt_fertig(label, fertig, start_time)
+                self._dev_fertig(label, fertig, start_time)
         finally:
             self._write_engine_log(cmds, procs, logs, label)
 
@@ -7749,7 +9658,7 @@ class Worker(QtCore.QThread):
                 f"{len(fehlend)} of {len(files)} images have no RapidRAW "
                 f"settings (.rrdata): {namen}\n\n"
                 "Please run pass 1 first - it creates them."))
-        stems = [os.path.splitext(os.path.basename(f))[0] for f in files]
+        stems = [nur_name(f) for f in files]
         start_time = time.time()
 
         def beginn(art, cmds, gleichzeitig):
@@ -7771,8 +9680,8 @@ class Worker(QtCore.QThread):
         try:
             rr_export_lauf(self.p['art_cli_path'], files, out_dir, tief, quality,
                            abbruch=lambda: self._abort,
-                           takt=lambda anzahl: self._fortschritt(label, anzahl, len(files),
-                                                                 start_time),
+                           takt=lambda anzahl: self._dev_fortschritt(label, anzahl, len(files),
+                                                                     start_time),
                            beginn=beginn, bericht=bericht)
         except RrAbbruch:
             raise RuntimeError(self._t("Vom Benutzer abgebrochen.", "Cancelled by user."))
@@ -7793,8 +9702,8 @@ class Worker(QtCore.QThread):
             self._write_engine_log(bericht.get('cmds', []), bericht.get('procs', []),
                                    bericht.get('logs', []), label)
         fertig = self._count_rendered(out_dir, stems)
-        self.progress.emit(fertig, len(files))
-        self._schritt_fertig(label, fertig, start_time)
+        self.progress.emit(self._dev_vorher + fertig, self._dev_gesamt or len(files))
+        self._dev_fertig(label, fertig, start_time)
         fehler = sum(1 for pr in bericht.get('procs', []) if pr.returncode not in (0, None))
         if fehler:
             self.log.emit(self._t(
@@ -7898,8 +9807,8 @@ class Worker(QtCore.QThread):
                 while offen and frei_slots:
                     bild = offen.pop(0)
                     slot = frei_slots.pop(0)
-                    stem = os.path.splitext(os.path.basename(bild))[0]
-                    ziel = os.path.join(out_dir, stem + (".tif" if tief else ".jpg"))
+                    ziel = os.path.join(out_dir, nur_name(bild)
+                                        + (".tif" if tief else ".jpg"))
                     cmd = dt_build_cli_cmd(dt_cli, bild, sidecar(bild), ziel,
                                            quality=quality, configdir=slot, tief=tief)
                     ausgabe = tempfile.TemporaryFile() if dt_log else None
@@ -7941,7 +9850,7 @@ class Worker(QtCore.QThread):
                         fehlerbilder.append(os.path.basename(bild))
                     abschliessen(eintrag)
                     fertig += 1
-                    self._fortschritt(label, fertig, total, start_time,
+                    self._dev_fortschritt(label, fertig, total, start_time,
                                       zusatz=os.path.basename(bild))
                 laufend = noch
         finally:
@@ -7953,7 +9862,7 @@ class Worker(QtCore.QThread):
                     dt_log.close()
                 except OSError:
                     pass
-        self._schritt_fertig(label, fertig - fehler - zeitueber, start_time)
+        self._dev_fertig(label, fertig - fehler - zeitueber, start_time)
         hinweis = self._t(" - Details in purelapse_art.log" if self._diag()
                           else " - fuer Details den Diagnose-Modus einschalten",
                           " - details in purelapse_art.log" if self._diag()
@@ -7988,7 +9897,7 @@ class Worker(QtCore.QThread):
         """
         vorhanden = []
         for f in todo:
-            stamm = os.path.splitext(os.path.basename(f))[0]
+            stamm = datei_stamm(f)
             pfad = zw_datei(out_dir, stamm, getattr(self, '_zw_tief', False))
             if pfad is not None:
                 try:
@@ -8022,7 +9931,7 @@ class Worker(QtCore.QThread):
         gefunden, fehlend = [], []
         tief = getattr(self, '_zw_tief', False)
         for f in files:
-            stamm = os.path.splitext(os.path.basename(f))[0]
+            stamm = datei_stamm(f)
             pfad = zw_datei(out_dir, stamm, tief)
             if pfad is not None:
                 gefunden.append(pfad)
@@ -8163,12 +10072,59 @@ class Worker(QtCore.QThread):
                 f"> Profiles checked: {len(werte)} images, correction spans {spanne:.2f} EV."))
             self._profile_berichtet = True
 
+    def _nach_unterordner(self, files):
+        """
+        [(Unterordner ab der Wurzel, Dateien)] - ohne Unterordner eine
+        einzige Gruppe mit leerem Namen.
+
+        Die Engines benennen ihr Ergebnis nach dem Dateinamen der Vorlage.
+        Liegen die Bilder in Unterordnern, bekommt jeder Unterordner
+        deshalb seinen eigenen Ordner fuer die Zwischenbilder - innerhalb
+        eines Ordners ist jeder Name eindeutig.
+        """
+        gruppen = {}
+        for f in files:
+            gruppen.setdefault(os.path.dirname(datei_stamm(f)), []).append(f)
+        return sorted(gruppen.items())
+
+    def _dev_fortschritt(self, label, fertig, gesamt, start_time, **mehr):
+        """Fortschritt ueber alle Unterordner hinweg, nicht nur ueber den
+        gerade entwickelten."""
+        self._fortschritt(label, self._dev_vorher + fertig,
+                          self._dev_gesamt or gesamt, start_time, **mehr)
+
+    def _dev_fertig(self, label, fertig, start_time):
+        """Die Abschlusszeile erst nach dem letzten Unterordner."""
+        if self._dev_letzte:
+            self._schritt_fertig(label, self._dev_vorher + fertig, start_time)
+
     def _render_with_engine(self, files, out_dir, label, quality=100, tief=False):
         """
-        Gemeinsamer Verteiler fuer Pass 2 und Vorschau.
-        ART/RT rendern eine Liste von Dateien in einem CLI-Lauf,
-        Darktable rendert Datei fuer Datei (siehe _run_darktable_cli).
+        Gemeinsamer Verteiler fuer Pass 2 und Vorschau. Liegen die Bilder in
+        Unterordnern, entwickelt Purelapse einen Unterordner nach dem
+        anderen - jeden in seinen eigenen Ordner (_nach_unterordner).
         """
+        gruppen = self._nach_unterordner(files)
+        if len(gruppen) > 1:
+            self.log.emit(self._t(
+                f"> {len(gruppen)} Unterordner - jeder wird in einen eigenen "
+                "Ordner entwickelt.",
+                f"> {len(gruppen)} subfolders - each is developed into a folder "
+                "of its own."))
+        fertig = 0
+        for nr, (rel, teil) in enumerate(gruppen):
+            ziel = os.path.join(out_dir, *rel.split("/")) if rel else out_dir
+            os.makedirs(ziel, exist_ok=True)
+            self._dev_vorher = fertig
+            self._dev_gesamt = len(files)
+            self._dev_letzte = (nr == len(gruppen) - 1)
+            self._render_gruppe(teil, ziel, label + (f" · {rel}" if rel else ""),
+                                quality=quality, tief=tief)
+            fertig += len(teil)
+        self._dev_vorher, self._dev_gesamt, self._dev_letzte = 0, None, True
+
+    def _render_gruppe(self, files, out_dir, label, quality=100, tief=False):
+        """Ein Schwung Bilder aus EINEM Ordner in EINEN Ausgabeordner."""
         self._zw_render_tief = tief
         if eng('kind') == 'darktable':
             self._run_darktable_cli(files, out_dir, label, quality=quality, tief=tief)
@@ -8192,7 +10148,7 @@ class Worker(QtCore.QThread):
         grund += ["-tz", "-b16"] if tief else [f"-j{quality}"]
         wellen = befehls_wellen(grund + eng('extra') + ["-c"], teile, KOMMANDO_MAX)
         cmds = wellen[0]
-        stems = [os.path.splitext(os.path.basename(f))[0] for f in files]
+        stems = [nur_name(f) for f in files]
         self.log.emit(self._t(f"\n> {eng('label').upper()}-CLI ENGINE - {label}: {len(files)} Bilder",
                 f"\n> {eng('label').upper()}-CLI ENGINE - {self._l(label)}: {len(files)} images"))
         if len(cmds) > 1:
@@ -8214,7 +10170,8 @@ class Worker(QtCore.QThread):
     def _measure_and_correct(self, jpgs, files, apply_correction=True):
         """Misst das Rendering-Ergebnis und schreibt die Restabweichung in die Sidecars."""
         p = self.p
-        arp_by_stem = {os.path.splitext(os.path.basename(f))[0]: f for f in files}
+        arp_by_stem = {datei_stamm(f): f for f in files}
+        zw_wurzel = zwischen_ordner(p['target_dir'])
         calib_map = load_calib(p['target_dir'])
         lin, valid = [], []
         roi = p.get('roi_rel')
@@ -8285,7 +10242,7 @@ class Worker(QtCore.QThread):
         changed = []
         STEP_MIN = 0.005
         for i, jf in enumerate(valid):
-            stem = os.path.splitext(os.path.basename(jf))[0]
+            stem = datei_stamm(jf, wurzel=zw_wurzel)
             nef = arp_by_stem.get(stem)
             arp_path = sidecar(nef) if nef else None
             comp = float('nan')
@@ -8298,7 +10255,7 @@ class Worker(QtCore.QThread):
                 except ValueError:
                     comp = float('nan')
                 if apply_correction and not math.isnan(comp):
-                    key = os.path.basename(nef)
+                    key = bild_name(nef)
                     total = float(calib_map.get(key, 0.0)) + float(resid[i])
                     if abs(total) > CALIB_LIMIT:
                         total = math.copysign(CALIB_LIMIT, total)
@@ -8310,7 +10267,7 @@ class Worker(QtCore.QThread):
                         calib_map[key] = round(total, 4)
                         changed.append(nef)
             rows.append({
-                'idx': i, 'file': os.path.basename(jf),
+                'idx': i, 'file': bild_name(jf, wurzel=zw_wurzel),
                 'jpg_luma_linear': round(lin[i], 6),
                 'target_linear': round(float(target[i]), 6),
                 'residual_ev': round(float(resid[i]), 4),
@@ -8334,7 +10291,7 @@ class Worker(QtCore.QThread):
     def _run_raw_pass2(self):
         p = self.p
         abs_target_dir = p['target_dir']
-        files = p['files']
+        files = self._fuer_messung(p['files'])
         max_blur, min_blur = p['max_blur'], p['min_blur']
         entflackern = bool(p.get('entflackern', True))
         self.log.emit(self._t("> Starte RAW Pass 2 (Rendern)...",
@@ -8424,7 +10381,7 @@ class Worker(QtCore.QThread):
                 f"> All images are up to date, {eng('label')} is skipped."))
         for rnd in range(max_rounds):
             self._check_abort()
-            stems = [os.path.splitext(os.path.basename(f))[0] for f in todo]
+            stems = [datei_stamm(f) for f in todo]
             for s in stems:
                 for ext in ZW_JPG + ZW_TIF:
                     try:
@@ -8470,8 +10427,8 @@ class Worker(QtCore.QThread):
             # Kein Restflackern zu zeigen - die Werte eines frueheren Laufs
             # mit Entflackern gelten fuer diese Bilder nicht mehr.
             save_residuals(abs_target_dir, {})
-        # Mit Entflackern ist die ganze Serie entwickelt und vermessen - auch
-        # die Nacht, damit die Daemmerung stimmt; ins Video kommt sie nicht.
+        # Entwickelt und vermessen ist alles bis auf den Kern der Nacht
+        # (_fuer_messung); ins Video kommt auch ihr Saum nicht.
         file_list_for_video = (self._ohne_nacht(processed_jpgs) if entflackern
                                else processed_jpgs)
         self._pass2_video(file_list_for_video, tief, out_dir)
@@ -8491,13 +10448,13 @@ class Worker(QtCore.QThread):
         p = self.p
         d = p['target_dir']
         files = p['files']
-        noetig = files if entflackern else self._ohne_nacht(files)
+        noetig = self._fuer_messung(files) if entflackern else self._ohne_nacht(files)
         self._pruefe_lightroom_xmp(noetig)
         exp_dir = lr_export_ordner(d)
         os.makedirs(exp_dir, exist_ok=True)
         export, fehlend, veraltet = [], [], []
         for f in noetig:
-            q = lr_export_datei(exp_dir, os.path.splitext(os.path.basename(f))[0])
+            q = lr_export_datei(exp_dir, nur_name(f))
             if q is None:
                 fehlend.append(f)
                 continue
@@ -8566,7 +10523,7 @@ class Worker(QtCore.QThread):
             os.makedirs(out_dir, exist_ok=True)
 
             def speichern(bild, f):
-                ziel = os.path.join(out_dir, os.path.splitext(os.path.basename(f))[0] + ".jpg")
+                ziel = kennung_datei(out_dir, datei_stamm(f), ".jpg")
                 acht = bild if bild.dtype == np.uint8 else (bild // 257).astype(np.uint8)
                 ok, daten = cv2.imencode(".jpg", acht, [cv2.IMWRITE_JPEG_QUALITY, 95])
                 if ok:
@@ -8672,10 +10629,12 @@ class Worker(QtCore.QThread):
             return img
 
         def exif_von(f):
-            return find_original_raw(abs_target_dir, os.path.splitext(os.path.basename(f))[0])
+            return find_original_raw(abs_target_dir,
+                                     datei_stamm(f, wurzel=zwischen_ordner(abs_target_dir)))
 
         anzahl = self._video_bauen(render_sequence, laden, exif_von, ffmpeg_proc,
-                                   stab_diffs, width, calc_height, speichern=speichern)
+                                   stab_diffs, width, calc_height, speichern=speichern,
+                                   wurzel=zwischen_ordner(abs_target_dir))
         self._schritt_fertig("Video", anzahl, start_time)
         if p['make_video'] and ffmpeg_proc:
             self._finish_encoder(ffmpeg_proc)
@@ -8954,6 +10913,36 @@ def mittig_auf(dialog, eltern, bereich):
     return x, y
 
 
+class DateiDialogPause(QtCore.QObject):
+    """
+    Haelt die Bildleiste an, solange ein Dateidialog offen ist (Ordner
+    oeffnen, Datei waehlen). Der Dialog liest selbst Ordner und
+    Vorschaubilder ein; liefe daneben noch eine Engine fuer die Bildleiste,
+    stockte das System. Als Ereignisfilter der Anwendung erfasst er jeden
+    Qt-eigenen Dateidialog; die Dialoge des Systems (getOpenFileName ...)
+    halten die Bildleiste an ihrer Aufrufstelle an.
+    """
+
+    def __init__(self, parent=None, pause=None):
+        super().__init__(parent)
+        self.pause = pause if pause is not None else BILDLEISTE_PAUSE
+
+    def eventFilter(self, obj, event):
+        try:
+            if isinstance(obj, QtWidgets.QFileDialog):
+                grund = ('dateidialog', id(obj))
+                if event.type() == QtCore.QEvent.Show:
+                    self.pause.an(grund)
+                    if not getattr(obj, '_pause_verbunden', False):
+                        obj._pause_verbunden = True
+                        obj.destroyed.connect(lambda *_a, g=grund: self.pause.aus(g))
+                elif event.type() == QtCore.QEvent.Hide:
+                    self.pause.aus(grund)
+        except Exception:
+            pass
+        return False
+
+
 class DialogPlatzierer(QtCore.QObject):
     """
     Haelt Dialoge auf dem Bildschirm ihres Hauptfensters.
@@ -9141,6 +11130,437 @@ class Schleier(QtWidgets.QWidget):
         p.end()
 
 
+# --------------------------------------------------------------------------
+#  Logo, Farbspur und Schrittmarken
+# --------------------------------------------------------------------------
+def logo_malen(p, cx, cy, groesse, farbwinkel=0.0):
+    """Zeichnet das Purelapse-Logo mit dem Maler p, Mitte (cx, cy),
+    Kantenlaenge groesse. Das Logo steht; farbwinkel dreht nur den
+    Farbverlauf darin um die Mitte (0: Violett oben, Orange unten).
+    Vektoriell - scharf in jeder Groesse und auf HiDPI-Bildschirmen."""
+    p.save()
+    p.setRenderHint(QtGui.QPainter.Antialiasing, True)
+    p.translate(QtCore.QPointF(cx, cy))
+    s = groesse / 256.0
+    p.scale(s, s)
+    p.translate(-128.0, -128.0)
+    (ax, ay), (ex, ey) = logo_verlauf(farbwinkel)
+    verlauf = QtGui.QLinearGradient(QtCore.QPointF(ax, ay), QtCore.QPointF(ex, ey))
+    verlauf.setColorAt(0.0, QtGui.QColor(LOGO_OBEN))
+    verlauf.setColorAt(1.0, QtGui.QColor(LOGO_UNTEN))
+    p.setPen(QtCore.Qt.NoPen)
+    p.setBrush(QtGui.QBrush(verlauf))
+    p.drawRoundedRect(QtCore.QRectF(0.0, 0.0, 256.0, 256.0), LOGO_RADIUS, LOGO_RADIUS)
+    p.setBrush(QtGui.QColor("#ffffff"))
+    for x, y, r in logo_punkte(groesse):
+        p.drawEllipse(QtCore.QPointF(x, y), r, r)
+    x0, x1, y, h = logo_linie(groesse)
+    stift_ = QtGui.QPen(QtGui.QColor("#ffffff"))
+    stift_.setWidthF(2.0 * h)
+    stift_.setCapStyle(QtCore.Qt.RoundCap)
+    p.setPen(stift_)
+    p.setBrush(QtCore.Qt.NoBrush)
+    p.drawLine(QtCore.QPointF(x0, y), QtCore.QPointF(x1, y))
+    p.restore()
+
+
+def logo_bild(groesse, dpr=1.0):
+    """Das Logo als Bild (QPixmap), z. B. fuer das Fenstersymbol."""
+    n = max(1, int(round(groesse * dpr)))
+    bild = QtGui.QPixmap(n, n)
+    bild.fill(QtCore.Qt.transparent)
+    p = QtGui.QPainter(bild)
+    logo_malen(p, n / 2.0, n / 2.0, n)
+    p.end()
+    bild.setDevicePixelRatio(dpr)
+    return bild
+
+
+def logo_symbol():
+    """Fenstersymbol in mehreren Groessen."""
+    symbol = QtGui.QIcon()
+    for n in (16, 24, 32, 48, 64, 128, 256):
+        symbol.addPixmap(logo_bild(n))
+    return symbol
+
+
+_MARKEN = {}
+
+
+def schritt_marke(t, farbe, zustand, nummer, dpr=1.0, groesse=18):
+    """
+    Runde Marke vor einem Schritt der Schrittleiste (als QIcon):
+    erledigt - gefuellter Kreis in der Schrittfarbe mit Haken,
+    aktiv - Ring mit Nummer in der Schrittfarbe, offen - grauer Ring.
+    """
+    fuellung, ring, zeichen = schritt_marke_farben(t, farbe, zustand)
+    schluessel = (fuellung, ring, zeichen, zustand, nummer, round(float(dpr), 2), groesse)
+    vorhanden = _MARKEN.get(schluessel)
+    if vorhanden is not None:
+        return vorhanden
+    n = max(1, int(round(groesse * dpr)))
+    bild = QtGui.QPixmap(n, n)
+    bild.fill(QtCore.Qt.transparent)
+    p = QtGui.QPainter(bild)
+    p.setRenderHint(QtGui.QPainter.Antialiasing, True)
+    p.setRenderHint(QtGui.QPainter.TextAntialiasing, True)
+    p.scale(float(dpr), float(dpr))
+    g = float(groesse)
+    kreis = QtCore.QRectF(1.0, 1.0, g - 2.0, g - 2.0)
+    if fuellung:
+        p.setPen(QtCore.Qt.NoPen)
+        p.setBrush(QtGui.QColor(fuellung))
+        p.drawEllipse(kreis)
+        haken = QtGui.QPen(QtGui.QColor(zeichen))
+        haken.setWidthF(max(1.6, g * 0.11))
+        haken.setCapStyle(QtCore.Qt.RoundCap)
+        haken.setJoinStyle(QtCore.Qt.RoundJoin)
+        p.setPen(haken)
+        p.setBrush(QtCore.Qt.NoBrush)
+        pfad = QtGui.QPainterPath(QtCore.QPointF(g * 0.29, g * 0.52))
+        pfad.lineTo(QtCore.QPointF(g * 0.44, g * 0.67))
+        pfad.lineTo(QtCore.QPointF(g * 0.72, g * 0.36))
+        p.drawPath(pfad)
+    else:
+        rand = QtGui.QPen(QtGui.QColor(ring))
+        rand.setWidthF(2.0 if zustand == 'aktiv' else 1.4)
+        p.setPen(rand)
+        p.setBrush(QtCore.Qt.NoBrush)
+        p.drawEllipse(kreis.adjusted(0.5, 0.5, -0.5, -0.5))
+        schrift = p.font()
+        schrift.setPixelSize(max(8, int(round(g * 0.55))))
+        schrift.setBold(True)
+        p.setFont(schrift)
+        p.setPen(QtGui.QColor(zeichen))
+        p.drawText(kreis, int(QtCore.Qt.AlignCenter), str(nummer))
+    p.end()
+    bild.setDevicePixelRatio(float(dpr))
+    symbol = QtGui.QIcon(bild)
+    _MARKEN.update({schluessel: symbol})
+    return symbol
+
+
+class FarbSpur(QtWidgets.QWidget):
+    """
+    Schmaler Balken am linken Fensterrand ueber die ganze Hoehe: der
+    Arbeitsablauf in den Farben der Schritte, von oben nach unten - der
+    Verlauf des Logos. Der aktive Schritt ist breiter und verjuengt sich
+    oben und unten in einem weichen Schwung (spur_form). Ein Klick auf
+    einen Abschnitt wechselt den Schritt.
+    """
+    geklickt = QtCore.pyqtSignal(str)
+    SCHMAL = 5
+    BREITE = 10             # aktiver Schritt in der Mitte
+    UEBERGANG = 40          # Laenge des Schwungs oben und unten
+    LUECKE = 3
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedWidth(self.BREITE)
+        self.setCursor(QtCore.Qt.PointingHandCursor)
+        self.setAttribute(QtCore.Qt.WA_OpaquePaintEvent, False)
+        self.segmente = []          # (Schluessel, Farbe, Gewicht)
+        self.hintergrund = "#1a1a1a"
+
+    def setzen(self, segmente, hintergrund=None):
+        segmente = list(segmente)
+        if hintergrund:
+            self.hintergrund = hintergrund
+        if segmente != self.segmente:
+            self.segmente = segmente
+            self.update()
+
+    def _abschnitte(self):
+        """(Schluessel, Farbe, y, Hoehe) je Abschnitt in Bildpunkten."""
+        if not self.segmente:
+            return []
+        hoehe = float(self.height())
+        summe = sum(g for _k, _f, g in self.segmente) or 1.0
+        frei = max(0.0, hoehe - self.LUECKE * (len(self.segmente) - 1))
+        y, aus = 0.0, []
+        for key, farbe, gewicht in self.segmente:
+            h = frei * gewicht / summe
+            aus.append((key, farbe, y, h))
+            y += h + self.LUECKE
+        return aus
+
+    def paintEvent(self, ereignis):
+        p = QtGui.QPainter(self)
+        p.fillRect(self.rect(), QtGui.QColor(self.hintergrund))
+        p.setRenderHint(QtGui.QPainter.Antialiasing, True)
+        p.setPen(QtCore.Qt.NoPen)
+        aktiv = next((k for k, _f, g in self.segmente if g > 1.0), None)
+        for key, farbe, y, h in self._abschnitte():
+            pfad = QtGui.QPainterPath()
+            for teil in spur_form(y, h, key == aktiv,
+                                  self.SCHMAL, self.BREITE, self.UEBERGANG):
+                if teil[0] == 'M':
+                    pfad.moveTo(teil[1], teil[2])
+                elif teil[0] == 'L':
+                    pfad.lineTo(teil[1], teil[2])
+                elif teil[0] == 'C':
+                    pfad.cubicTo(*teil[1:])
+                else:
+                    pfad.closeSubpath()
+            p.setBrush(QtGui.QColor(farbe))
+            p.drawPath(pfad)
+        p.end()
+
+    def schritt_bei(self, y):
+        for key, _farbe, y0, h in self._abschnitte():
+            if y0 <= y < y0 + h + self.LUECKE:
+                return key
+        return None
+
+    def mouseReleaseEvent(self, ereignis):
+        if ereignis.button() == QtCore.Qt.LeftButton:
+            key = self.schritt_bei(ereignis.pos().y())
+            if key:
+                self.geklickt.emit(key)
+
+
+class SchrittVerbinder(QtWidgets.QWidget):
+    """Kurze Linie zwischen zwei Schritten der Schrittleiste - in der
+    Farbe des Schritts davor, sobald er erledigt ist."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedWidth(14)
+        self.farbe = "#3b3b3b"
+
+    def setzen(self, farbe):
+        if farbe != self.farbe:
+            self.farbe = farbe
+            self.update()
+
+    def paintEvent(self, ereignis):
+        p = QtGui.QPainter(self)
+        y = self.height() // 2 - 1
+        p.fillRect(QtCore.QRect(1, y, max(1, self.width() - 2), 2), QtGui.QColor(self.farbe))
+        p.end()
+
+
+class SchrittKarten(QtWidgets.QWidget):
+    """
+    Die Linie unter der Schrittleiste - sie schliesst den aktiven Schritt
+    oben ein wie die Lasche einer Registerkarte.
+
+    Die Linie laeuft durch die ganze Breite, steigt am aktiven Schritt im
+    selben weichen Schwung auf wie die Farbspur am linken Fensterrand
+    (karte_form), fuehrt ueber den Text hinweg und faellt rechts wieder auf
+    die Linie zurueck. Linie und Lasche tragen die Farbe des Schritts.
+    """
+    HOCH = KARTE_HOCH        # Hoehe der Zeile und damit der Lasche
+    SCHWUNG = KARTE_SCHWUNG  # Laenge des Schwungs links und rechts
+    LINIE = KARTE_LINIE      # Staerke der durchgehenden Linie
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedHeight(self.HOCH + self.LINIE)
+        self.knoepfe = []          # [(Schluessel, Knopf)] in Reihenfolge
+        self.thema = THEMES['dark']
+        self.aktiv = None
+        self.erledigt = set()
+
+    def setzen(self, thema, knoepfe, aktiv, erledigt):
+        self.thema = thema
+        self.knoepfe = list(knoepfe)
+        self.aktiv = aktiv
+        self.erledigt = set(erledigt)
+        self.update()
+
+    @staticmethod
+    def _pfad(teile):
+        pfad = QtGui.QPainterPath()
+        for teil in teile:
+            if teil[0] == 'M':
+                pfad.moveTo(teil[1], teil[2])
+            elif teil[0] == 'L':
+                pfad.lineTo(teil[1], teil[2])
+            elif teil[0] == 'C':
+                pfad.cubicTo(*teil[1:])
+            else:
+                pfad.closeSubpath()
+        return pfad
+
+    def _lasche(self):
+        """Der Knopf des aktiven Schritts, falls er sichtbar ist."""
+        for key, knopf in self.knoepfe:
+            if key == self.aktiv and knopf.isVisible():
+                return knopf
+        return None
+
+    def paintEvent(self, ereignis):
+        t = self.thema
+        farbe = QtGui.QColor(t['steps'].get(self.aktiv, t['accent'])
+                             if self.aktiv else t['accent'])
+        grund = float(self.HOCH)                 # Hoehe der durchgehenden Linie
+        knopf = self._lasche()
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing, True)
+        teile = []
+        if knopf is not None:
+            g = knopf.geometry()
+            form = karte_form(float(g.x()), float(g.width()), True,
+                              niedrig=0.0, hoch=grund,
+                              uebergang=float(self.SCHWUNG))
+            # Die Flaeche der Lasche leicht in der Farbe des Schritts
+            p.setPen(QtCore.Qt.NoPen)
+            p.setBrush(QtGui.QColor(farbe_mischen(t['panel2'], farbe.name(), 0.14)))
+            p.drawPath(self._pfad(form))
+            # Linie: von links an die Lasche heran, um sie herum, weiter nach rechts
+            teile = ([('M', 0.0, grund)] + list(form[1:-2])
+                     + [('L', float(self.width()), grund)])
+        else:
+            teile = [('M', 0.0, grund), ('L', float(self.width()), grund)]
+        stift = QtGui.QPen(farbe)
+        stift.setWidthF(float(self.LINIE))
+        stift.setJoinStyle(QtCore.Qt.RoundJoin)
+        stift.setCapStyle(QtCore.Qt.FlatCap)
+        p.setPen(stift)
+        p.setBrush(QtCore.Qt.NoBrush)
+        p.drawPath(self._pfad(teile))
+        p.end()
+
+
+class LogoKnopf(QtWidgets.QWidget):
+    """
+    Das Logo oben rechts. Ein Klick zeigt die Info. Solange Purelapse
+    arbeitet oder Bilder einliest, steht das Logo, aber sein Farbverlauf
+    kreist weich um die Mitte - auch ueber dem abgedunkelten Fenster.
+    """
+    clicked = QtCore.pyqtSignal()
+    GROESSE = 30            # Flaeche wie die Symbolknoepfe daneben
+    LOGO = 24
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(self.GROESSE, self.GROESSE)
+        self.setCursor(QtCore.Qt.PointingHandCursor)
+        self.setAttribute(QtCore.Qt.WA_NoSystemBackground, True)
+        self.setAutoFillBackground(False)
+        self.setStyleSheet("background: transparent;")
+        self.drehung = LogoDrehung()
+        self._takt = QtCore.QTimer(self)
+        self._takt.setInterval(16)
+        self._takt.timeout.connect(self._weiter)
+        self._winkel = 0.0
+
+    def starten(self):
+        self.drehung.starten(time.monotonic())
+        if not self._takt.isActive():
+            self._takt.start()
+
+    def anhalten(self):
+        self.drehung.anhalten(time.monotonic())
+
+    def _weiter(self):
+        self._winkel = self.drehung.winkel(time.monotonic())
+        if not self.drehung.bewegt():
+            self._winkel = 0.0
+            self._takt.stop()
+        self.update()
+
+    def paintEvent(self, ereignis):
+        p = QtGui.QPainter(self)
+        logo_malen(p, self.width() / 2.0, self.height() / 2.0, self.LOGO, self._winkel)
+        p.end()
+
+    def mouseReleaseEvent(self, ereignis):
+        if ereignis.button() == QtCore.Qt.LeftButton and self.rect().contains(ereignis.pos()):
+            self.clicked.emit()
+
+
+class LogoBild(QtWidgets.QWidget):
+    """Das Logo gross, fuer die Info."""
+
+    def __init__(self, groesse, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(groesse, groesse)
+
+    def paintEvent(self, ereignis):
+        p = QtGui.QPainter(self)
+        logo_malen(p, self.width() / 2.0, self.height() / 2.0, min(self.width(), self.height()))
+        p.end()
+
+
+def info_html(lang='de', engine="", technik=""):
+    """Inhalt des Info-Fensters (Rich Text)."""
+    de = lang != 'en'
+    seite = "https://purelapse.org/" + ("" if de else "en.html")
+    anleitung = "https://purelapse.org/" + ("anleitung.html" if de else "guide.html")
+    versionen = "https://purelapse.org/" + ("versionen.html" if de else "versions.html")
+    zeilen = [
+        f"<div style='font-size:20px; font-weight:bold;'>Purelapse</div>",
+        f"<div>Version {html.escape(VERSION)}</div>",
+        "<p>" + ("Zeitraffer ohne Flackern. Entflackert RAW- und JPG-Serien, steuert ART, "
+                 "RawTherapee, darktable, RapidRAW und Lightroom Classic und rendert das Video."
+                 if de else
+                 "Timelapses without flicker. Deflickers RAW and JPG sequences, drives ART, "
+                 "RawTherapee, darktable, RapidRAW and Lightroom Classic and renders the video.")
+        + "</p>",
+    ]
+    if engine:
+        zeilen.append("<p>" + ("Eingestellte Engine: " if de else "Selected engine: ")
+                      + html.escape(engine) + "</p>")
+    zeilen.append(
+        f"<p><a href='{seite}'>purelapse.org</a> &nbsp;·&nbsp; "
+        f"<a href='{anleitung}'>{'Anleitung' if de else 'Guide'}</a> &nbsp;·&nbsp; "
+        f"<a href='{versionen}'>{'Versionen' if de else 'Versions'}</a> &nbsp;·&nbsp; "
+        f"<a href='https://github.com/purelapse/purelapse'>{'Quelltext' if de else 'Source code'}</a></p>")
+    zeilen.append("<p>" + ("Freie Software unter der GNU General Public License, Version 3 "
+                           "oder später. Kostenlos, ohne Gewähr." if de else
+                           "Free software under the GNU General Public License, version 3 "
+                           "or later. Free of charge, without warranty.") + "</p>")
+    if technik:
+        zeilen.append(f"<p style='font-size:11px;'>{html.escape(technik)}</p>")
+    return "\n".join(zeilen)
+
+
+def technik_text():
+    """Versionen der Bausteine - hilfreich bei Fehlermeldungen."""
+    teile = [f"Python {sys.version.split()[0]}"]
+    for name, wert in (("Qt", getattr(QtCore, 'QT_VERSION_STR', "")),
+                       ("PyQt", getattr(QtCore, 'PYQT_VERSION_STR', "")),
+                       ("OpenCV", getattr(cv2, '__version__', "")),
+                       ("NumPy", getattr(np, '__version__', ""))):
+        if isinstance(wert, str) and wert:
+            teile.append(f"{name} {wert}")
+    teile.append(sys.platform)
+    return " · ".join(teile)
+
+
+class InfoDialog(QtWidgets.QDialog):
+    """Ueber Purelapse: Logo, Version, Links, Lizenz."""
+
+    def __init__(self, parent=None, lang='de', engine=""):
+        super().__init__(parent)
+        de = lang != 'en'
+        self.setWindowTitle("Über Purelapse" if de else "About Purelapse")
+        self.setModal(True)
+        aussen = QtWidgets.QHBoxLayout(self)
+        aussen.setContentsMargins(22, 22, 22, 18)
+        aussen.setSpacing(20)
+        links = QtWidgets.QVBoxLayout()
+        links.addWidget(LogoBild(88))
+        links.addStretch()
+        aussen.addLayout(links)
+        rechts = QtWidgets.QVBoxLayout()
+        self.lbl_text = QtWidgets.QLabel(info_html(lang, engine, technik_text()))
+        self.lbl_text.setTextFormat(QtCore.Qt.RichText)
+        self.lbl_text.setOpenExternalLinks(True)
+        self.lbl_text.setWordWrap(True)
+        self.lbl_text.setTextInteractionFlags(QtCore.Qt.TextBrowserInteraction)
+        self.lbl_text.setMinimumWidth(360)
+        rechts.addWidget(self.lbl_text)
+        rechts.addStretch()
+        knoepfe = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Close)
+        knoepfe.button(QtWidgets.QDialogButtonBox.Close).setText("Schließen" if de else "Close")
+        knoepfe.rejected.connect(self.reject)
+        rechts.addWidget(knoepfe)
+        aussen.addLayout(rechts)
+
+
 class Abdunkler(QtCore.QObject):
     """
     Dunkelt das Hauptfenster ab, solange ein modales Fenster davor steht:
@@ -9285,6 +11705,16 @@ class MainWindow(QtWidgets.QWidget):
         app = QtWidgets.QApplication.instance()
         if app is not None:
             app.installEventFilter(self.abdunkler)
+        # Logo oben rechts: Info per Klick, dreht sich, solange gearbeitet wird
+        self.setWindowIcon(logo_symbol())
+        self.logo = LogoKnopf(self)
+        self.logo.setToolTip(self._t("Über Purelapse", "About Purelapse"))
+        self.logo.clicked.connect(self._zeige_info)
+        self._logo_stapel = None
+        self._logo_takt = QtCore.QTimer(self)
+        self._logo_takt.setInterval(200)
+        self._logo_takt.timeout.connect(self._logo_pruefen)
+        self._logo_takt.start()
         # Ob der letzte Ordner geladen wird, entscheidet der Startdialog
         # (_startauswahl), sobald das Fenster steht.
 
@@ -9309,6 +11739,58 @@ class MainWindow(QtWidgets.QWidget):
         dunkel = getattr(self, 'abdunkler', None)
         if dunkel is not None and dunkel.schleier.isVisible():
             dunkel.schleier.setGeometry(self.rect())
+        if getattr(self, 'logo', None) is not None:
+            self._logo_pruefen()
+
+    # ------------------------------------------------------------------
+    #  Logo oben rechts
+    # ------------------------------------------------------------------
+    def _arbeitet(self):
+        """Laeuft gerade etwas, worauf man wartet? Dann dreht das Logo."""
+        if getattr(self, '_busy', False) or getattr(self, 'batch_running', False):
+            return True
+        schirm = getattr(self, 'lade_schirm', None)
+        if schirm is not None and schirm.isVisible():
+            return True
+        galerie = getattr(self, 'gallery_worker', None)
+        try:
+            return bool(galerie is not None and galerie.isRunning())
+        except RuntimeError:
+            return False
+
+    def _logo_pruefen(self):
+        """Lage, Drehung und Stapelung des Logos nachziehen (alle 200 ms und
+        bei Groessenaenderung). Das Logo liegt frei ueber dem Fenster auf
+        seinem Platz in der Ordnerzeile; solange es sich dreht, ueber dem
+        Schleier, sonst darunter wie alles andere."""
+        logo = getattr(self, 'logo', None)
+        if logo is None:
+            return
+        try:
+            lage = self._logo_platz.mapTo(self, QtCore.QPoint(0, 0))
+            if lage != logo.pos():
+                logo.move(lage)
+        except (RuntimeError, TypeError):
+            pass
+        arbeitet = self._arbeitet()
+        if arbeitet and not logo.drehung.laeuft():
+            logo.starten()
+        elif not arbeitet and logo.drehung.laeuft():
+            logo.anhalten()
+        decken = [w for w in (getattr(self, 'lade_schirm', None),
+                              getattr(getattr(self, 'abdunkler', None), 'schleier', None))
+                  if w is not None]
+        stapel = (logo.drehung.bewegt(),) + tuple(bool(w.isVisible()) for w in decken)
+        if stapel != self._logo_stapel:
+            self._logo_stapel = stapel
+            logo.raise_()
+            if not logo.drehung.bewegt():
+                for w in decken:
+                    if w.isVisible():
+                        w.raise_()
+
+    def _zeige_info(self):
+        InfoDialog(self, self.lang, eng('label')).exec_()
 
     # Workflow-Schritte der Schrittleiste. 'load' und 'keys' sind reine
     # Hinweis-Seiten; 'smooth' und 'render' entsprechen bei RAW Pass 1 bzw.
@@ -9318,13 +11800,28 @@ class MainWindow(QtWidgets.QWidget):
     def _build_ui(self):
         self.step = 'load'
         self._kf_count = 0
+        # Ladezustand hoechstens alle 150 ms anzeigen (_status_zeigen)
+        self._status_neu = None
+        self._status_takt = QtCore.QTimer(self)
+        self._status_takt.setSingleShot(True)
+        self._status_takt.timeout.connect(self._status_zeigen)
         self._last_run = None
         self._auto_step = False
         # Ergebnis des Encoder-Selbsttests je Codec-Index: True/False.
         # Einmal pro Programmlauf getestet, damit die Warteschlange nicht
         # vor jedem Auftrag erneut FFmpeg startet.
         self._codec_probe = {}
-        main_layout = QtWidgets.QVBoxLayout(self)
+        # Ganz links ueber die volle Hoehe die Farbspur des Arbeitsablaufs,
+        # rechts daneben das ganze Fenster wie bisher.
+        aussen = QtWidgets.QHBoxLayout(self)
+        aussen.setContentsMargins(0, 0, 0, 0)
+        aussen.setSpacing(0)
+        self.farbspur = FarbSpur(self)
+        self.farbspur.geklickt.connect(self._go_step)
+        aussen.addWidget(self.farbspur)
+        inhalt = QtWidgets.QWidget()
+        aussen.addWidget(inhalt, 1)
+        main_layout = QtWidgets.QVBoxLayout(inhalt)
         main_layout.setSpacing(6)
 
         # --------------------------------------------------------------
@@ -9342,6 +11839,11 @@ class MainWindow(QtWidgets.QWidget):
         self.lbl_path.setReadOnly(True)
         self.lbl_path.setPlaceholderText("Bitte Zeitraffer-Ordner wählen…")
         row_folder.addWidget(self.lbl_path, stretch=5)
+        # Unterordner einbeziehen - der Schalter gehoert zum Ordner und
+        # wird je Ordner gemerkt (ordner_optionen).
+        self.chk_unter = QtWidgets.QCheckBox("Unterordner")
+        self.chk_unter.toggled.connect(self._on_unterordner_changed)
+        row_folder.addWidget(self.chk_unter)
         # Symbolknoepfe: das Bild kommt aus dem Stylesheet (_ikon_regeln),
         # der Name steht im Hinweis beim Darueberfahren.
         def ikon_knopf(name, aktion):
@@ -9356,12 +11858,21 @@ class MainWindow(QtWidgets.QWidget):
         btn_refresh = ikon_knopf("ikon_neu", self._refresh_preview)
         self.btn_reset = ikon_knopf("ikon_reset", self._open_reset_dialog)
         self.btn_settings = ikon_knopf("ikon_einst", self._open_settings)
+        # Platz fuer das Logo. Das Logo selbst liegt frei ueber dem Fenster
+        # (siehe _logo_pruefen), damit es sich beim Arbeiten auch ueber dem
+        # abgedunkelten Fenster zeigen kann.
+        self._logo_platz = QtWidgets.QWidget()
+        self._logo_platz.setFixedSize(LogoKnopf.GROESSE, LogoKnopf.GROESSE)
+        row_folder.addWidget(self._logo_platz)
         vf.addLayout(row_folder)
         self.btn_browse = btn_browse
         self.btn_refresh = btn_refresh
         row_info = QtWidgets.QHBoxLayout()
         self.lbl_count = QtWidgets.QLabel("Kein Ordner gewählt.")
         row_info.addWidget(self.lbl_count)
+        self.lbl_doppelt = QtWidgets.QLabel()
+        self.lbl_doppelt.setVisible(False)
+        row_info.addWidget(self.lbl_doppelt)
         self.lbl_gaps = QtWidgets.QLabel()
         self.lbl_gaps.setVisible(False)
         row_info.addWidget(self.lbl_gaps)
@@ -9387,7 +11898,9 @@ class MainWindow(QtWidgets.QWidget):
         # --------------------------------------------------------------
         # Schrittleiste: zeigt den Arbeitsablauf und schaltet die Seiten um
         # --------------------------------------------------------------
-        row_steps = QtWidgets.QHBoxLayout()
+        self.schritt_karten = SchrittKarten()
+        row_steps = QtWidgets.QHBoxLayout(self.schritt_karten)
+        row_steps.setContentsMargins(0, 0, 0, SchrittKarten.LINIE)
         row_steps.setSpacing(4)
         self.step_group = QtWidgets.QButtonGroup(self)
         self.step_group.setExclusive(True)
@@ -9395,12 +11908,14 @@ class MainWindow(QtWidgets.QWidget):
         self.step_arrows = {}
         for i, key in enumerate(self.STEPS):
             if i:
-                pfeil = QtWidgets.QLabel("›")
-                pfeil.setObjectName("steparrow")
+                # Linie statt Pfeil: faerbt sich, sobald der Schritt davor
+                # erledigt ist
+                pfeil = SchrittVerbinder()
                 row_steps.addWidget(pfeil)
                 self.step_arrows[key] = pfeil
             b = QtWidgets.QPushButton()
             b.setObjectName("step")
+            b.setIconSize(QtCore.QSize(18, 18))
             b.setProperty("schritt", key)     # fuer die Farbe je Schritt
             b.setCheckable(True)
             b.setCursor(QtCore.Qt.PointingHandCursor)
@@ -9408,12 +11923,12 @@ class MainWindow(QtWidgets.QWidget):
             self.step_group.addButton(b)
             row_steps.addWidget(b, stretch=1)
             self.step_buttons[key] = b
-        main_layout.addLayout(row_steps)
+        main_layout.addWidget(self.schritt_karten)
         # Durchgehender Streifen in der Farbe des aktiven Schritts.
         self.step_line = QtWidgets.QFrame()
         self.step_line.setObjectName("stepline")
-        self.step_line.setFixedHeight(3)
-        main_layout.addWidget(self.step_line)
+        self.step_line.setFixedHeight(0)
+        self.step_line.setVisible(False)   # die Linie malt SchrittKarten
 
         # SPLITTER (Galerie links, Kurve + Schritt-Seite rechts)
         self.splitter = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
@@ -9573,6 +12088,14 @@ class MainWindow(QtWidgets.QWidget):
                 self._gallerie_einrasten)
             self.list_widget.verticalScrollBar().valueChanged.connect(
                 lambda _v=0: self._band_timer.start())
+            # Bilder der sichtbaren Kacheln nachladen, entfernte freigeben -
+            # nicht bei jedem Rollschritt, sondern wenn es kurz ruhig ist.
+            self._fenster_timer = QtCore.QTimer(self)
+            self._fenster_timer.setSingleShot(True)
+            self._fenster_timer.setInterval(80)
+            self._fenster_timer.timeout.connect(self._kachel_fenster)
+            self.list_widget.verticalScrollBar().valueChanged.connect(
+                lambda _v=0: self._fenster_timer.start())
         except Exception:
             pass
         # Klick irgendwo ins Diagramm waehlt das Bild an dieser Stelle.
@@ -9753,6 +12276,28 @@ class MainWindow(QtWidgets.QWidget):
         self.lbl_keys_status = QtWidgets.QLabel()
         self.lbl_keys_status.setWordWrap(True)
         gk.addWidget(self.lbl_keys_status)
+        # Masken zwischen den Keyframes fuehren (gerade oder im Bogen)
+        row_masken = QtWidgets.QHBoxLayout()
+        self.lbl_masken_titel = QtWidgets.QLabel("Masken zwischen Keyframes:")
+        self.cmb_masken = QtWidgets.QComboBox()
+        self.cmb_masken.addItems(["Nicht führen", "Gerade führen (ab 2 Keyframes)",
+                                  "Im Bogen führen (ab 3 Keyframes)"])
+        self.cmb_masken.currentIndexChanged.connect(self._on_masken_changed)
+        row_masken.addWidget(self.lbl_masken_titel)
+        row_masken.addWidget(self.cmb_masken, 1)
+        self.btn_maskenbahn = QtWidgets.QPushButton("Maskenbahn ansehen…")
+        self.btn_maskenbahn.clicked.connect(self._maskenbahn_ansehen)
+        row_masken.addWidget(self.btn_maskenbahn)
+        gk.addLayout(row_masken)
+        self.lbl_masken = QtWidgets.QLabel()
+        self.lbl_masken.setWordWrap(True)
+        self.lbl_masken.setVisible(False)
+        gk.addWidget(self.lbl_masken)
+        # Star Trails (gesetzt in "Keyframe einstellen…")
+        self.lbl_sternspuren = QtWidgets.QLabel()
+        self.lbl_sternspuren.setWordWrap(True)
+        self.lbl_sternspuren.setVisible(False)
+        gk.addWidget(self.lbl_sternspuren)
         row_keys = QtWidgets.QHBoxLayout()
         self.btn_keys_refresh = QtWidgets.QPushButton(" Bilder neu einlesen")
         self.btn_keys_refresh.clicked.connect(self._refresh_preview)
@@ -10270,6 +12815,39 @@ class MainWindow(QtWidgets.QWidget):
         if (getattr(self, '_thema_bereit', False)
                 and getattr(self, '_schritt_gefaerbt', None) != key):
             self._apply_theme(self.theme)
+        self._schritt_marken()
+
+    def _schritt_marken(self):
+        """Runde Marken der Schrittleiste, Verbinder und Farbspur nach dem
+        Stand des Arbeitsablaufs."""
+        if not all(hasattr(self, n) for n in ('step_buttons', 'farbspur', 'rb_raw')):
+            return
+        t = THEMES.get(self.theme, THEMES['dark'])
+        is_raw = self.rb_raw.isChecked()
+        sichtbar = [k for k in self.STEPS if is_raw or k != 'keys']
+        erledigt = {k for k in sichtbar if self._step_done(k)}
+        try:
+            dpr = float(self.devicePixelRatioF()) or 1.0
+        except (AttributeError, TypeError, RuntimeError):
+            dpr = 1.0
+        zeichen = []
+        for nr, key in enumerate(sichtbar, 1):
+            zustand = 'fertig' if key in erledigt else ('aktiv' if key == self.step else 'offen')
+            farbe = t['steps'][key]
+            self.step_buttons[key].setIcon(schritt_marke(t, farbe, zustand, nr, dpr))
+            zeichen.append(("✓ " if key in erledigt else ("● " if key == self.step else "○ "))
+                           + self.step_buttons[key].text().strip())
+        for i in range(1, len(sichtbar)):
+            davor = sichtbar[i - 1]
+            self.step_arrows[sichtbar[i]].setzen(
+                verbinder_farbe(t, t['steps'][davor], davor in erledigt))
+        self.farbspur.setzen(spur_segmente(t, sichtbar, self.step, erledigt), t['bg'])
+        if hasattr(self, 'schritt_karten'):
+            self.schritt_karten.setzen(
+                t, [(k, self.step_buttons[k]) for k in sichtbar], self.step, erledigt)
+        self.farbspur.setToolTip(
+            self._t("Arbeitsablauf – ein Klick wechselt den Schritt:\n",
+                    "Workflow – click to switch steps:\n") + "\n".join(zeichen))
 
     def _pick_step_for_folder(self):
         """Nach dem Einlesen eines neuen Ordners den naechsten sinnvollen
@@ -10353,14 +12931,15 @@ class MainWindow(QtWidgets.QWidget):
                 continue
             nr += 1
             fertig = self._step_done(key)
-            marke = "✔" if fertig else str(nr)
             b = self.step_buttons[key]
-            b.setText(f" {marke}   {titel[key]}")
+            # Nummer bzw. Haken stehen in der runden Marke (_schritt_marken)
+            b.setText(f" {titel[key]}")
             b.setToolTip(tips[key])
             if b.property("done") != fertig:
                 b.setProperty("done", fertig)   # faerbt erledigte Schritte
                 b.style().unpolish(b)
                 b.style().polish(b)
+        self._schritt_marken()
         hints = {
             'load': self._t(
                 "Wähle oben den Ordner mit den Einzelbildern. Purelapse erkennt JPG und RAW "
@@ -10821,15 +13400,31 @@ class MainWindow(QtWidgets.QWidget):
                 andere.append((nachbar, sc))
         dlg = QuickLookDialog(self, t['name'], profil, lang=self.lang,
                               bild_pfad=bild, andere=andere,
-                              cli_pfad=self.txt_art_path.text().strip())
+                              cli_pfad=self.txt_art_path.text().strip(),
+                              sternspuren=sternspuren_laden(self.target_dir),
+                              reihe=self._spur_reihe())
         if dlg.exec_() != QtWidgets.QDialog.Accepted:
             return
+        # Star Trails gelten fuer den Ordner - auch ohne angekreuzte Regler
+        neu_spuren = dlg.sternspuren()
+        spuren_neu = neu_spuren != sternspuren_laden(self.target_dir)
+        if spuren_neu:
+            try:
+                sternspuren_speichern(self.target_dir, neu_spuren)
+            except OSError as e:
+                self._on_log("> " + self._t(f"FEHLER: Star Trails nicht gespeichert: {e}",
+                                            f"ERROR: star trails not saved: {e}"))
+            self._on_log("purelapse@engine:~$ " + sternspuren_text(
+                neu_spuren, self._spur_reihe(), self.lang != 'en'))
+            self._spuren_status()
         # Derselbe Weg wie in der Vorschau des Dialogs - was dort zu
         # sehen war, steht danach im Profil.
         hl = dlg.hl_wert() if dlg.cmb_hl is not None else None
         profil, geschrieben, eingefroren = schnell_profil(
             profil, dlg.werte(), hl)
         if not geschrieben:
+            if spuren_neu:
+                return
             self._on_log("purelapse@engine:~$ " + self._t(
                 "Schnelleinstellungen: nichts angekreuzt, Profil unveraendert.",
                 "Quick settings: nothing ticked, profile unchanged."))
@@ -10908,9 +13503,16 @@ class MainWindow(QtWidgets.QWidget):
         self._thema_bereit = True
         app = QtWidgets.QApplication.instance()
         if app:
-            app.setStyleSheet(build_stylesheet(t))
+            # Nur wenn sich etwas geaendert hat: das Setzen faerbt jedes
+            # Bedienelement neu ein, bei 1000 Kacheln mehrere Sekunden, in
+            # denen das Fenster steht - etwa am Ende des Einlesens.
+            qss = build_stylesheet(t)
+            if qss != getattr(self, '_qss_gesetzt', None):
+                app.setStyleSheet(qss)
+                self._qss_gesetzt = qss
         if getattr(self, 'abdunkler', None) is not None:
             self.abdunkler.farbe_setzen(THEMES[self.theme].get('schleier', (0, 0, 0, 140)))
+        self._schritt_marken()
         self.list_widget.setStyleSheet(
             f"QListWidget {{ background: {t['gallery']}; border: 1px solid {t['border']};"
             f" border-radius: 8px; }}"
@@ -11004,6 +13606,10 @@ class MainWindow(QtWidgets.QWidget):
             'txt_arp_template': 'TT_ARPTPL', 'chk_diag': 'TT_DIAG',
             'chk_tiff16': 'TT_TIFF16', 'btn_schnell': 'TT_SCHNELL',
             'chk_entflackern': 'TT_ENTFLACKERN', 'chk_nacht': 'TT_NACHT',
+            'chk_unter': 'TT_UNTER',
+            'cmb_masken': 'TT_MASKEN', 'lbl_masken_titel': 'TT_MASKEN',
+            'btn_maskenbahn': 'TT_MASKENBAHN',
+            'lbl_masken': 'TT_MASKEN',
             'slider_nacht': 'TT_NACHT',
         }
         table = TRANSLATIONS_TT_EN if self.lang == 'en' else TRANSLATIONS
@@ -11098,7 +13704,12 @@ class MainWindow(QtWidgets.QWidget):
         start = self.target_dir or get_last_path() or os.path.expanduser("~")
         dlg = OrdnerDialog(self, self._t("Zeitraffer-Ordner wählen", "Choose timelapse folder"),
                            start, self.lang)
-        d = dlg.ordner() if dlg.exec_() == QtWidgets.QDialog.Accepted else ""
+        # Waehrend der Ordnerwahl ruht die Bildleiste (DateiDialogPause
+        # erfasst den Dialog auch selbst - hier zusaetzlich, falls er nie
+        # sichtbar wird)
+        with BILDLEISTE_PAUSE.waehrend('ordnerwahl'):
+            angenommen = dlg.exec_() == QtWidgets.QDialog.Accepted
+        d = dlg.ordner() if angenommen else ""
         if d:
             self._set_folder(d)
 
@@ -11122,6 +13733,13 @@ class MainWindow(QtWidgets.QWidget):
     def _set_folder(self, path):
         self.target_dir = os.path.abspath(path)
         self.lbl_path.setText(self.target_dir)
+        stamm_wurzel_setzen(self.target_dir if self._tief() else None)
+        # Aus diesem Zwischenspeicher holt die Bildleiste die Bilder zurueck,
+        # die sie freigegeben hat (_kachel_laden).
+        alt = getattr(self, '_kachel_cache', None)
+        if alt is not None:
+            alt.schliessen()
+        self._kachel_cache = VorschauSpeicher(self.target_dir, schreiben=False)
         # Das Video des letzten Laufs gehoert zum alten Ordner - sonst oeffnete
         # "Ordner oeffnen" nach einem Ordnerwechsel weiter den alten.
         self.last_output_dir = ""
@@ -11164,8 +13782,8 @@ class MainWindow(QtWidgets.QWidget):
                 "sidecars found, engine switched from "
                 f"{ENGINES[aktuell]['label']} to "
                 f"{ENGINES[erkannt]['label']}."))
-        jpg = find_jpg_files(self.target_dir)
-        nef = find_raw_files(self.target_dir)
+        jpg = find_jpg_files(self.target_dir, self._tief())
+        nef = find_raw_files(self.target_dir, self._tief())
         self.lbl_count.setText(self._t(f"Ordner gewählt: {len(jpg)} JPG(s) und {len(nef)} NEF(s) gefunden.",
                                        f"Folder selected: {len(jpg)} JPG(s) and {len(nef)} NEF(s) found."))
         self._gps_from_exif(files=(nef if nef else jpg), silent=True)
@@ -11176,6 +13794,7 @@ class MainWindow(QtWidgets.QWidget):
         # 3-Wege-Zuordnung statt vorher nur 2 (art/rt).
         key = engine_aus_index(self.cmb_engine.currentIndex())
         set_engine(key)
+        self._doppelte_melden()
         self.txt_art_path.setText(get_art_path())
         self.txt_arp_template.setText(get_arp_template_path())
         self.lbl_art_path.setText(self._t(f"{eng('label')}-Programm:",
@@ -11198,6 +13817,7 @@ class MainWindow(QtWidgets.QWidget):
                                  if ist_rr else self._t(DT_HINWEIS_KURZ['de'],
                                                         DT_HINWEIS_KURZ['en']))
         self.lbl_dt_note.setVisible(ist_dt or ist_lr or ist_rr)
+        self._masken_status()
         if self.target_dir:
             anders = self._sterne_abgleichen()
             if anders:
@@ -11235,7 +13855,7 @@ class MainWindow(QtWidgets.QWidget):
                 self._engine_anzeigen()
                 return
         start_dir = os.path.dirname(self.txt_art_path.text()) if os.path.exists(self.txt_art_path.text()) else os.path.expanduser("~")
-        with self.abdunkler.halten():
+        with self.abdunkler.halten(), BILDLEISTE_PAUSE.waehrend('dateiwahl'):
             path, _ = QtWidgets.QFileDialog.getOpenFileName(
                 self, self._t(f"{eng('bin')} ausführbare Datei wählen",
                               f"Choose the {eng('bin')} executable"),
@@ -11249,7 +13869,7 @@ class MainWindow(QtWidgets.QWidget):
         if eng('kind') in ('darktable', 'lightroom', 'rapidraw'):
             return  # Basisprofil-Konzept gibt es dort nicht
         start_dir = self.target_dir or os.path.expanduser("~")
-        with self.abdunkler.halten():
+        with self.abdunkler.halten(), BILDLEISTE_PAUSE.waehrend('dateiwahl'):
             path, _ = QtWidgets.QFileDialog.getOpenFileName(
                 self, self._t("Basisprofil wählen", "Choose base profile"), start_dir,
                 self._t(f"{eng('label')}-Profile (*{eng('ext')});;Alle Dateien (*)",
@@ -11280,8 +13900,10 @@ class MainWindow(QtWidgets.QWidget):
         start = self.custom_out_dir or self.target_dir or os.path.expanduser("~")
         options = QtWidgets.QFileDialog.Options()
         options |= QtWidgets.QFileDialog.DontUseNativeDialog
-        d = QtWidgets.QFileDialog.getExistingDirectory(
-            self, self._t("Export-Ordner wählen", "Choose export folder"), start, options=options)
+        with BILDLEISTE_PAUSE.waehrend('dateiwahl'):
+            d = QtWidgets.QFileDialog.getExistingDirectory(
+                self, self._t("Export-Ordner wählen", "Choose export folder"), start,
+                options=options)
         if d:
             self.custom_out_dir = os.path.abspath(d)
         else:
@@ -11301,7 +13923,7 @@ class MainWindow(QtWidgets.QWidget):
         if 0 <= zeile < len(self.tiles):
             name = self.tiles[zeile].get('name')
             for f in files:
-                if os.path.basename(f) == name:
+                if bild_name(f) == name:
                     return f
         return files[0]
 
@@ -11373,6 +13995,7 @@ class MainWindow(QtWidgets.QWidget):
                             + self._t("Lese Bilder ein…", "Reading images…") + '</span>')
         self.list_widget.clear()
         self.tiles = []
+        self._status_neu = None
         self._sel_row = -1
         self._hl_werte = []
         if getattr(self, 'sicht_band', None) is not None:
@@ -11424,9 +14047,11 @@ class MainWindow(QtWidgets.QWidget):
         self.progress.setValue(0)
         if getattr(self, 'lade_schirm', None) is not None:
             self.lade_schirm.zeige(self.target_dir, self.lang)
+            self._logo_pruefen()
         for faden in getattr(self, '_bl_faeden', []):
             faden.abbrechen()       # gehoert zum vorigen Ordner
-        self.gallery_worker = GalleryWorker(self.target_dir, self.roi_rel, lang=self.lang)
+        self.gallery_worker = GalleryWorker(self.target_dir, self.roi_rel, lang=self.lang,
+                                            tief=self._tief())
         # Jeder Ladelauf bekommt eine Nummer. Signale, die ein abgeloester
         # Lader schon abgeschickt hatte, kommen sonst noch nach dem Leeren
         # der Bildleiste an - und haengen alte Kacheln vor die neuen: aus
@@ -11439,6 +14064,7 @@ class MainWindow(QtWidgets.QWidget):
         def nur_aktuell(slot):
             return lambda *a: slot(*a) if lauf == self._galerie_lauf else None
         w = self.gallery_worker
+        w.gegendruck = threading.Semaphore(self.KACHELN_UNTERWEGS)
         w.scan_done.connect(nur_aktuell(self._on_scan_done))
         w.gaps_found.connect(nur_aktuell(self._on_gaps_found))
         w.curves_ready.connect(nur_aktuell(self._on_curves_ready))
@@ -11449,7 +14075,18 @@ class MainWindow(QtWidgets.QWidget):
         w.start()
 
     def _on_gallery_status(self, text):
-        """Zeigt Zaehlerstand und ETA waehrend des Einlesens an."""
+        """Zeigt Zaehlerstand und ETA waehrend des Einlesens an - hoechstens
+        alle 150 ms: der Titel des Diagramms ordnet bei jeder Aenderung das
+        ganze Diagramm neu an, und das je Bild kostete merklich Zeit."""
+        self._status_neu = text
+        if not self._status_takt.isActive():
+            self._status_takt.start(150)
+
+    def _status_zeigen(self):
+        text = getattr(self, '_status_neu', None)
+        if text is None:
+            return
+        self._status_neu = None
         t = THEMES[self.theme]
         self.graph.setTitle(f'<span style="color:{t["warn"]};">{text}</span>')
         self.lbl_status.setText(text)
@@ -11471,11 +14108,32 @@ class MainWindow(QtWidgets.QWidget):
                     else self._t(" | Keine Keyframes gefunden", " | No keyframes found"))
         self.lbl_count.setText(self._t(f"Gefunden: {num_jpg} JPG(s) und {num_nef} NEF(s)",
                                        f"Found: {num_jpg} JPG(s) and {num_nef} NEF(s)") + key_text)
+        # Nichts hier, aber etwas darunter? Dann auf den Schalter hinweisen,
+        # statt den Ordner leer aussehen zu lassen.
+        unten = 0
+        if not jpg and not nef and not self._tief():
+            unten, ganz = bilder_unten(self.target_dir)
+            if unten:
+                wieviel = (f"{unten}" if ganz else f"mehr als {unten}")
+                self.lbl_count.setText(self._t(
+                    f"Keine Bilder in diesem Ordner - aber {wieviel} in den "
+                    "Unterordnern. Schalter „Unterordner“ setzen.",
+                    f"No images in this folder - but {wieviel} in the subfolders. "
+                    "Set the “Subfolders” switch."))
+        self.chk_unter.setStyleSheet(
+            f"color: {THEMES[self.theme]['warn']}; font-weight: bold;" if unten else "")
         self._kf_count = num_keys
         if num_nef > 0 and num_jpg == 0:
             self.rb_raw.setChecked(True)
         elif num_jpg > 0 and num_nef == 0:
             self.rb_jpg.setChecked(True)   # reiner JPG-Ordner: RAW waere leer
+        # Erst jetzt kennt Purelapse die Bilder des Ordners. Vorher (beim
+        # Uebernehmen der Ordner-Einstellungen) war die Liste noch leer, und
+        # die Zeile unter "Masken zwischen Keyframes" behauptete, in den
+        # Keyframes stehe keine Formmaske.
+        self._masken_status()
+        self._spuren_status()
+        self._doppelte_melden(nef if nef else jpg)
         self._update_filesize_estimate()
         if self._auto_step:
             self._auto_step = False
@@ -11540,6 +14198,10 @@ class MainWindow(QtWidgets.QWidget):
 
     def _style_gaps(self):
         t = THEMES[self.theme]
+        if hasattr(self, 'lbl_doppelt'):
+            self.lbl_doppelt.setStyleSheet(
+                f"color: {t['err']}; border: 1px solid {t['err']};"
+                " border-radius: 9px; padding: 1px 9px; font-weight: bold;")
         if getattr(self, '_gaps_warn', False):
             self.lbl_gaps.setStyleSheet(
                 f"color: {t['warn']}; border: 1px solid {t['warn']};"
@@ -11606,12 +14268,79 @@ class MainWindow(QtWidgets.QWidget):
     def _entflackern_an(self):
         return not hasattr(self, 'chk_entflackern') or self.chk_entflackern.isChecked()
 
+    def _tief(self):
+        """Sollen die Bilder auch in den Unterordnern gesucht werden?"""
+        return bool(getattr(self, 'chk_unter', None) and self.chk_unter.isChecked())
+
+    def _on_unterordner_changed(self, *_):
+        self._optionen_merken()
+        stamm_wurzel_setzen(self.target_dir if self._tief() else None)
+        if self._optionen_laden or not self.target_dir:
+            return
+        if self._is_busy():
+            self.chk_unter.blockSignals(True)
+            self.chk_unter.setChecked(not self.chk_unter.isChecked())
+            self.chk_unter.blockSignals(False)
+            self.lbl_status.setText(self._t(
+                "Erst nach dem Lauf - die Bilderliste darf sich dabei nicht aendern.",
+                "Only after the run - the list of images must not change meanwhile."))
+            return
+        self._on_log("purelapse@engine:~$ " + (self._t(
+            "Unterordner werden einbezogen (ausser dem Purelapse-Ordner).",
+            "Subfolders are included (except the Purelapse folder).")
+            if self._tief() else self._t(
+            "Nur die Bilder im gewaehlten Ordner.",
+            "Only the images in the selected folder.")))
+        self._bereich = (None, None)
+        self._set_folder(self.target_dir)
+
+    def _doppelte_melden(self, files=None):
+        """
+        Gleiche Dateinamen in mehreren Unterordnern sind kein Problem:
+        Purelapse spricht jedes Bild ueber seinen Weg ab dem gewaehlten
+        Ordner an. Nur Lightroom exportiert alles in einen Ordner, benannt
+        nach dem Dateinamen - dort muss gewarnt werden.
+        """
+        if not hasattr(self, 'lbl_doppelt'):
+            return
+        if files is not None:
+            self._doppelte = doppelte_namen(files) if self._tief() else {}
+        doppelt = getattr(self, '_doppelte', {})
+        zeigen = bool(doppelt) and engine_key() == 'lr'
+        self.lbl_doppelt.setVisible(zeigen)
+        if not zeigen:
+            return
+        beispiel = sorted(doppelt)[0]
+        wo = ", ".join(os.path.basename(os.path.dirname(p))
+                       for p in doppelt[beispiel][:3])
+        self.lbl_doppelt.setText(self._t(
+            f"⚠ {len(doppelt)} Dateinamen mehrfach – mit Lightroom nicht möglich",
+            f"⚠ {len(doppelt)} file names twice – not possible with Lightroom"))
+        self.lbl_doppelt.setToolTip(self._t(
+            f"Lightroom exportiert alle Bilder in einen Ordner und benennt sie "
+            f"nach dem Dateinamen – gleich benannte Bilder aus verschiedenen "
+            f"Unterordnern wuerden einander ueberschreiben.\n\n"
+            f"Zum Beispiel „{beispiel}“ in: {wo}\n\n"
+            f"Mit ART, RawTherapee, darktable oder RapidRAW ist das kein "
+            f"Problem: dort bekommt jeder Unterordner seinen eigenen Ordner "
+            f"fuer die entwickelten Bilder.",
+            f"Lightroom exports all images into one folder and names them "
+            f"after the file name – images with the same name from different "
+            f"subfolders would overwrite each other.\n\n"
+            f"For example “{beispiel}” in: {wo}\n\n"
+            f"With ART, RawTherapee, darktable or RapidRAW this is no problem: "
+            f"there every subfolder gets its own folder for the developed "
+            f"images."))
+
     def _optionen_merken(self):
         if self._optionen_laden or not self.target_dir:
             return
         ordner_optionen_setzen(
             self.target_dir, self._entflackern_an(),
-            self.slider_nacht.value() / 10.0 if self.chk_nacht.isChecked() else None)
+            self.slider_nacht.value() / 10.0 if self.chk_nacht.isChecked() else None,
+            MASKEN_MODI[max(0, min(2, self.cmb_masken.currentIndex()))]
+            if hasattr(self, 'cmb_masken') else 'aus',
+            self._tief())
 
     def _optionen_anwenden(self):
         """Die gemerkten Einstellungen des Ordners in die Oberflaeche."""
@@ -11619,9 +14348,14 @@ class MainWindow(QtWidgets.QWidget):
         self._optionen_laden = True
         try:
             self.chk_entflackern.setChecked(o['entflackern'])
+            if hasattr(self, 'chk_unter'):
+                self.chk_unter.setChecked(o['unterordner'])
+                stamm_wurzel_setzen(self.target_dir if o['unterordner'] else None)
             self.chk_nacht.setChecked(o['nacht'] is not None)
             self.slider_nacht.setValue(int(round(
                 (o['nacht'] if o['nacht'] is not None else NACHT_STANDARD) * 10)))
+            if hasattr(self, 'cmb_masken'):
+                self.cmb_masken.setCurrentIndex(MASKEN_MODI.index(o['masken']))
             self._on_entflackern_changed()
             self._on_nacht_changed()
         finally:
@@ -11841,7 +14575,25 @@ class MainWindow(QtWidgets.QWidget):
             w = w.parentWidget()
         return None
 
+    # Hoechstens so viele Bilder duerfen auf ihre Kachel warten. Der Lader
+    # liest schneller, als Kacheln entstehen; Qt arbeitet aufgestaute
+    # Signale am Stueck ab, und das Fenster stand dann bis zu Sekunden
+    # still - das Logo hoerte auf, sich zu drehen, als waere Purelapse
+    # abgestuerzt. Mit der Grenze wartet der Lader, bis wieder Platz ist
+    # (GalleryWorker._warten_auf_platz); das Lesen der Bilder laeuft im
+    # Hintergrund weiter, und zwischen den Kacheln kommt das Fenster dran:
+    # Zeichnen, Logo, Klicks. Bildleiste und Zaehler bleiben gleichauf.
+    KACHELN_UNTERWEGS = 4
+
     def _on_image_ready(self, index, filename, qimg, daten):
+        try:
+            self._kachel_bauen(index, filename, qimg, daten)
+        finally:
+            takt = getattr(self.gallery_worker, 'gegendruck', None)
+            if takt is not None:
+                takt.release()
+
+    def _kachel_bauen(self, index, filename, qimg, daten):
         luma = float(daten.get('luma', 0.0))
         is_keyframe = bool(daten.get('kf', False))
         widget = QtWidgets.QWidget()
@@ -11854,7 +14606,7 @@ class MainWindow(QtWidgets.QWidget):
         lbl_img = QtWidgets.QLabel()
         lbl_img.setAlignment(QtCore.Qt.AlignCenter)
         layout.addWidget(lbl_img)
-        lbl_txt = QtWidgets.QLabel(filename)
+        lbl_txt = QtWidgets.QLabel(os.path.basename(filename))
         lbl_txt.setAlignment(QtCore.Qt.AlignCenter)
         lbl_txt.setWordWrap(True)
         # Der Stern ist das Keyframe-Kaestchen: anklicken markiert das Bild.
@@ -11923,8 +14675,14 @@ class MainWindow(QtWidgets.QWidget):
             kind.installEventFilter(self)
         self.tiles.append({'item': item, 'widget': widget,
                            'img': lbl_img, 'qimg': qimg, 'qimg_kamera': qimg,
-                           'chk': chk_kf, 'name': filename})
+                           'chk': chk_kf, 'name': filename,
+                           'engine_bild': None, 'quelle': 'kamera'})
         self._resize_tile(self.tiles[-1], self._tile_width())
+        # Bei langen Serien halten nicht alle Kacheln ihr Bild im Speicher:
+        # eine Kachel kostet samt Pixmap bis zu einem viertel Megabyte, bei
+        # 40.000 Bildern waeren das mehrere Gigabyte (siehe _kachel_fenster).
+        if len(self.tiles) > self.KACHEL_FENSTER:
+            self._kachel_freigeben(self.tiles[-1 - self.KACHEL_FENSTER])
         self.frames_x.append(index)
         self.luma_history.append(luma)
         self.curves['wb'].append(float(daten.get('wb', 0.0)))
@@ -11947,19 +14705,94 @@ class MainWindow(QtWidgets.QWidget):
         kachel = int((breite - rand * (spalten + 1)) / spalten)
         return max(self.TILE_MIN, min(self.TILE_MAX, kachel))
 
+    # So viele Kacheln halten ihr Bild im Arbeitsspeicher: das sichtbare
+    # Fenster und ein Vorrat darum herum. Der Rest wird aus dem
+    # Zwischenspeicher nachgeladen, sobald er in Sicht kommt.
+    KACHEL_FENSTER = 150
+
     def _resize_tile(self, eintrag, breite):
         qimg = eintrag['qimg']
         bild_b = max(16, breite - 12)
-        if qimg.width() > 0:
+        if qimg is None:
+            # Noch nicht geladen: Platz freihalten, damit die Kachel beim
+            # Nachladen nicht springt (Kachelbild ist 128 x 115).
+            bild_h = int(bild_b * KACHEL_HOEHE_GESAMT / KACHEL_BREITE)
+            eintrag['img'].setPixmap(QtGui.QPixmap())
+            eintrag['img'].setFixedHeight(bild_h)
+        elif qimg.width() > 0:
             bild_h = int(bild_b * qimg.height() / qimg.width())
         else:
             bild_h = bild_b
-        eintrag['img'].setPixmap(QtGui.QPixmap.fromImage(qimg).scaled(
-            bild_b, bild_h, QtCore.Qt.KeepAspectRatio,
-            QtCore.Qt.SmoothTransformation))
+        if qimg is not None:
+            eintrag['img'].setPixmap(QtGui.QPixmap.fromImage(qimg).scaled(
+                bild_b, bild_h, QtCore.Qt.KeepAspectRatio,
+                QtCore.Qt.SmoothTransformation))
         gesamt = bild_h + 48
         eintrag['widget'].setFixedSize(breite, gesamt)
         eintrag['item'].setSizeHint(QtCore.QSize(breite, gesamt))
+
+    def _kachel_freigeben(self, eintrag):
+        """Gibt das Bild einer Kachel frei - es kommt bei Bedarf aus dem
+        Zwischenspeicher zurueck (_kachel_laden). Engine-Bilder bleiben:
+        es gibt nur wenige, und sie liegen nicht im Zwischenspeicher."""
+        if eintrag is None or eintrag['qimg'] is None or eintrag['quelle'] == 'engine':
+            return
+        if not self._kachel_nachladbar(eintrag):
+            return
+        eintrag['qimg'] = None
+        eintrag['qimg_kamera'] = None
+        eintrag['img'].setPixmap(QtGui.QPixmap())
+
+    def _kachel_nachladbar(self, eintrag):
+        """Laesst sich das Kamerabild dieser Kachel wiederbeschaffen?"""
+        speicher = getattr(self, '_kachel_cache', None)
+        return speicher is not None and speicher.db is not None
+
+    def _kachel_laden(self, eintrag):
+        """Holt das Kamerabild einer Kachel aus dem Zwischenspeicher."""
+        if eintrag is None or eintrag['qimg'] is not None:
+            return
+        speicher = getattr(self, '_kachel_cache', None)
+        if speicher is None:
+            return
+        daten = speicher.bild_holen(speicher._schluessel(
+            os.path.join(self.target_dir, *str(eintrag['name']).split("/"))))
+        if not daten:
+            return
+        klein = bild_dekodieren(daten, cv2.IMREAD_COLOR)
+        if klein is None:
+            return
+        kachel = np.ascontiguousarray(kachel_bauen(klein, self.roi_rel)[0])
+        h, w, ch = kachel.shape
+        qimg = QtGui.QImage(kachel.data, w, h, ch * w,
+                            QtGui.QImage.Format_RGB888).copy()
+        eintrag['qimg_kamera'] = qimg
+        if eintrag['quelle'] == 'kamera':
+            eintrag['qimg'] = qimg
+            self._resize_tile(eintrag, self._tile_width())
+
+    def _kachel_fenster(self):
+        """
+        Haelt die Bilder der sichtbaren Kacheln im Speicher und gibt die
+        weit entfernten frei. So bleibt die Bildleiste auch bei 40.000
+        Bildern im Rahmen - und fuehlt sich beim Rollen gleich an.
+        """
+        if not self.tiles or not self._kachel_nachladbar(self.tiles[0]):
+            return
+        a, b = self._sichtbare_zeilen()
+        if a is None:
+            a, b = 0, min(len(self.tiles) - 1, 60)
+        if b is None or b < a:
+            b = min(len(self.tiles) - 1, a + 60)
+        rand = max(20, self.KACHEL_FENSTER // 3)
+        von, bis = max(0, a - rand), min(len(self.tiles) - 1, b + rand)
+        for i in range(von, bis + 1):
+            self._kachel_laden(self.tiles[i])
+        weite = self.KACHEL_FENSTER
+        for i in list(range(max(0, von - weite - 60), max(0, von - weite))) + \
+                list(range(min(len(self.tiles), bis + weite),
+                           min(len(self.tiles), bis + weite + 60))):
+            self._kachel_freigeben(self.tiles[i])
 
     def _relayout_gallery(self):
         if not self.tiles:
@@ -11970,6 +14803,7 @@ class MainWindow(QtWidgets.QWidget):
         self._tile_last = breite
         for eintrag in self.tiles:
             self._resize_tile(eintrag, breite)
+        self._kachel_fenster()
         self.list_widget.doItemsLayout()
         self._band_timer.start()
 
@@ -12177,9 +15011,119 @@ class MainWindow(QtWidgets.QWidget):
         self.lbl_count.setText(self._t(f"Gefunden: {num_jpg} JPG(s) und {num_nef} NEF(s)",
                                        f"Found: {num_jpg} JPG(s) and {num_nef} NEF(s)") + key_text)
         self._kf_count = count
+        self._masken_status()
+        self._spuren_status()
         if hasattr(self, 'btn_start'):
             self._update_steps()
             self._update_summary()
+
+    def _spur_reihe(self):
+        """Dateistaemme der Arbeitsbilder in Serienreihenfolge."""
+        try:
+            return [datei_stamm(f) for f in self._arbeitsdateien(self.rb_raw.isChecked())]
+        except Exception:
+            return [datei_stamm(f) for f in (self._nef_files or self._jpg_files or [])]
+
+    def _spuren_status(self):
+        """Zeile im Kasten Keyframes: wo Star Trails beginnen und enden."""
+        if not hasattr(self, 'lbl_sternspuren'):
+            return
+        d = sternspuren_laden(self.target_dir)
+        self.lbl_sternspuren.setVisible(d is not None)
+        if d is not None:
+            self.lbl_sternspuren.setText(sternspuren_text(d, self._spur_reihe(), self.lang != 'en'))
+            self.lbl_sternspuren.setToolTip(self._t(
+                "Star Trails setzen oder entfernen: den Start- bzw. End-Keyframe wählen und "
+                "„Keyframe einstellen…“ öffnen.",
+                "Set or remove star trails: select the start or end keyframe and open "
+                "“Edit keyframe…”."))
+
+    def _masken_modus(self):
+        """Gewaehlte Maskenfuehrung - 'aus', wenn die Engine sie nicht kann."""
+        if not hasattr(self, 'cmb_masken') or not masken_unterstuetzt(engine_key()):
+            return 'aus'
+        return MASKEN_MODI[max(0, min(len(MASKEN_MODI) - 1, self.cmb_masken.currentIndex()))]
+
+    def _maskenbahn_ansehen(self):
+        """Zeigt, wie die Masken ueber die Bilder wandern (vor Pass 2)."""
+        dateien = self._nef_files if self.rb_raw.isChecked() else []
+        if not dateien or self._masken_modus() == 'aus':
+            return
+        dlg = MaskenBahnDialog(self, dateien, self._masken_modus(), self.lang)
+        dlg.exec_()
+
+    def _on_masken_changed(self, *_):
+        self._optionen_merken()
+        self._masken_status()
+        if hasattr(self, 'btn_start'):
+            self._update_summary()
+
+    def _masken_status(self):
+        """
+        Unter dem Schalter: welche Masken in den Keyframes stehen und ob sie
+        so gefuehrt werden, wie gewaehlt. Bei Engines ohne Maskenfuehrung
+        ist der Schalter ausgegraut.
+        """
+        if not hasattr(self, 'cmb_masken'):
+            return
+        kann = masken_unterstuetzt(engine_key())
+        for w in (self.cmb_masken, self.lbl_masken_titel):
+            w.setEnabled(kann)
+        self.btn_maskenbahn.setEnabled(False)
+        if not kann:
+            self.lbl_masken.setText(self._t(
+                f"Für alle Engines außer Lightroom – bei {eng('label')} "
+                "bleiben die Masken wie bisher.",
+                f"For all engines except Lightroom – with {eng('label')} "
+                "masks stay as before."))
+            self.lbl_masken.setVisible(self.cmb_masken.currentIndex() > 0)
+            return
+        modus = self._masken_modus()
+        if modus == 'aus':
+            self.lbl_masken.setVisible(False)
+            return
+        dateien = self._nef_files if self.rb_raw.isChecked() else []
+        kf = [(i, strip_rank(read_arp_dict(sidecar(f)))) for i, f in enumerate(dateien)
+              if check_is_keyframe(sidecar(f))]
+        masse = bild_masse(dateien[0]) if (kf and engine_key() in ('rt', 'art', 'dt')) else None
+        plan = masken_planen(kf, modus, masse) if kf else {'bericht': []}
+        mindest = MASKEN_MINDEST[modus]
+        if not dateien:
+            text = self._t("Die Bilder werden eingelesen …", "Reading the images …")
+        elif not kf:
+            text = self._t("Noch keine Keyframes markiert – Masken werden von Keyframe zu "
+                           "Keyframe geführt.",
+                           "No keyframes marked yet – masks are guided from keyframe "
+                           "to keyframe.")
+        elif not plan['bericht']:
+            text = self._t(
+                "In den Keyframes steht noch keine Formmaske. Geführt werden: "
+                f"{MASKEN_ARTEN[engine_key()][0]}.",
+                "The keyframes contain no shape mask yet. Guided are: "
+                f"{MASKEN_ARTEN[engine_key()][1]}.")
+        else:
+            zeilen = []
+            for z in plan['bericht']:
+                if z['gefuehrt']:
+                    zeilen.append(self._t(
+                        f"✓ „{z['name']}“: {z['keyframes']} Keyframes – "
+                        + ("folgt einem Bogen" if modus == 'bogen' else "wandert gerade mit")
+                        + (" (am Namen erkannt)" if z.get('am_namen') else "")
+                        + (" (einzige Maske dieser Art)" if z.get('an_art') else ""),
+                        f"✓ “{z['name']}”: {z['keyframes']} keyframes – "
+                        + ("follows an arc" if modus == 'bogen' else "moves in a straight line")
+                        + (" (matched by name)" if z.get('am_namen') else "")
+                        + (" (only mask of its kind)" if z.get('an_art') else "")))
+                else:
+                    zeilen.append(self._t(
+                        f"– „{z['name']}“: nur {z['keyframes']} Keyframe(s) hintereinander – "
+                        f"braucht mindestens {mindest}, bleibt wie ohne Führung",
+                        f"– “{z['name']}”: only {z['keyframes']} consecutive keyframe(s) – "
+                        f"needs at least {mindest}, stays as without guiding"))
+            text = "\n".join(zeilen)
+        self.lbl_masken.setText(text)
+        self.lbl_masken.setVisible(True)
+        self.btn_maskenbahn.setEnabled(any(z['gefuehrt'] for z in plan['bericht']))
 
     def _entwickelte_zeigen(self, nur=None):
         """
@@ -12214,10 +15158,13 @@ class MainWindow(QtWidgets.QWidget):
         for eintrag in self.tiles:
             if eintrag.get('name') in behalten:
                 continue
-            kamera = eintrag.get('qimg_kamera')
-            if kamera is None or eintrag['qimg'] is kamera:
+            if eintrag.get('quelle') != 'engine':
                 continue
-            eintrag['qimg'] = kamera
+            eintrag['quelle'] = 'kamera'
+            eintrag['engine_bild'] = None
+            eintrag['qimg'] = eintrag.get('qimg_kamera')
+            if eintrag['qimg'] is None:
+                self._kachel_laden(eintrag)
             self._resize_tile(eintrag, self._tile_width())
             eintrag['img'].setToolTip("")
 
@@ -12226,6 +15173,8 @@ class MainWindow(QtWidgets.QWidget):
         for eintrag in self.tiles:
             if eintrag.get('name') != name:
                 continue
+            eintrag['engine_bild'] = qimg
+            eintrag['quelle'] = 'engine'
             eintrag['qimg'] = qimg
             self._resize_tile(eintrag, self._tile_width())
             eintrag['img'].setToolTip(
@@ -12237,6 +15186,13 @@ class MainWindow(QtWidgets.QWidget):
             break
 
     def _on_finished_loading(self):
+        self._status_zeigen()
+        # Der Lader hat gerade seine Eintraege geschrieben - jetzt sieht die
+        # Oberflaeche sie auch.
+        if getattr(self, '_kachel_cache', None) is not None:
+            self._kachel_cache.schliessen()
+        self._kachel_cache = VorschauSpeicher(self.target_dir, schreiben=False)
+        self._kachel_fenster()
         if getattr(self, 'lade_schirm', None) is not None:
             self.lade_schirm.hide()
         self._apply_theme(self.theme)
@@ -12830,6 +15786,9 @@ class MainWindow(QtWidgets.QWidget):
             'custom_out_dir': self.custom_out_dir,
             'versioning': self.cmb_versioning.currentIndex() == 0,
             'entflackern': self._entflackern_an(),
+            'masken_fuehrung': self._masken_modus(),
+            'unterordner': self._tief(),
+            'sternspuren': sternspuren_laden(self.target_dir),
             # Nur Staemme aus dem Arbeitsbereich - die Liste reist mit dem
             # Auftrag in die Warteschlange.
             'nacht_auslassen': sorted(self._nacht_auslassen()
@@ -12877,6 +15836,7 @@ class MainWindow(QtWidgets.QWidget):
         self.progress.setValue(0)
         self._last_run = None
         self._busy = True
+        self._logo_pruefen()
         self._vom_benutzer_abgebrochen = False
         modus = params.get('mode', 'normal')
         anzahl = len(params.get('files') or [])
@@ -13118,10 +16078,11 @@ class MainWindow(QtWidgets.QWidget):
             self._queue_refresh()
             self._queue_next()
             return
+        tief = ordner_optionen(d)['unterordner']
         if params.get('format') == 'raw':
-            files = find_raw_files(d)
+            files = find_raw_files(d, tief)
         else:
-            files = find_jpg_files(d)
+            files = find_jpg_files(d, tief)
         if not files:
             job['status'] = 'failed'
             self._on_log(f"[FEHLER] {self._t('Keine Bilder in', 'No images in')} {d}")
@@ -13178,9 +16139,13 @@ class MainWindow(QtWidgets.QWidget):
         a, b, style, out = dlg.values()
         if not (a and b and out):
             return
-        self._launch({'mode': 'compare', 'target_dir': self.target_dir or start,
-                      'video_a': a, 'video_b': b, 'compare_style': style,
-                      'compare_out': out, 'diag': False},
+        params = {'mode': 'compare', 'target_dir': self.target_dir or start,
+                  'video_a': a, 'video_b': b, 'compare_style': style,
+                  'lang': self.lang, 'compare_out': out, 'diag': False}
+        konfig_setzen('vergleich', 'stil', style)
+        if style == 'wandern':
+            params.update(dlg.wandern())
+        self._launch(params,
                      "INIT VERGLEICH")
 
     # ------------------------------------------------------------------
@@ -13615,6 +16580,9 @@ class MainWindow(QtWidgets.QWidget):
 
     def closeEvent(self, event):
         self._save_settings()
+        # Abgebrochene Vorschauen, die noch auf ihre Engine warten
+        for faden in list(NACHLAUFENDE_FAEDEN):
+            faden.wait(3000)
         if self.gallery_worker and self.gallery_worker.isRunning():
             self.gallery_worker._abort = True
             # Nur noch die Bilder, die gerade gelesen werden, laufen zu Ende
@@ -13627,7 +16595,10 @@ class MainWindow(QtWidgets.QWidget):
             faden.wait(15000)
         if self.worker and self.worker.isRunning():
             self.worker.cancel()
-            self.worker.wait(2000)
+            # Lange genug, dass der Lauf seine Engines selbst beendet
+            # (freundlich, nach 5 s hart) - sonst endete Purelapse vorher,
+            # und die Engines rechneten ohne Ende weiter.
+            self.worker.wait(12000)
         event.accept()
 def main():
     multiprocessing.freeze_support()
@@ -13639,6 +16610,8 @@ def main():
     app_instance.setStyle("Fusion")
     platzierer = DialogPlatzierer(app_instance)
     app_instance.installEventFilter(platzierer)
+    dateidialog_pause = DateiDialogPause(app_instance)
+    app_instance.installEventFilter(dateidialog_pause)
     win = MainWindow()
     win.show()
     # Der Startdialog erst, wenn das Hauptfenster seinen Platz hat - sonst

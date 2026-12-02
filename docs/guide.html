@@ -87,7 +87,7 @@
 
 <section class="chapter" id="ablauf">
   <h2>The workflow in four steps</h2>
-  <p>The step bar at the top guides you through the work. Finished steps get a tick.</p>
+  <p>The step bar at the top guides you through the work. Every step has its own colour from the logo's gradient – violet, orchid, pink, orange –, finished steps get a filled circle with a tick. The same colours run as a <b>colour strip</b> along the left window edge: the whole workflow at a glance, a click switches steps <span class="neu">Next version</span>. A click on the <b>logo</b> at the top right shows version and links; while Purelapse is working, its colours circle – so you can see the program is running.</p>
   <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Image to follow</span><code>01_uebersicht_en.png</code></div><figcaption>The main window: step bar at the top, gallery on the left, brightness chart, settings of the current step on the right.</figcaption></figure>
   <ol class="num">
     <li><b>Load images</b> – choose a folder. Purelapse reads the sequence, measures the brightness roughly and warns about gaps, clipped highlights and drifting white balance.</li>
@@ -101,6 +101,12 @@
 <section class="chapter" id="laden">
   <h2>1 · Load images</h2>
   <p>Folder icon top right or <em>Choose folder…</em>. The dialog shows the images of a folder as a grid, so you find the right sequence quickly. While it is open, the gallery pauses in the background so nothing stutters.</p>
+  <h3>Several folders <span class="neu">Next version</span></h3>
+  <p>If the timelapse is spread over several camera folders (100, 101, 102 …), select the top folder and set the <b>Subfolders</b> switch next to the folder field. The images run in the order of the folders and by name within them; the Purelapse folder and hidden folders stay out. Sidecars stay with their images, videos and intermediate frames live in the top folder.</p>
+  <p>Images with the same name are no problem: cameras start numbering from the beginning in every folder (DSC_0001 …), so Purelapse addresses every image by its path from the selected folder (“100/DSC_0001”) and develops every subfolder into a folder of its own under <code>Deflickered_JPG</code>.</p>
+  <div class="warn"><b>Only not with Lightroom:</b> Lightroom exports all images into one folder and names them after the file name – images with the same name would overwrite each other. Then the window shows a red badge and no pass starts. With ART, RawTherapee, darktable or RapidRAW it works.</div>
+  <h3>Faster the second time <span class="neu">Next version</span></h3>
+  <p>Purelapse remembers a folder's preview images and measurements. When the same folder is opened again, the gallery is there in seconds instead of minutes. Changed or newly added images are re-read one by one. The cache lives in the computer's cache folder, not next to the images – so images on a write-protected memory card can be remembered too.</p>
   <h3>What Purelapse checks while loading</h3>
   <ul>
     <li><b>Gaps:</b> missing frames are detected from the capture times and reported with their position. A changing interval (Holy Grail) is normal and not counted as a gap.</li>
@@ -136,7 +142,7 @@
   <p>The camera's exposure and ISO steps show up as steps in the chart – Purelapse smooths them. For checking, <em>More curves</em> shows <b>exposure (EXIF)</b>, the <b>interval</b> and the <b>sun elevation</b>. For the sun elevation enter latitude and longitude or press <em>GPS from image</em>; the twilight limits (civil, nautical, astronomical) are good places for keyframes.</p>
   <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Image to follow</span><code>05_holy_grail.png</code></div><figcaption>Holy Grail: brightness, EXIF exposure and sun elevation in the chart.</figcaption></figure>
   <h3>Remove night (24-hour timelapse)</h3>
-  <p><em>Leave out frames that are too dark</em> drops frames below a scene brightness from the video (default: 7 stops below daylight). The limit is a line in the chart and can be dragged there; single headlights or clouds don't chop up the night. The whole sequence is still deflickered so the twilight is right.</p>
+  <p><em>Leave out frames that are too dark</em> drops frames below a scene brightness from the video (default: 7 stops below daylight). The limit is a line in the chart and can be dragged there; single headlights or clouds don't chop up the night. The night is neither measured nor developed – only an edge of twelve frames on each side comes along so the twilight stays right. With a night running through, that saves the largest part of the work <span class="neu">Next version</span>.</p>
   <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Image to follow</span><code>06_nacht_entfernen.png</code></div><figcaption>Remove night: limit line and left-out night sections.</figcaption></figure>
   <div class="tip"><b>Rules of thumb:</b> normal daytime sequence: Constant, 40–60 %. Sunset: Sunset, 50–70 %. Holy Grail with exposure steps: Constant or the matching direction, 60–75 %. More under <a href="#situationen">Situations and recommendations</a>.</div>
 </section>

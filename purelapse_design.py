@@ -29,11 +29,13 @@ THEMES = {
         'hover': "#343434", 'border': "#121212", 'border2': "#3b3b3b",
         'text': "#d4d4d4", 'dim': "#8e8e8e", 'faint': "#646464",
         'accent': "#5b9cf6", 'accent_hi': "#7db1f8", 'accent_text': "#0d1117",
-        'warn': "#e0a04a", 'ok': "#5bb67a", 'err': "#e8787a",
-        # Eine Farbe je Arbeitsschritt (siehe thema_mit_schritt) -
-        # etwas gedaempft, damit sie neben dem Grau nicht schreien.
-        'steps': {'load': "#649ce6", 'smooth': "#3aa697",
-                  'keys': "#d4a73e", 'render': "#a28fea"},
+        # Warnung gelb statt orange: Orange ist jetzt die Farbe von
+        # "Video rendern" (das untere Ende des Logos).
+        'warn': "#eacc56", 'ok': "#5bb67a", 'err': "#ed6863",
+        # Eine Farbe je Arbeitsschritt (siehe thema_mit_schritt), aus dem
+        # Verlauf des Logos abgeleitet - siehe SCHRITTFARBEN unten.
+        'steps': {'load': "#9589f9", 'smooth': "#cc79d9",
+                  'keys': "#ec78af", 'render': "#f6a14f"},
         # Eingabefelder liegen dunkler als ihre Flaeche - eingelassen wie
         # die Felder in DaVinci, statt weiss umrandet.
         'feld': "#171717",
@@ -53,9 +55,9 @@ THEMES = {
         'hover': "#f3f6fa", 'border': "#d5dbe5", 'border2': "#b9c2cf",
         'text': "#1b2027", 'dim': "#5f6975", 'faint': "#8b95a2",
         'accent': "#1f7ad4", 'accent_hi': "#2f8ae4", 'accent_text': "#ffffff",
-        'warn': "#a55f00", 'ok': "#1f7a45", 'err': "#b3261e",
-        'steps': {'load': "#1b6fc2", 'smooth': "#0b7d73",
-                  'keys': "#8a6400", 'render': "#6a3fc4"},
+        'warn': "#8d7100", 'ok': "#1f7a45", 'err': "#b3261e",
+        'steps': {'load': "#5f4dbd", 'smooth': "#8f3f9b",
+                  'keys': "#ae3a72", 'render': "#b25b00"},
         'log_bg': "#f7f9fc", 'log_fg': "#27303b",
         'graph_bg': "#ffffff", 'gallery': "#f4f6fa", 'sel': "#cfe2f7",
         'schleier': (16, 22, 32, 100),
@@ -74,13 +76,21 @@ THEMES = {
 #  traegt dann die Farbe des Schritts. So sieht man ohne zu lesen, ob man
 #  bei "Bilder laden" oder bei "Helligkeit glaetten" steht.
 #
-#    Bilder laden          Blau     wie bisher
-#    Helligkeit glaetten   Tuerkis
-#    Keyframes             Gold     dieselbe Farbe wie die Keyframe-Sterne
-#    Video rendern         Violett
+#  Die vier Farben liegen auf dem Verlauf des Logos (Violett oben, Orange
+#  unten), gerechnet in OKLCH: der Farbton wandert ueber Magenta und Rosa
+#  von 286 Grad nach 62 Grad, die Helligkeit steigt von Schritt zu Schritt.
+#  So ergibt die Farbspur am linken Fensterrand von oben nach unten das
+#  Logo, und auch wer Farben schlecht unterscheidet, sieht die Reihenfolge
+#  an der Helligkeit.
 #
-#  Gruen und Orange bleiben frei: sie bedeuten im Programm bereits
-#  "erledigt" und "Warnung".
+#    Bilder laden          Violett  oberes Ende des Logos
+#    Helligkeit glaetten   Orchidee
+#    Keyframes             Rosa
+#    Video rendern         Orange   unteres Ende des Logos
+#
+#  Gruen, Gelb und Rot bleiben frei: sie bedeuten "erledigt", "Warnung"
+#  und "Fehler". Die Warnung ist dafuer von Orange nach Gelb gewandert,
+#  der Fehler etwas roter geworden, damit er nicht wie Rosa aussieht.
 # ==========================================================================
 def _rgb(hexfarbe):
     h = str(hexfarbe).lstrip('#')
@@ -113,6 +123,223 @@ def kontrast_text(hintergrund):
     """Dunkle oder helle Schrift - je nachdem, was besser lesbar ist."""
     dunkel, hell = "#0d1117", "#ffffff"
     return dunkel if kontrast(hintergrund, dunkel) >= kontrast(hintergrund, hell) else hell
+
+
+# Das Logo (Geometrie wie grafik/icon_bauen.py, Einheit: 256er Raster)
+LOGO_OBEN = "#6a5ac6"
+LOGO_UNTEN = "#f19a3a"
+LOGO_RADIUS = 56.0
+LOGO_PUNKTE = ((128.0, 82.0, 13.25),
+               (98.1, 89.7, 11.05), (157.9, 89.7, 11.05),
+               (73.1, 111.1, 8.85), (182.9, 111.1, 8.85),
+               (56.6, 143.4, 6.65), (199.4, 143.4, 6.65))
+LOGO_LINIE = (41.0, 215.0, 179.0, 4.0)        # x von, x bis, y, halbe Dicke
+
+
+def logo_punkte(groesse):
+    """Punkte des Logos fuer eine Groesse in Bildpunkten: bis 24 px
+    mindestens 1,5 Bildpunkte Durchmesser, sonst verschwimmen die
+    kleinsten zu blassem Grau (wie beim Programmsymbol)."""
+    if groesse > 24:
+        return LOGO_PUNKTE
+    rmin = 0.75 * 256.0 / max(1.0, float(groesse))
+    return tuple((x, y, max(r, rmin)) for x, y, r in LOGO_PUNKTE)
+
+
+def logo_linie(groesse):
+    """Horizontlinie: mindestens einen Bildpunkt dick."""
+    x0, x1, y, h = LOGO_LINIE
+    return x0, x1, y, max(h, 0.5 * 256.0 / max(1.0, float(groesse)))
+
+
+def logo_verlauf(winkel):
+    """Anfangs- und Endpunkt des Farbverlaufs im 256er Raster, um winkel
+    Grad (im Uhrzeigersinn) um die Mitte gedreht. Bei 0 von oben (Violett)
+    nach unten (Orange) wie im Programmsymbol."""
+    w = math.radians(float(winkel))
+    dx, dy = 128.0 * math.sin(w), -128.0 * math.cos(w)
+    return (128.0 + dx, 128.0 + dy), (128.0 - dx, 128.0 - dy)
+
+
+def spur_segmente(t, schritte, aktiv, erledigt):
+    """
+    Die Farbspur am linken Fensterrand: je Schritt (Schluessel, Farbe,
+    Gewicht). Der aktive Schritt in voller Farbe und etwas laenger,
+    erledigte deutlich, offene nur angedeutet.
+    """
+    hinter = t.get('bg', "#1a1a1a")
+    farben = t.get('steps', {})
+    teile = []
+    for key in schritte:
+        farbe = farben.get(key, t.get('accent', "#808080"))
+        if key == aktiv:
+            teile.append((key, farbe, 1.6))
+        elif key in erledigt:
+            teile.append((key, farbe_mischen(hinter, farbe, 0.72), 1.0))
+        else:
+            teile.append((key, farbe_mischen(hinter, farbe, 0.2), 1.0))
+    return teile
+
+
+def spur_form(y0, h, aktiv, schmal=5.0, breit=10.0, uebergang=40.0):
+    """
+    Umriss eines Abschnitts der Farbspur als Pfad: Liste von
+    ('M', x, y), ('L', x, y), ('C', x1, y1, x2, y2, x, y) und ('Z',).
+    Die Spur liegt am linken Fensterrand (x = 0). Offene und erledigte
+    Abschnitte sind 'schmal' breit; der aktive ist in der Mitte 'breit'
+    und verjuengt sich oben und unten in einem weichen Schwung (S-Kurve)
+    auf 'schmal', damit er ohne Kante in seine Nachbarn uebergeht.
+    """
+    y0, h = float(y0), max(0.0, float(h))
+    y1 = y0 + h
+    if not aktiv or h <= 0:
+        return [('M', 0.0, y0), ('L', schmal, y0), ('L', schmal, y1), ('L', 0.0, y1), ('Z',)]
+    u = min(float(uebergang), h * 0.3)
+    m = u / 2.0
+    return [('M', 0.0, y0), ('L', schmal, y0),
+            ('C', schmal, y0 + m, breit, y0 + m, breit, y0 + u),
+            ('L', breit, y1 - u),
+            ('C', breit, y1 - m, schmal, y1 - m, schmal, y1),
+            ('L', 0.0, y1), ('Z',)]
+
+
+# Masse der Schrittleiste als Registerkarte. Sie stehen hier, weil sowohl
+# das Stilblatt (Abstand des Textes) als auch SchrittKarten (Form der Lasche)
+# dieselben Zahlen brauchen: Der Text muss hinter dem Schwung beginnen,
+# sonst laeuft er oben aus der Karte heraus.
+KARTE_HOCH = 38        # Hoehe der Zeile und damit der Lasche
+KARTE_SCHWUNG = 60     # Laenge des Schwungs links und rechts
+KARTE_LINIE = 2        # Staerke der durchgehenden Linie
+KARTE_TEXT = KARTE_SCHWUNG - 12   # Abstand des Textes vom linken Rand
+
+
+def karte_form(x0, breite, aktiv, niedrig=26.0, hoch=44.0, uebergang=26.0):
+    """
+    Umriss eines Schritts in der Schrittleiste - dieselbe Form wie die
+    Farbspur am Fensterrand, nur gekippt: der aktive Schritt steht wie eine
+    Karteikarte hoeher und verjuengt sich links und rechts im weichen
+    Schwung auf die Hoehe seiner Nachbarn. Der Text steht in der Karte.
+
+    Rueckgabe wie spur_form: ('M', x, y), ('L', x, y),
+    ('C', x1, y1, x2, y2, x, y), ('Z',) - mit y nach unten, die Unterkante
+    liegt bei 'hoch'.
+    """
+    aus = []
+    for teil in spur_form(x0, breite, aktiv, schmal=niedrig, breit=hoch,
+                          uebergang=uebergang):
+        if teil[0] == 'Z':
+            aus.append(teil)
+            continue
+        werte = []
+        for i in range(1, len(teil), 2):
+            x, y = teil[i + 1], teil[i]     # Spur: (Breite, Laenge) -> Karte: (x, y)
+            werte += [x, hoch - y]
+        aus.append((teil[0],) + tuple(werte))
+    return aus
+
+
+def schritt_marke_farben(t, farbe, zustand):
+    """
+    Farben der runden Marke vor einem Schritt: (Fuellung, Ring, Zeichen).
+    zustand: 'fertig' - gefuellt mit Haken, 'aktiv' - Ring mit Nummer in
+    der Schrittfarbe, 'offen' - grauer Ring mit grauer Nummer.
+    None steht fuer "nicht zeichnen".
+    """
+    if zustand == 'fertig':
+        return farbe, None, kontrast_text(farbe)
+    if zustand == 'aktiv':
+        return None, farbe, farbe
+    return None, t.get('border2', "#3b3b3b"), t.get('faint', "#646464")
+
+
+def verbinder_farbe(t, farbe_davor, davor_erledigt):
+    """Linie zwischen zwei Schritten: in der Farbe des Schritts davor,
+    sobald er erledigt ist, sonst grau."""
+    if davor_erledigt:
+        return farbe_mischen(t.get('bg', "#1a1a1a"), farbe_davor, 0.8)
+    return t.get('border2', "#3b3b3b")
+
+
+class LogoDrehung:
+    """
+    Der Winkel des kreisenden Farbverlaufs im Logo ueber der Zeit - ohne
+    Qt, damit er sich pruefen laesst.
+
+    Es laeuft weich an (in 'anlauf' Sekunden auf 'vmax' Grad je Sekunde)
+    und haelt weich an: immer genau in der Grundstellung, nie mit einem
+    Ruck. Der Weg bis dahin ist der Rest der laufenden Umdrehung - reicht
+    er nicht fuer ein sanftes Bremsen, noch eine Runde dazu. Die
+    Bremskurve (kubisch) beginnt mit der Geschwindigkeit des Augenblicks
+    und endet bei null, dauert hoechstens 'halt_max' Sekunden. Startet es
+    waehrend des Bremsens neu, laeuft es aus der momentanen Lage und
+    Geschwindigkeit wieder an.
+    """
+
+    def __init__(self, vmax=150.0, anlauf=0.6, halt_min=0.8, halt_max=3.0):
+        self.vmax = float(vmax)
+        self.anlauf = float(anlauf)
+        self.halt_min = float(halt_min)
+        self.halt_max = float(halt_max)
+        self.modus = 'ruhe'
+        self._t0 = 0.0
+        self._w0 = 0.0
+        self._v0 = 0.0
+        self._rest = 0.0
+        self._dauer = 1.0
+
+    def _zustand(self, t):
+        """(Winkel ohne Begrenzung auf 360, Geschwindigkeit) zum Zeitpunkt t."""
+        if self.modus == 'ruhe':
+            return 0.0, 0.0
+        dt = max(0.0, t - self._t0)
+        if self.modus == 'lauf':
+            a = self.anlauf
+            if a <= 0 or dt >= a:
+                vor = (self._v0 * a + (self.vmax - self._v0) * a / 2.0) if a > 0 else 0.0
+                return self._w0 + vor + self.vmax * (dt - max(a, 0.0)), self.vmax
+            v = self._v0 + (self.vmax - self._v0) * dt / a
+            return self._w0 + self._v0 * dt + (self.vmax - self._v0) * dt * dt / (2.0 * a), v
+        # halt: kubische Kurve von (w0, v0) nach (w0 + rest, 0)
+        d = self._dauer
+        u = min(1.0, dt / d)
+        r, m = self._rest, self._v0 * d
+        s = r * (3 * u * u - 2 * u ** 3) + m * (u ** 3 - 2 * u * u + u)
+        ds = r * (6 * u - 6 * u * u) + m * (3 * u * u - 4 * u + 1)
+        return self._w0 + s, max(0.0, ds / d)
+
+    def starten(self, t):
+        if self.modus == 'lauf':
+            return
+        w, v = self._zustand(t)
+        self.modus, self._t0, self._w0, self._v0 = 'lauf', t, w % 360.0, v
+
+    def anhalten(self, t):
+        if self.modus != 'lauf':
+            return
+        w, v = self._zustand(t)
+        w %= 360.0
+        if v <= 1e-6:
+            self.modus = 'ruhe'
+            return
+        rest = (360.0 - w) % 360.0
+        # Mindestens so weit, dass das Bremsen nicht ruckt
+        while rest < v * self.halt_min / 2.0:
+            rest += 360.0
+        self.modus, self._t0, self._w0, self._v0 = 'halt', t, w, v
+        self._rest = rest
+        self._dauer = min(self.halt_max, max(self.halt_min, 2.0 * rest / v))
+
+    def winkel(self, t):
+        """Winkel 0..360 zum Zeitpunkt t; nach dem Anhalten wieder 0."""
+        if self.modus == 'halt' and t - self._t0 >= self._dauer:
+            self.modus = 'ruhe'
+        return self._zustand(t)[0] % 360.0
+
+    def bewegt(self):
+        return self.modus != 'ruhe'
+
+    def laeuft(self):
+        return self.modus == 'lauf'
 
 
 def thema_mit_schritt(thema, schritt):
@@ -336,11 +563,9 @@ def _schritt_regeln(t):
         # wird heller und bekommt eine kraeftigere Linie - statt ganz
         # eingefaerbt zu werden.
         sel = f'QPushButton#step[schritt="{key}"]'
-        regeln.append(f"{sel} {{ background: {t['panel']};"
-                      f" border-bottom: 2px solid {farbe_mischen(t['panel'], farbe, 0.55)}; }}")
-        regeln.append(f"{sel}:hover {{ background: {t['panel2']}; }}")
-        regeln.append(f"{sel}:checked {{ background: {t['panel2']}; color: {t['text']};"
-                      f" border: 1px solid {t['border']}; border-bottom: 3px solid {farbe}; }}")
+        # Flaeche und Kante der Karte malt SchrittKarten in der Farbe des
+        # Schritts; hier bleibt nur die Schrift.
+        regeln.append(f"{sel}:checked {{ color: {t['text']}; }}")
     return "\n".join(regeln)
 
 
@@ -406,14 +631,17 @@ def build_stylesheet(t):
                                  border: 1px solid {t['accent_hi']}; }}
     QPushButton#primary:disabled {{ background: {t['panel2']}; color: {t['faint']};
                                     border: 1px solid {t['border']}; }}
-    QPushButton#step {{ background: {t['panel']}; color: {t['dim']};
-                        border: 1px solid {t['border']};
-                        text-align: left; padding: 8px 12px; }}
-    QPushButton#step[done="true"] {{ color: {t['ok']}; }}
-    QPushButton#step:hover {{ color: {t['text']}; background: {t['panel2']}; }}
-    QPushButton#step:checked {{ background: {t['panel2']}; color: {t['text']};
-                                border: 1px solid {t['border']};
-                                border-bottom: 3px solid {t['accent']}; font-weight: bold; }}
+    /* Die Flaeche der Registerkarten malt SchrittKarten - die Knoepfe
+       tragen nur Text und Marke. Der Text sitzt beim offenen Schritt
+       unten im Streifen, beim aktiven mitten in der Karte. */
+    /* Der Text beginnt hinter dem Schwung der Lasche - in jedem Zustand
+       an derselben Stelle, damit er beim Wechsel nicht springt. */
+    QPushButton#step {{ background: transparent; color: {t['dim']};
+                        border: none; text-align: left;
+                        padding: 8px 12px 8px {KARTE_TEXT}px; }}
+    QPushButton#step[done="true"] {{ color: {t['text']}; }}
+    QPushButton#step:hover {{ color: {t['text']}; }}
+    QPushButton#step:checked {{ color: {t['text']}; font-weight: bold; }}
     QPushButton#step[done="true"]:checked {{ color: {t['text']}; }}
     {_schritt_regeln(t)}
     {_ikon_regeln(t)}
@@ -423,7 +651,6 @@ def build_stylesheet(t):
                                   color: {t['accent']}; }}
     QPushButton::menu-indicator {{ subcontrol-position: right center;
                                    subcontrol-origin: padding; right: 8px; }}
-    QLabel#steparrow {{ color: {t['faint']}; font-size: 18px; padding: 0 2px; }}
     QLabel#hint {{ color: {t['dim']}; }}
     QMenu {{ background: {t['panel2']}; border: 1px solid {t['border2']}; padding: 4px; }}
     QMenu::item {{ padding: 5px 18px; border-radius: 2px; }}

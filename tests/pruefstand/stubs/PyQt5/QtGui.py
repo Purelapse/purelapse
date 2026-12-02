@@ -19,9 +19,14 @@ class QPixmap:
     def width(self): return 128
     def height(self): return 115
     def isNull(self): return False
+    def __getattr__(self, n):
+        # fill, setDevicePixelRatio, ... - gezeichnet wird im Pruefstand nicht
+        if n.startswith('__') and n.endswith('__'):
+            raise AttributeError(n)
+        return Null()
 
 
 def __getattr__(name):
     if name.startswith('__'):
         raise AttributeError(name)
-    return type(name, (Null,), {})
+    return _MarkenMeta(name, (Null,), {})

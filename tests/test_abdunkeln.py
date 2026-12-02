@@ -87,7 +87,7 @@ pruef(not schleier.isVisible() and ab._halten == 0, "Ausnahme in halten() laesst
 src = open(os.path.join(PROJEKT, "purelapse_main.py"), encoding="utf-8").read()
 for fn in ("_browse_art_cli", "_browse_arp_template"):
     rumpf = src.split(f"    def {fn}(self")[1].split("\n    def ")[0]
-    pruef("getOpenFileName" in rumpf and "with self.abdunkler.halten():" in rumpf,
+    pruef("getOpenFileName" in rumpf and "with self.abdunkler.halten()" in rumpf,
           f"{fn}: nativer Dateidialog ohne Abdunkeln")
 
 print("=== 8. Farbe je Farbschema, weiches Einblenden ===")

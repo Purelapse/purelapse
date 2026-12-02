@@ -120,7 +120,20 @@ the sequence. Purelapse is built for this:
   together, in stops below daylight – so the night is detected even when the
   camera exposed longer at night. The threshold is a line in the chart that
   can be dragged; single outliers (headlights, a cloud) do not chop up the
-  night. The whole series is still deflickered so the twilight is right.
+  night. The night is neither measured nor developed – only an edge of
+  twelve frames on each side comes along so the twilight stays right. With a
+  night running through, that saves the largest part of the work.
+
+- **Include subfolders.** A switch next to the folder field also looks for
+  images in the subfolders – for a timelapse spread over several camera
+  folders. Purelapse's own folders and hidden ones stay out. Every file name
+  Images with the same name in several folders are no problem: Purelapse
+  addresses every image by its path from the selected folder and develops
+  every subfolder into a folder of its own. Only Lightroom cannot do this –
+  it exports everything into one folder.
+- **Cache for the gallery.** The same folder reads in seconds instead of
+  minutes the second time: preview images, measurements and shooting data sit
+  in Purelapse's cache. Changed images are re-read one by one.
 
 ## Keyframes and quick settings
 
@@ -137,9 +150,35 @@ the sequence. Purelapse is built for this:
   smoothly from their zero setting even then.
 - **RapidRAW: every control.** All numeric controls of RapidRAW keyframes
   blend smoothly into the frames in between, nested ones too (HSL, colour
-  grading, calibration), and curves with the same number of points. Masks, AI
-  retouching, crop, rotation, LUT and tone mapper come from the nearer
-  keyframe.
+  grading, calibration), and curves with the same number of points. Masks
+  (without mask guiding), AI retouching, crop, rotation, LUT and tone mapper
+  come from the nearer keyframe.
+- **Guiding masks between keyframes** (all engines except Lightroom). Selectable
+  in the *Keyframes* step: *Guide straight* (from 2 keyframes) or *Guide along
+  an arc* (from 3 keyframes). A mask that appears in several keyframes moves
+  along on the frames in between instead of jumping halfway – for example a
+  gradient over the Milky Way, which moves with the sky around the pole. It
+  passes through every keyframe exactly where it was placed; along an arc with
+  three keyframes on the circle through the three positions, with more on a
+  smooth curve. Rotation (the short way round), size and feather change
+  evenly, with RapidRAW also the mask's opacity and controls; a path turns as
+  a whole. Create the mask on one keyframe, copy it to the others and move it
+  there – do not redraw it. Guided are radial and linear masks, rectangles
+  and paths in RapidRAW, the spots of the local adjustments and the graduated
+  filter in RawTherapee, the area masks (rectangle, gradient, polygon) in ART
+  and the drawn shapes (circle, ellipse, gradient, path) in darktable. Brush,
+  AI and retouch masks stay put. A line below the switch
+  shows which masks were found and whether they are guided. *View mask path…* shows the
+  path, the keyframe positions and the mask's outline on the preview images
+  beforehand – with a slider to scrub and playable as a short film.
+- **Star trails between two keyframes.** In *Edit keyframe…* set “Star
+  trails start here” on one keyframe and optionally “Star trails end here” on
+  a later one: in between the stars draw trails, before and after the
+  timelapse runs normally. Without an end up to the last frame. Either
+  growing trails or a comet tail of fixed length; after the end the trails
+  vanish at once or fade out over 1–5 s. Applies to the whole folder and
+  works in pass 2, in the JPG workflow and in the quick preview, with every
+  engine. Best with a fixed camera.
 - **Gallery in the engine's look.** Keyframes show the image the engine makes
   of them even before pass 2 (RapidRAW, ART, RawTherapee, darktable) –
   developed in the background, stored small and only redone after a change.
@@ -265,8 +304,12 @@ the sequence. Purelapse is built for this:
 - **Preview (5 frames).** Develops five frames spread across the sequence with
   all settings – saves a whole wasted run.
 - **Untouched version.** The timelapse without any processing, as a reference.
-- **Comparison video.** Places two finished videos side by side or as a split
-  screen.
+- **Comparison video.** Places two finished videos side by side, as a split
+  screen or with a moving boundary. The boundary sweeps left ↔ right,
+  top ↔ bottom, diagonally or rotates around the centre; the sweeping ones turn
+  smoothly 5 % before the edge. You set the duration of one round and the
+  label of each side (default “Untouched” and “Purelapse”, empty = none). A
+  bright line marks the boundary.
 
 ## Queue and Telegram
 
@@ -292,7 +335,15 @@ the sequence. Purelapse is built for this:
 ## User interface
 
 - **Step bar** guides you through load images → smooth brightness → edit
-  keyframes → render video; completed steps are marked.
+  keyframes → render video. Every step has a colour from the logo's gradient
+  (violet, orchid, pink, orange); a round badge shows the number, or a tick in
+  the step colour once the step is done.
+- **Colour strip** along the left window edge over the full height: the
+  workflow in the step colours, top to bottom – finished steps clearly, the
+  current one bright, longer and wider, tapering at top and bottom in a soft
+  curve, open ones only hinted. A click switches steps.
+- **Logo** at the top right: a click shows version, links and licence. While
+  Purelapse is working or reading images, the colours in the logo circle.
 - **Start dialog** offers to continue the last workflow.
 - **Progress display** with progress, remaining time and the duration of every
   step.

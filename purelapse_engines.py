@@ -33,6 +33,7 @@ import subprocess
 import struct
 import json
 import threading
+import time
 import re
 import math
 
@@ -532,6 +533,7 @@ def prozess_beenden(proc):
     """
     if proc is None or proc.poll() is not None:
         return
+    nachfahren = []
     if os.name == 'nt':
         try:
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)],
@@ -539,10 +541,199 @@ def prozess_beenden(proc):
                            timeout=10, **OHNE_FENSTER)
         except (OSError, subprocess.SubprocessError):
             pass
+    else:
+        nachfahren = _nachfahren(proc.pid)
     try:
         proc.kill()
     except OSError:
         pass
+    # Die Kinder mit beenden - etwa die eigentliche Engine hinter "flatpak
+    # run". Liefe sie weiter, hielte sie die Ausgabe offen, und wer darauf
+    # wartet (communicate), wartete bis zu ihrem Ende. SIGKILL wirkt auch
+    # auf angehaltene Prozesse (prozess_anhalten).
+    for pid in nachfahren:
+        _signal(pid, 'SIGKILL')
+
+
+def prozesse_sanft_beenden(procs, warten=5.0):
+    """
+    Beendet mehrere gestartete Programme samt allem, was sie gestartet
+    haben: erst freundlich (SIGTERM), nach 'warten' Sekunden hart.
+
+    Die Nachfahren werden VOR dem ersten Signal eingesammelt. Bei
+    "flatpak run" endet sonst nur die Huelle (bwrap) - die eigentliche
+    Engine im Sandkasten bekommt das Signal nicht mit, haengt danach an
+    keinem Eltern-Prozess mehr, den Purelapse kennt, und rechnet ohne
+    Ende weiter: nach jedem Abbruch liefen so vier rawtherapee-cli weiter.
+    """
+    procs = [p for p in procs if p is not None and p.poll() is None]
+    if not procs:
+        return
+    if os.name == 'nt':
+        for p in procs:
+            prozess_beenden(p)
+        return
+    nachfahren = {}
+    for p in procs:
+        nachfahren[p.pid] = _nachfahren(p.pid)
+    for p in procs:
+        try:
+            p.terminate()
+        except OSError:
+            pass
+        for pid in nachfahren[p.pid]:
+            _signal(pid, 'SIGTERM')
+    ende = time.monotonic() + max(0.0, float(warten))
+    for p in procs:
+        try:
+            p.wait(timeout=max(0.0, ende - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            pass
+    while time.monotonic() < ende and any(_lebt(pid) for v in nachfahren.values() for pid in v):
+        time.sleep(0.1)
+    for p in procs:
+        if p.poll() is None:
+            try:
+                p.kill()
+            except OSError:
+                pass
+        for pid in nachfahren[p.pid]:
+            if _lebt(pid):
+                _signal(pid, 'SIGKILL')
+
+
+def _lebt(pid):
+    """Laeuft der Prozess noch (und ist kein Zombie)?"""
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as f_:
+            stat = f_.read().decode("utf-8", "ignore")
+        return stat[stat.rindex(")") + 2:].split()[0] != 'Z'
+    except (OSError, ValueError, IndexError):
+        return False
+
+
+def _prozessliste():
+    """{pid: Eltern-pid} aller laufenden Prozesse; leer, wenn unbekannt."""
+    eltern = {}
+    if os.name == 'nt':
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class PE32(ctypes.Structure):
+                _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
+                            ("th32ProcessID", wintypes.DWORD),
+                            ("th32DefaultHeapID", ctypes.c_size_t),
+                            ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                            ("th32ParentProcessID", wintypes.DWORD),
+                            ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                            ("szExeFile", ctypes.c_wchar * 260)]
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+            schnapp = k32.CreateToolhelp32Snapshot(0x00000002, 0)   # TH32CS_SNAPPROCESS
+            if not schnapp or schnapp == wintypes.HANDLE(-1).value:
+                return eltern
+            try:
+                pe = PE32()
+                pe.dwSize = ctypes.sizeof(PE32)
+                ok = k32.Process32FirstW(schnapp, ctypes.byref(pe))
+                while ok:
+                    eltern[int(pe.th32ProcessID)] = int(pe.th32ParentProcessID)
+                    ok = k32.Process32NextW(schnapp, ctypes.byref(pe))
+            finally:
+                k32.CloseHandle(schnapp)
+        except (OSError, AttributeError, ValueError):
+            pass
+        return eltern
+    try:
+        eintraege = os.listdir("/proc")
+    except OSError:
+        return eltern
+    for e in eintraege:
+        if not e.isdigit():
+            continue
+        try:
+            with open(f"/proc/{e}/stat", "rb") as f_:
+                stat = f_.read().decode("utf-8", "ignore")
+            # "pid (name) zustand ppid ..." - der Name kann Klammern enthalten
+            eltern[int(e)] = int(stat[stat.rindex(")") + 2:].split()[1])
+        except (OSError, ValueError, IndexError):
+            pass
+    return eltern
+
+
+def _nachfahren(pid):
+    """Alle Prozesse, die pid gestartet hat, und deren Kinder (ohne pid)."""
+    kinder = {}
+    for k, v in _prozessliste().items():
+        kinder.setdefault(v, []).append(k)
+    out, offen = [], [pid]
+    while offen:
+        for k in kinder.get(offen.pop(), []):
+            if k != pid and k not in out:
+                out.append(k)
+                offen.append(k)
+    return out
+
+
+def _signal(pid, name):
+    sig = getattr(__import__("signal"), name, None)
+    if sig is None:
+        return
+    try:
+        os.kill(pid, sig)
+    except OSError:
+        pass
+
+
+def _nt_anhalten(pid, weiter):
+    try:
+        import ctypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        ntdll = ctypes.WinDLL("ntdll")
+        h = k32.OpenProcess(0x0800, False, int(pid))   # PROCESS_SUSPEND_RESUME
+        if not h:
+            return
+        try:
+            (ntdll.NtResumeProcess if weiter else ntdll.NtSuspendProcess)(h)
+        finally:
+            k32.CloseHandle(h)
+    except (OSError, AttributeError):
+        pass
+
+
+def prozess_anhalten(proc):
+    """
+    Haelt ein gestartetes Programm samt allen Prozessen, die es selbst
+    gestartet hat, an - es rechnet nicht weiter, bis prozess_fortsetzen
+    kommt. Fuer Arbeit im Hintergrund, die dem Benutzer gerade im Weg ist.
+    Zuerst das Programm, dann die Kinder: ein angehaltenes Programm
+    startet keine neuen mehr.
+    """
+    if proc is None or proc.poll() is not None:
+        return
+    if os.name == 'nt':
+        _nt_anhalten(proc.pid, False)
+        for pid in _nachfahren(proc.pid):
+            _nt_anhalten(pid, False)
+    else:
+        _signal(proc.pid, 'SIGSTOP')
+        for pid in _nachfahren(proc.pid):
+            _signal(pid, 'SIGSTOP')
+
+
+def prozess_fortsetzen(proc):
+    """Gegenstueck zu prozess_anhalten: Kinder zuerst, dann das Programm."""
+    if proc is None or proc.poll() is not None:
+        return
+    if os.name == 'nt':
+        for pid in _nachfahren(proc.pid):
+            _nt_anhalten(pid, True)
+        _nt_anhalten(proc.pid, True)
+    else:
+        for pid in _nachfahren(proc.pid):
+            _signal(pid, 'SIGCONT')
+        _signal(proc.pid, 'SIGCONT')
 
 
 def get_art_path():
@@ -600,6 +791,33 @@ def _value_kind(value):
         return 'text'
 
 
+_SCHREIBEN = threading.local()
+
+
+class ohne_fsync:
+    """
+    Fuer Massen-Schreibvorgaenge im Hintergrund (Pass 1, Verteilen der
+    Keyframes, Nachkalibrieren): datei_atomar schreibt weiter ueber eine
+    Nachbardatei und benennt sie dann um - eine halbe Datei gibt es auch so
+    nicht -, wartet aber nicht mehr bei jeder Datei, bis die Platte den
+    Inhalt bestaetigt (fsync). Das kostete je Datei 10 bis 70 ms, bei 1155
+    Profilen ueber eine Minute Stillstand vor der Entwicklung. Die Profile
+    dort werden bei jedem Lauf neu gerechnet; schlimmstenfalls (Stromausfall
+    in den Sekunden danach) rechnet der naechste Lauf sie neu. Gilt nur fuer
+    den eigenen Faden: was die Oberflaeche schreibt (Schnelleinstellungen),
+    wird weiter sofort gesichert.
+    """
+
+    def __enter__(self):
+        self._vorher = getattr(_SCHREIBEN, 'schnell', False)
+        _SCHREIBEN.schnell = True
+        return self
+
+    def __exit__(self, *a):
+        _SCHREIBEN.schnell = self._vorher
+        return False
+
+
 def datei_atomar(pfad, daten):
     """
     Schreibt eine Datei so, dass sie nie halb geschrieben dasteht: erst in
@@ -615,7 +833,8 @@ def datei_atomar(pfad, daten):
         with os.fdopen(fd, "wb") as f:
             f.write(daten)
             f.flush()
-            os.fsync(f.fileno())
+            if not getattr(_SCHREIBEN, 'schnell', False):
+                os.fsync(f.fileno())
         try:
             os.chmod(tmp, os.stat(pfad).st_mode & 0o7777)
         except OSError:
@@ -3396,6 +3615,958 @@ def find_arp_template_rr(target_dir, files=None):
         if data:
             return data, pfad
     return None, ""
+
+
+# ==========================================================================
+#  TEIL E: MASKEN FUEHREN  (zwischen den Keyframes gerade oder im Bogen)
+#
+#  Eine Maske, die in mehreren Keyframes vorkommt (dieselbe Maske, kopiert
+#  und dort verschoben), wandert auf den Bildern dazwischen mit:
+#    'gerade'  von Keyframe zu Keyframe auf einer Geraden (ab 2 Keyframes)
+#    'bogen'   auf einem glatten Bogen durch alle Keyframes (ab 3): bei
+#              drei Keyframes genau der Kreis durch die drei Lagen, bei
+#              mehr eine Kurve aus den Kreisen je drei aufeinanderfolgender
+#              Lagen - so folgt eine Maske etwa der Milchstrasse, die sich
+#              mit dem Himmel um den Pol dreht.
+#  Die Maske laeuft durch jeden Keyframe genau dort, wo sie gesetzt wurde.
+#  Ihre Drehung geht auf dem kurzen Weg (350 Grad -> 10 Grad sind 20
+#  Grad), Groesse und weiche Kante gleichmaessig.
+#
+#  Eine Form besteht aus Punkten (ein Mittelpunkt, Start und Ende eines
+#  Verlaufs, die Knoten eines Pfads), einem Winkel (falls die Engine einen
+#  fuehrt) und weiteren Zahlen. Mehrere Punkte bewegen sich als Ganzes:
+#  Schwerpunkt auf der Bahn, Drehung dazu passend, und was sich zwischen
+#  zwei Keyframes an der Form selbst aendert, geht gleichmaessig ueber.
+#  Gerechnet wird in Bildpunkten (bei RawTherapee aus den relativen
+#  Koordinaten ueber die Bildgroesse), sonst waere ein Kreis im
+#  Seitenverhaeltnis verzerrt.
+#
+#  Engines: RapidRAW (radial, linear, Rechteck, Pfad), RawTherapee (Spots
+#  der lokalen Anpassungen, Verlaufsfilter), ART (Bereichsmasken: Rechteck,
+#  Verlauf, Polygon) und darktable (gezeichnete Formen: Kreis, Ellipse,
+#  Verlauf, Pfad). Lightroom nicht. Pinsel, KI-Masken und Retusche-Quellen
+#  bleiben, wie sie sind.
+# ==========================================================================
+MASKEN_MODI = ('aus', 'gerade', 'bogen')
+MASKEN_MINDEST = {'gerade': 2, 'bogen': 3}
+MASKEN_ENGINES = ('rr', 'rt', 'art', 'dt')
+
+
+def masken_unterstuetzt(key=None):
+    """Kann die Engine Masken fuehren?"""
+    return (key or ENGINE) in MASKEN_ENGINES
+
+
+def _winkel_diff(a, b):
+    """b - a in Grad, auf den kurzen Weg gebracht (-180 .. 180]."""
+    d = (b - a) % 360.0
+    return d - 360.0 if d > 180.0 else d
+
+
+def _kreis_durch(a, b, c):
+    """(Mitte x, Mitte y, Radius) des Kreises durch drei Punkte; None, wenn
+    sie (fast) auf einer Geraden liegen."""
+    (ax, ay), (bx, by), (cx, cy) = a, b, c
+    d = 2.0 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
+    groesse = max(math.hypot(bx - ax, by - ay), math.hypot(cx - bx, cy - by),
+                  math.hypot(cx - ax, cy - ay), 1e-9)
+    # fast gerade: der Kreis waere riesig und ungenau - dann die Gerade
+    if abs(d) < 1e-6 * groesse * groesse:
+        return None
+    a2, b2, c2 = ax * ax + ay * ay, bx * bx + by * by, cx * cx + cy * cy
+    mx = (a2 * (by - cy) + b2 * (cy - ay) + c2 * (ay - by)) / d
+    my = (a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)) / d
+    r = math.hypot(ax - mx, ay - my)
+    if r > 1e4 * groesse:
+        return None
+    return mx, my, r
+
+
+def _auf_kreis(kreis, drei, p, q, u):
+    """
+    Punkt zwischen p und q (beide auf dem Kreis) beim Anteil u, auf dem
+    Bogen, den die drei Punkte 'drei' der Reihe nach durchlaufen.
+    """
+    mx, my, r = kreis
+    (ax, ay), (bx, by), (cx, cy) = drei
+    links = (bx - ax) * (cy - by) - (by - ay) * (cx - bx) > 0
+    wp = math.atan2(p[1] - my, p[0] - mx)
+    wq = math.atan2(q[1] - my, q[0] - mx)
+    zwei_pi = 2.0 * math.pi
+    d = (wq - wp) % zwei_pi if links else -((wp - wq) % zwei_pi)
+    w = wp + u * d
+    return mx + r * math.cos(w), my + r * math.sin(w)
+
+
+def _drehen(x, y, grad):
+    w = math.radians(grad)
+    c, s = math.cos(w), math.sin(w)
+    return x * c - y * s, x * s + y * c
+
+
+def _form_zerlegen(form, bezug=None):
+    """Schwerpunkt, Winkel und die Punkte relativ dazu (ungedreht)."""
+    pkt = form['punkte']
+    n = float(len(pkt))
+    sx = sum(p[0] for p in pkt) / n
+    sy = sum(p[1] for p in pkt) / n
+    rel = [(p[0] - sx, p[1] - sy) for p in pkt]
+    if form.get('winkel') is not None:
+        winkel = float(form['winkel'])
+    elif bezug is not None and len(rel) >= 2 and len(bezug) == len(rel):
+        # Drehung gegenueber dem ersten Keyframe (kleinste Quadrate)
+        z = sum(b[0] * r[1] - b[1] * r[0] for b, r in zip(bezug, rel))
+        nn = sum(b[0] * r[0] + b[1] * r[1] for b, r in zip(bezug, rel))
+        winkel = math.degrees(math.atan2(z, nn)) if (z or nn) else 0.0
+    else:
+        winkel = 0.0
+    lokal = [_drehen(x, y, -winkel) for x, y in rel]
+    return (sx, sy), winkel, lokal, rel
+
+
+class MaskenBahn:
+    """
+    Die Bahn einer Maske durch ihre Keyframes. stuetzen: [(Bildnummer,
+    Form)], aufsteigend, alle Formen gleich gebaut (gleich viele Punkte,
+    dieselben Zahlen). an(bild) liefert die Form fuer ein Bild dazwischen.
+    """
+
+    def __init__(self, stuetzen, modus):
+        self.modus = modus
+        self.bilder = [int(b) for b, _f in stuetzen]
+        self.formen = [f for _b, f in stuetzen]
+        bezug = None
+        self.mitten, self.winkel, self.lokal = [], [], []
+        letzter = None
+        for f in self.formen:
+            mitte, w, lokal, rel = _form_zerlegen(f, bezug)
+            if bezug is None:
+                bezug = rel
+            if letzter is not None:
+                # Winkel durchgehend: je Schritt der kurze Weg
+                w = letzter + _winkel_diff(letzter, w)
+            letzter = w
+            self.mitten.append(mitte)
+            self.winkel.append(w)
+            self.lokal.append(lokal)
+
+    def _mitte(self, i, u):
+        m = self.mitten
+        gerade = (m[i][0] + (m[i + 1][0] - m[i][0]) * u,
+                  m[i][1] + (m[i + 1][1] - m[i][1]) * u)
+        if self.modus != 'bogen' or len(m) < 3:
+            return gerade
+        lagen = []
+        for drei in ((i - 1, i, i + 1), (i, i + 1, i + 2)):
+            if drei[0] < 0 or drei[2] >= len(m):
+                lagen.append(None)
+                continue
+            pkt = [m[k] for k in drei]
+            kreis = _kreis_durch(*pkt)
+            lagen.append(gerade if kreis is None else
+                         _auf_kreis(kreis, pkt, m[i], m[i + 1], u))
+        links, rechts = lagen
+        if links is None:
+            return rechts
+        if rechts is None:
+            return links
+        return (links[0] * (1.0 - u) + rechts[0] * u,
+                links[1] * (1.0 - u) + rechts[1] * u)
+
+    def an(self, bild):
+        b = self.bilder
+        if bild <= b[0]:
+            return self.formen[0]
+        if bild >= b[-1]:
+            return self.formen[-1]
+        i = max(k for k in range(len(b) - 1) if b[k] <= bild)
+        u = (bild - b[i]) / float(b[i + 1] - b[i])
+        if u <= 0.0:
+            return self.formen[i]
+        mx, my = self._mitte(i, u)
+        w = self.winkel[i] + (self.winkel[i + 1] - self.winkel[i]) * u
+        punkte = []
+        for (lx0, ly0), (lx1, ly1) in zip(self.lokal[i], self.lokal[i + 1]):
+            dx, dy = _drehen(lx0 + (lx1 - lx0) * u, ly0 + (ly1 - ly0) * u, w)
+            punkte.append((mx + dx, my + dy))
+        a, e = self.formen[i], self.formen[i + 1]
+        nah = a if u < 0.5 else e
+        werte = {}
+        for k, v in a['werte'].items():
+            v2 = e['werte'].get(k, v)
+            werte[k] = v + (v2 - v) * u
+        out = dict(a)
+        out['punkte'] = punkte
+        out['werte'] = werte
+        if 'schluessel' in nah:
+            out['schluessel'] = nah['schluessel']
+        # dieselbe Maske im Keyframe davor und danach (fuer Deckkraft und
+        # Regler der Maske, die mit ueberblendet werden)
+        out['paar'] = (a.get('schluessel'), e.get('schluessel'))
+        if a.get('winkel') is not None:
+            out['winkel'] = ((w + 180.0) % 360.0) - 180.0
+        return out
+
+
+def _gleich_gebaut(a, b):
+    return (a.get('typ') == b.get('typ') and len(a['punkte']) == len(b['punkte'])
+            and (a.get('winkel') is None) == (b.get('winkel') is None)
+            and set(a['werte']) == set(b['werte']))
+
+
+def masken_planen(keyframes, modus, masse=None):
+    """
+    Plant die Bahnen aller Masken.
+    keyframes: [(Bildnummer, Profil)] der Keyframes, aufsteigend.
+    Rueckgabe: {'bahnen': {Schluessel: [MaskenBahn, ...]},
+                'bericht': [{'schluessel', 'name', 'keyframes', 'gefuehrt'}]}
+    Eine Bahn umfasst eine Strecke aufeinanderfolgender Keyframes, in denen
+    die Maske gleich gebaut vorkommt. Zu kurze Strecken (weniger als
+    MASKEN_MINDEST[modus] Keyframes) bleiben ohne Bahn.
+    """
+    plan = {'bahnen': {}, 'bericht': []}
+    if modus not in MASKEN_MINDEST or not masken_unterstuetzt():
+        return plan
+    formen = [(b, masken_formen(p, masse)) for b, p in keyframes]
+    schluessel = []
+    for _b, f in formen:
+        for k in f:
+            if k not in schluessel:
+                schluessel.append(k)
+    # Neu gezeichnet statt kopiert: dann hat die Maske in jedem Keyframe
+    # eine eigene Kennung. Gleicher Name und gleiche Art, und nie zwei davon
+    # im selben Keyframe - dann ist es dieselbe Maske.
+    art_name = {}
+    for k in schluessel:
+        f0 = next(f[k] for _b, f in formen if k in f)
+        art_name.setdefault((f0.get('name'), f0.get('typ')), []).append(k)
+    alias, wie = {}, {}
+
+    def _wurzel(k):
+        while k in alias:
+            k = alias[k]
+        return k
+
+    def _zusammen(gruppe, grund):
+        gruppe = [k for k in gruppe if k not in alias]
+        if len(gruppe) < 2:
+            return
+        # nie zwei davon (samt schon zugeordneten) im selben Keyframe
+        if any(sum(1 for k in f if _wurzel(k) in gruppe) > 1 for _b, f in formen):
+            return
+        for k in gruppe[1:]:
+            alias[k] = gruppe[0]
+        wie[gruppe[0]] = grund
+
+    for gruppe in art_name.values():
+        _zusammen(gruppe, 'name')
+    # Auch anders benannt: ist es in jedem Keyframe die einzige Maske
+    # dieser Art (etwa die einzige radiale), ist es dieselbe Maske.
+    nach_art = {}
+    for k in schluessel:
+        if k in alias:
+            continue
+        f0 = next(f[k] for _b, f in formen if k in f)
+        nach_art.setdefault(f0.get('typ'), []).append(k)
+    for gruppe in nach_art.values():
+        _zusammen(gruppe, 'art')
+    # Jede Form merkt sich ihre eigene Kennung (bei zugeordneten Masken
+    # ist das nicht die der Bahn) - damit findet das Bild dazwischen die
+    # Maske seiner beiden Keyframes wieder.
+    neu = []
+    for b, f in formen:
+        g = {}
+        for k, form in f.items():
+            form = dict(form)
+            form['schluessel'] = k
+            g[_wurzel(k)] = form
+        neu.append((b, g))
+    formen = neu
+    schluessel = [k for k in schluessel if k not in alias]
+    mindest = MASKEN_MINDEST[modus]
+    for k in schluessel:
+        strecken, jetzt = [], []
+        for b, f in formen:
+            form = f.get(k)
+            if form is not None and (not jetzt or _gleich_gebaut(jetzt[-1][1], form)):
+                jetzt.append((b, form))
+                continue
+            if jetzt:
+                strecken.append(jetzt)
+            jetzt = [(b, form)] if form is not None else []
+        if jetzt:
+            strecken.append(jetzt)
+        laengste = max((len(s) for s in strecken), default=0)
+        namen = []
+        for _b, f in formen:
+            if k in f and f[k].get('name') not in namen:
+                namen.append(f[k].get('name'))
+        name = " / ".join(str(n) for n in namen) if namen else k
+        bahnen = [MaskenBahn(s, modus) for s in strecken if len(s) >= mindest]
+        if bahnen:
+            plan['bahnen'][k] = bahnen
+        plan['bericht'].append({'schluessel': k, 'name': name,
+                                'keyframes': laengste, 'gefuehrt': bool(bahnen),
+                                'am_namen': wie.get(k) == 'name',
+                                'an_art': wie.get(k) == 'art'})
+    return plan
+
+
+def masken_fuer_bild(plan, bild):
+    """{Schluessel: Form} fuer ein Bild zwischen den Keyframes einer Bahn."""
+    out = {}
+    for k, bahnen in (plan or {}).get('bahnen', {}).items():
+        for bahn in bahnen:
+            if bahn.bilder[0] < bild < bahn.bilder[-1]:
+                form = bahn.an(bild)
+                # Das Bild ist eine Kopie des naeheren Keyframes: dessen
+                # Kennung der Maske (am Namen erkannt: eine andere)
+                out[form.get('schluessel', k)] = form
+                break
+    return out
+
+
+# ---- RapidRAW -------------------------------------------------------------
+_RR_FORMEN = {
+    'radial': (('centerX', 'centerY'),), 'rectangle': (('centerX', 'centerY'),),
+    'linear': (('startX', 'startY'), ('endX', 'endY')),
+}
+_RR_WERTE = {'radial': ('radiusX', 'radiusY', 'feather'),
+             'rectangle': ('width', 'height', 'roundness', 'feather'),
+             'linear': ('range',), 'pen': ('feather',)}
+
+
+def _rr_masken(profil):
+    text = ((profil or {}).get(RR_SEK) or {}).get('masks')
+    try:
+        masken = json.loads(text) if text else []
+    except (TypeError, ValueError):
+        return []
+    return masken if isinstance(masken, list) else []
+
+
+def _zahl(v):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _rr_form(sub):
+    typ = sub.get('type')
+    par = sub.get('parameters')
+    if typ not in _RR_WERTE or not isinstance(par, dict):
+        return None
+    punkte = []
+    if typ == 'pen':
+        knoten = par.get('points')
+        if not isinstance(knoten, list) or len(knoten) < 2:
+            return None
+        for p in knoten:
+            x, y = _zahl(p.get('x')), _zahl(p.get('y'))
+            if x is None or y is None:
+                return None
+            # Griffe sind relativ zum Knoten: als Punkte mitdrehen
+            punkte += [(x, y), (x + (_zahl(p.get('inX')) or 0.0), y + (_zahl(p.get('inY')) or 0.0)),
+                       (x + (_zahl(p.get('outX')) or 0.0), y + (_zahl(p.get('outY')) or 0.0))]
+    else:
+        for kx, ky in _RR_FORMEN[typ]:
+            x, y = _zahl(par.get(kx)), _zahl(par.get(ky))
+            if x is None or y is None:
+                return None
+            punkte.append((x, y))
+    winkel = _zahl(par.get('rotation')) if typ in ('radial', 'rectangle') else None
+    if typ in ('radial', 'rectangle') and winkel is None:
+        winkel = 0.0
+    werte = {k: _zahl(par[k]) for k in _RR_WERTE[typ] if _zahl(par.get(k)) is not None}
+    return {'typ': typ, 'punkte': punkte, 'winkel': winkel, 'werte': werte}
+
+
+def _rr_form_eintragen(sub, form):
+    par = dict(sub.get('parameters') or {})
+    typ = sub.get('type')
+    if typ == 'pen':
+        knoten = []
+        for i, alt in enumerate(par.get('points') or []):
+            (x, y), (ix, iy), (ox, oy) = form['punkte'][3 * i:3 * i + 3]
+            p = dict(alt)
+            p.update(x=x, y=y, inX=ix - x, inY=iy - y, outX=ox - x, outY=oy - y)
+            knoten.append(p)
+        par['points'] = knoten
+    else:
+        for (kx, ky), (x, y) in zip(_RR_FORMEN[typ], form['punkte']):
+            par[kx], par[ky] = x, y
+    if form.get('winkel') is not None and typ in ('radial', 'rectangle'):
+        par['rotation'] = form['winkel']
+    for k, v in form['werte'].items():
+        par[k] = v
+    sub = dict(sub)
+    sub['parameters'] = par
+    return sub
+
+
+def _rr_formen(profil):
+    out = {}
+    for m in _rr_masken(profil):
+        if not isinstance(m, dict) or not m.get('id'):
+            continue
+        for sub in m.get('subMasks') or []:
+            if not isinstance(sub, dict) or not sub.get('id'):
+                continue
+            form = _rr_form(sub)
+            if form is None:
+                continue
+            name = m.get('name') or sub.get('type')
+            subs = [s for s in m.get('subMasks') or [] if isinstance(s, dict)]
+            if len(subs) > 1:
+                name = f"{name} ({sub.get('type')})"
+            form['name'] = name
+            out[f"rr:{m['id']}/{sub['id']}"] = form
+    return out
+
+
+def _mischen_tief(a, b, t, name=''):
+    """Zahlen weich, alles andere vom naeheren; Objekte Schluessel fuer
+    Schluessel. Ein Farbton ("hue" von 0 bis 360, etwa im Color Grading)
+    geht den kurzen Weg um den Farbkreis."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        out = {}
+        for k in ordered_union(a, b):
+            if k in a and k in b:
+                out[k] = _mischen_tief(a[k], b[k], t, k)
+            elif (k in a) == (t < 0.5):
+                out[k] = a.get(k, b.get(k))
+        return out
+    if (isinstance(a, (int, float)) and isinstance(b, (int, float))
+            and not isinstance(a, bool) and not isinstance(b, bool)):
+        if name == 'hue' and 0 <= a <= 360 and 0 <= b <= 360 and abs(b - a) > 180:
+            return (a + _winkel_diff(a, b) * t) % 360.0
+        return a + (b - a) * t
+    return a if t < 0.5 else b
+
+
+def _rr_einsetzen(profil, formen, start=None, ende=None, t=0.5):
+    """
+    Setzt die gefuehrten Formen in die Masken des Bildes. Masken, die in
+    beiden Nachbar-Keyframes vorkommen, gehen dazu mit Deckkraft und
+    eigenen Reglern weich ueber (sonst wechselten sie in der Mitte).
+    """
+    masken = _rr_masken(profil)
+    if not masken:
+        return
+
+    def _mid(schl):
+        return str(schl or '')[3:].split('/')[0] if str(schl or '').startswith('rr:') else None
+
+    # Gefuehrte Masken: welche Maske im Keyframe davor und danach dieselbe
+    # ist - auch wenn sie dort anders heisst oder eine andere Kennung hat
+    paare = {}
+    for k, f in (formen or {}).items():
+        pa, pe_ = f.get('paar') or (None, None)
+        if _mid(k) and _mid(pa) and _mid(pe_):
+            paare[_mid(k)] = (_mid(pa), _mid(pe_))
+    a = {m.get('id'): m for m in _rr_masken(start) if isinstance(m, dict)}
+    e = {m.get('id'): m for m in _rr_masken(ende) if isinstance(m, dict)}
+    # Neu gezeichnete Masken haben je Keyframe eine eigene Kennung: dann
+    # ueber den Namen zuordnen, wenn er eindeutig ist
+    for d_, quelle in ((a, start), (e, ende)):
+        namen = [m.get('name') for m in _rr_masken(quelle) if isinstance(m, dict)]
+        for m in _rr_masken(quelle):
+            if isinstance(m, dict) and m.get('name') and namen.count(m.get('name')) == 1:
+                d_.setdefault(('name', m.get('name')), m)
+    neu = []
+    for m in masken:
+        if not isinstance(m, dict):
+            neu.append(m)
+            continue
+        m = dict(m)
+        mid = m.get('id')
+        if mid in paare:
+            ma, me = a.get(paare[mid][0]), e.get(paare[mid][1])
+        else:
+            ma = a.get(mid) or a.get(('name', m.get('name')))
+            me = e.get(mid) or e.get(('name', m.get('name')))
+        if ma is not None and me is not None:
+            for k in ('opacity', 'adjustments'):
+                if k in ma and k in me:
+                    m[k] = _mischen_tief(ma[k], me[k], t)
+        subs = []
+        for sub in m.get('subMasks') or []:
+            k = f"rr:{mid}/{sub.get('id')}" if isinstance(sub, dict) else None
+            subs.append(_rr_form_eintragen(sub, formen[k]) if k in formen else sub)
+        if 'subMasks' in m:
+            m['subMasks'] = subs
+        neu.append(m)
+    profil.setdefault(RR_SEK, {})['masks'] = json.dumps(neu, ensure_ascii=False)
+
+
+# ---- RawTherapee ----------------------------------------------------------
+# Spots der lokalen Anpassungen: CenterX_n / CenterY_n in -1000 .. 1000
+# (rtengine: centerX / 2000 + 0.5 = Anteil der Breite). Verlaufsfilter:
+# CenterX / CenterY in -100 .. 100, Winkel Degree.
+def _rt_formen(profil, masse):
+    w, h = masse or (3000, 2000)
+    out = {}
+    lok = (profil or {}).get('Locallab') or {}
+    for k in lok:
+        if not k.startswith('CenterX_'):
+            continue
+        n = k[len('CenterX_'):]
+        x, y = _zahl(lok.get(f'CenterX_{n}')), _zahl(lok.get(f'CenterY_{n}'))
+        if x is None or y is None:
+            continue
+        name = lok.get(f'Name_{n}') or f"Spot {n}"
+        loc = [_zahl(v) for v in str(lok.get(f'Loc_{n}', '')).split(';') if v.strip()]
+        werte = ({'lx': loc[0], 'lxl': loc[1], 'ly': loc[2], 'lyt': loc[3]}
+                 if len(loc) == 4 and None not in loc else {})
+        out[f"rt:spot:{n}:{name}:{lok.get(f'Shape_{n}', '')}"] = {
+            'typ': 'spot', 'name': name, 'punkte': [(x / 2000.0 * w, y / 2000.0 * h)],
+            'winkel': None, 'werte': werte, 'n': n, 'form': lok.get(f'Shape_{n}', 'ELI')}
+    gr = (profil or {}).get('Gradient') or {}
+    if str(gr.get('Enabled', '')).lower() == 'true':
+        x, y, d = _zahl(gr.get('CenterX')), _zahl(gr.get('CenterY')), _zahl(gr.get('Degree'))
+        if None not in (x, y, d):
+            out['rt:verlauf'] = {'typ': 'verlauf', 'name': "Verlaufsfilter",
+                                 'punkte': [(x / 200.0 * w, y / 200.0 * h)],
+                                 'winkel': d, 'werte': {}}
+    return out
+
+
+def _rt_einsetzen(profil, formen, masse):
+    w, h = masse or (3000, 2000)
+    for k, f in formen.items():
+        x, y = f['punkte'][0]
+        if f['typ'] == 'spot':
+            lok = profil.setdefault('Locallab', {})
+            n = f['n']
+            lok[f'CenterX_{n}'] = str(int(round(max(-1000, min(1000, x / w * 2000.0)))))
+            lok[f'CenterY_{n}'] = str(int(round(max(-1000, min(1000, y / h * 2000.0)))))
+        elif f['typ'] == 'verlauf':
+            gr = profil.setdefault('Gradient', {})
+            gr['CenterX'] = str(int(round(max(-100, min(100, x / w * 200.0)))))
+            gr['CenterY'] = str(int(round(max(-100, min(100, y / h * 200.0)))))
+            d = ((f['winkel'] + 180.0) % 360.0) - 180.0
+            gr['Degree'] = f"{round(d, 2):g}"
+
+
+# ---- ART ------------------------------------------------------------------
+# Bereichsmasken (rtengine/procparams.cc, Mask::load): je Form die Schluessel
+# <vorne>AreaMask<n>Type<hinten> mit n = "" fuer die erste, "_1_", "_2_" ...
+# fuer weitere. Rechteck: X, Y, Width, Height, Angle, Roundness; Verlauf:
+# X, Y, Angle, StrengthStart, StrengthEnd; Polygon: Knots = Liste aus
+# (x, y, Rundung) je Knoten, seit Profilversion 1019 als Base64 aus
+# 16-Bit-Gleitkommazahlen. X und Y laufen von -100 bis 100 ueber die halbe
+# Bildbreite bzw. -hoehe (AreaMask::Shape::toImgSpace).
+_ART_TYP = re.compile(r'^(.*?)AreaMask((?:_\d+_)?)Type(.*)$')
+
+
+def _art_knoten_lesen(text):
+    import base64
+    text = (text or '').strip()
+    if not text:
+        return None, None
+    if ';' in text:
+        try:
+            return [float(t) for t in text.split(';') if t.strip()], 'liste'
+        except ValueError:
+            return None, None
+    try:
+        roh = base64.b64decode(text)
+    except (ValueError, TypeError):
+        return None, None
+    if len(roh) % 2:
+        return None, None
+    import numpy as _np
+    return [float(v) for v in _np.frombuffer(roh, dtype='<f2')], 'b64'
+
+
+def _art_knoten_schreiben(werte, art):
+    if art == 'liste':
+        return ';'.join(f"{v:.4f}".rstrip('0').rstrip('.') for v in werte) + ';'
+    import base64
+    import numpy as _np
+    return base64.b64encode(_np.asarray(werte, dtype='<f2').tobytes()).decode('ascii')
+
+
+def _art_zahl_text(v):
+    t = f"{v:.4f}".rstrip('0').rstrip('.')
+    return t if t not in ('', '-0') else '0'
+
+
+def _art_formen(profil, masse):
+    w, h = masse or (3000, 2000)
+    out = {}
+    for sec, werte in (profil or {}).items():
+        if not isinstance(werte, dict):
+            continue
+        for k, typ in werte.items():
+            m = _ART_TYP.match(k)
+            if not m:
+                continue
+            vorn, n, hinten = m.groups()
+            schl = lambda feld: f"{vorn}AreaMask{n}{feld}{hinten}"
+            typ = str(typ).strip().lower()
+            nummer = int(n.strip('_')) + 1 if n else 1
+            name = f"{sec}{(' ' + vorn.strip()) if vorn.strip() else ''}{hinten} – {typ} {nummer}"
+            form = {'typ': 'art-' + typ, 'name': name, 'sec': sec, 'schl': [vorn, n, hinten],
+                    'werte': {}}
+            if typ in ('rectangle', 'gradient'):
+                x, y = _zahl(werte.get(schl('X'))), _zahl(werte.get(schl('Y')))
+                a = _zahl(werte.get(schl('Angle')))
+                if None in (x, y, a):
+                    continue
+                form['punkte'] = [(x / 100.0 * w / 2.0, y / 100.0 * h / 2.0)]
+                form['winkel'] = a
+                if typ == 'rectangle':
+                    for feld in ('Width', 'Height'):
+                        v = _zahl(werte.get(schl(feld)))
+                        if v is not None:
+                            form['werte'][feld] = v
+            elif typ == 'polygon':
+                knoten, art = _art_knoten_lesen(werte.get(schl('Knots')))
+                if not knoten or len(knoten) % 3 or len(knoten) < 6:
+                    continue
+                form['punkte'] = [(knoten[i] / 100.0 * w / 2.0, knoten[i + 1] / 100.0 * h / 2.0)
+                                  for i in range(0, len(knoten), 3)]
+                form['winkel'] = None
+                form['werte'] = {f"r{i // 3}": knoten[i + 2] for i in range(0, len(knoten), 3)}
+                form['knoten_art'] = art
+            else:
+                continue
+            out[f"art:{sec}:{vorn}:{n}:{hinten}:{typ}"] = form
+    return out
+
+
+def _art_einsetzen(profil, formen, masse):
+    w, h = masse or (3000, 2000)
+    for f in formen.values():
+        sek = profil.setdefault(f['sec'], {})
+        vorn, n, hinten = f['schl']
+        schl = lambda feld: f"{vorn}AreaMask{n}{feld}{hinten}"
+        if f['typ'] in ('art-rectangle', 'art-gradient'):
+            x, y = f['punkte'][0]
+            sek[schl('X')] = _art_zahl_text(x / (w / 2.0) * 100.0)
+            sek[schl('Y')] = _art_zahl_text(y / (h / 2.0) * 100.0)
+            sek[schl('Angle')] = _art_zahl_text(((f['winkel'] + 180.0) % 360.0) - 180.0)
+        elif f['typ'] == 'art-polygon':
+            knoten = []
+            for i, (x, y) in enumerate(f['punkte']):
+                knoten += [x / (w / 2.0) * 100.0, y / (h / 2.0) * 100.0, f['werte'].get(f"r{i}", 0.0)]
+            sek[schl('Knots')] = _art_knoten_schreiben(knoten, f.get('knoten_art', 'b64'))
+
+
+# ---- darktable --------------------------------------------------------------
+# Gezeichnete Formen stehen in darktable:masks_history, je Form ein rdf:li
+# mit mask_id, mask_type, mask_name, mask_num (Verlaufsschritt), mask_nb
+# und mask_points (Hex oder "gz"+Faktor+Base64, wie die Modulparameter).
+# Punkte (src/develop/masks.h), Koordinaten 0..1 der Bildbreite/-hoehe:
+#   Kreis     center[2], radius, border                       16 Byte
+#   Ellipse   center[2], radius[2], rotation, border, flags   28 Byte
+#   Verlauf   anchor[2], rotation, compression, steepness,
+#             curvature, state                                28 Byte
+#   Pfad      je Knoten corner[2], ctrl1[2], ctrl2[2],
+#             border[2], state                                36 Byte
+# Pinsel, Retusche-Quellen (Klonen) und Gruppen bleiben, wie sie sind.
+DT_MASKE_KREIS, DT_MASKE_PFAD, DT_MASKE_GRUPPE, DT_MASKE_KLON = 1, 2, 4, 8
+DT_MASKE_VERLAUF, DT_MASKE_ELLIPSE, DT_MASKE_PINSEL = 16, 32, 64
+
+
+def _dt_params_schreiben(roh, wie_vorher=''):
+    """Gegenstueck zu dt_params_lesen; komprimiert, wenn es vorher so war."""
+    if not str(wie_vorher).startswith('gz'):
+        return roh.hex()
+    import base64
+    import zlib
+    gepackt = zlib.compress(roh)
+    faktor = min(len(roh) // max(1, len(gepackt)) + 1, 99)
+    return f"gz{faktor:02d}" + base64.b64encode(gepackt).decode('ascii')
+
+
+def _dt_masken_lis(text):
+    """(Wurzel, [rdf:li]) aus dem XML-Text von masks_history."""
+    if not text:
+        return None, []
+    try:
+        wurzel = ET.fromstring(text)
+    except ET.ParseError:
+        return None, []
+    return wurzel, wurzel.findall('.//' + _qn(_RDF, 'li'))
+
+
+def _dt_form_aus(li, w, h):
+    try:
+        typ = int(li.get(_qn(_DT, 'mask_type'), '0'))
+        nb = int(li.get(_qn(_DT, 'mask_nb'), '0'))
+    except ValueError:
+        return None
+    if typ & (DT_MASKE_GRUPPE | DT_MASKE_KLON | DT_MASKE_PINSEL):
+        return None
+    roh = dt_params_lesen(li.get(_qn(_DT, 'mask_points'), ''))
+    if roh is None:
+        return None
+    if typ & DT_MASKE_KREIS and len(roh) == 16 and nb == 1:
+        x, y, r, b = struct.unpack('<4f', roh)
+        return {'typ': 'dt-kreis', 'punkte': [(x * w, y * h)], 'winkel': None,
+                'werte': {'radius': r, 'border': b}}
+    if typ & DT_MASKE_ELLIPSE and len(roh) == 28 and nb == 1:
+        x, y, r1, r2, rot, b, _fl = struct.unpack('<6fi', roh)
+        return {'typ': 'dt-ellipse', 'punkte': [(x * w, y * h)], 'winkel': rot,
+                'werte': {'r1': r1, 'r2': r2, 'border': b}}
+    if typ & DT_MASKE_VERLAUF and len(roh) == 28 and nb == 1:
+        x, y, rot, comp, steil, kurve, _st = struct.unpack('<6fi', roh)
+        return {'typ': 'dt-verlauf', 'punkte': [(x * w, y * h)], 'winkel': rot,
+                'werte': {'compression': comp, 'steepness': steil, 'curvature': kurve}}
+    if typ & DT_MASKE_PFAD and nb >= 2 and len(roh) == 36 * nb:
+        punkte, werte = [], {}
+        for i in range(nb):
+            cx, cy, ax, ay, bx, by, b1, b2, _st = struct.unpack_from('<8fi', roh, 36 * i)
+            punkte += [(cx * w, cy * h), (ax * w, ay * h), (bx * w, by * h)]
+            werte[f"b{i}a"], werte[f"b{i}b"] = b1, b2
+        return {'typ': 'dt-pfad', 'punkte': punkte, 'winkel': None, 'werte': werte}
+    return None
+
+
+def _dt_form_packen(form, roh, w, h):
+    """Die neuen Werte in die alten Bytes (Zustaende und Schalter bleiben)."""
+    roh = bytearray(roh)
+    p = form['punkte']
+    v = form['werte']
+    if form['typ'] == 'dt-kreis':
+        struct.pack_into('<4f', roh, 0, p[0][0] / w, p[0][1] / h, v['radius'], v['border'])
+    elif form['typ'] == 'dt-ellipse':
+        struct.pack_into('<6f', roh, 0, p[0][0] / w, p[0][1] / h, v['r1'], v['r2'],
+                         form['winkel'], v['border'])
+    elif form['typ'] == 'dt-verlauf':
+        struct.pack_into('<6f', roh, 0, p[0][0] / w, p[0][1] / h, form['winkel'],
+                         v['compression'], v['steepness'], v['curvature'])
+    elif form['typ'] == 'dt-pfad':
+        for i in range(len(p) // 3):
+            (cx, cy), (ax, ay), (bx, by) = p[3 * i:3 * i + 3]
+            struct.pack_into('<8f', roh, 36 * i, cx / w, cy / h, ax / w, ay / h, bx / w, by / h,
+                             v[f"b{i}a"], v[f"b{i}b"])
+    return bytes(roh)
+
+
+def _dt_letzte_lis(lis):
+    """Je Form-Kennung der juengste Eintrag (hoechster mask_num)."""
+    out = {}
+    for li in lis:
+        mid = li.get(_qn(_DT, 'mask_id'))
+        if not mid:
+            continue
+        try:
+            num = int(li.get(_qn(_DT, 'mask_num'), '0'))
+        except ValueError:
+            num = 0
+        if mid not in out or num >= out[mid][0]:
+            out[mid] = (num, li)
+    return {mid: li for mid, (_n, li) in out.items()}
+
+
+def _dt_formen(profil, masse):
+    w, h = masse or (3000, 2000)
+    _w, lis = _dt_masken_lis(((profil or {}).get(DT_STAPEL) or {}).get('masks_history'))
+    out = {}
+    for mid, li in _dt_letzte_lis(lis).items():
+        form = _dt_form_aus(li, w, h)
+        if form is None:
+            continue
+        form['name'] = li.get(_qn(_DT, 'mask_name')) or f"Form {mid}"
+        out[f"dt:{mid}"] = form
+    return out
+
+
+def _dt_einsetzen(profil, formen, masse):
+    w, h = masse or (3000, 2000)
+    stapel = (profil or {}).get(DT_STAPEL)
+    if not stapel:
+        return
+    wurzel, lis = _dt_masken_lis(stapel.get('masks_history'))
+    if wurzel is None:
+        return
+    for li in lis:
+        k = f"dt:{li.get(_qn(_DT, 'mask_id'))}"
+        if k not in formen:
+            continue
+        alt = li.get(_qn(_DT, 'mask_points'), '')
+        roh = dt_params_lesen(alt)
+        if roh is None or _dt_form_aus(li, w, h) is None:
+            continue
+        li.set(_qn(_DT, 'mask_points'),
+               _dt_params_schreiben(_dt_form_packen(formen[k], roh, w, h), alt))
+    stapel['masks_history'] = ET.tostring(wurzel, encoding='unicode')
+
+
+# ---- Zeichnen (Maskenbahn ansehen) -------------------------------------------
+def _ellipse_linie(cx, cy, rx, ry, grad, n=72):
+    out = []
+    for i in range(n + 1):
+        w = 2.0 * math.pi * i / n
+        dx, dy = _drehen(rx * math.cos(w), ry * math.sin(w), grad)
+        out.append((cx + dx, cy + dy))
+    return out
+
+
+def _rechteck_linie(cx, cy, bw, bh, grad):
+    ecken = [(-bw / 2, -bh / 2), (bw / 2, -bh / 2), (bw / 2, bh / 2), (-bw / 2, bh / 2), (-bw / 2, -bh / 2)]
+    return [(cx + dx, cy + dy) for dx, dy in (_drehen(x, y, grad) for x, y in ecken)]
+
+
+def _bezier_linie(knoten, schritte=12):
+    """knoten: [(punkt, griff_vorher, griff_nachher)] absolut, geschlossen."""
+    out = []
+    for i, (p0, _a0, b0) in enumerate(knoten):
+        p3, a3, _b3 = knoten[(i + 1) % len(knoten)]
+        for s in range(schritte):
+            t_ = s / float(schritte)
+            u = 1.0 - t_
+            out.append((u ** 3 * p0[0] + 3 * u * u * t_ * b0[0] + 3 * u * t_ * t_ * a3[0] + t_ ** 3 * p3[0],
+                        u ** 3 * p0[1] + 3 * u * u * t_ * b0[1] + 3 * u * t_ * t_ * a3[1] + t_ ** 3 * p3[1]))
+    if out:
+        out.append(out[0])
+    return out
+
+
+def _gerade_linie(cx, cy, grad, lang):
+    dx, dy = math.cos(math.radians(grad)) * lang, math.sin(math.radians(grad)) * lang
+    return [(cx - dx, cy - dy), (cx + dx, cy + dy)]
+
+
+def masken_mitte_normiert(form, masse=None):
+    """Mittelpunkt einer Form als Anteil von Bildbreite und -hoehe (0..1)."""
+    (sx, sy), _w, _l, _r = _form_zerlegen(form)
+    return _normieren(form, [(sx, sy)], masse)[0]
+
+
+def _normieren(form, punkte, masse):
+    w, h = masse or (3000, 2000)
+    if str(form.get('typ', '')).startswith(('art-', 'spot', 'verlauf')):
+        # RawTherapee und ART zaehlen von der Bildmitte aus
+        return [(0.5 + x / w, 0.5 + y / h) for x, y in punkte]
+    return [(x / w, y / h) for x, y in punkte]
+
+
+def masken_umriss(form, masse=None):
+    """
+    Der Umriss einer Form zum Zeichnen: Linienzuege mit Punkten als Anteil
+    von Bildbreite und -hoehe (0..1). Ungefaehr - Purelapse zeichnet, was
+    die Engine aus den Zahlen machen wird, rechnet die Maske aber nicht
+    selbst aus (weiche Kanten, Rundungen fehlen).
+    """
+    w, h = masse or (3000, 2000)
+    typ = form.get('typ')
+    p = form['punkte']
+    v = form.get('werte', {})
+    winkel = form.get('winkel') or 0.0
+    lang = 2.0 * (w + h)
+    linien = []
+    if typ == 'radial':
+        linien.append(_ellipse_linie(p[0][0], p[0][1], v.get('radiusX', 100), v.get('radiusY', 100), winkel))
+    elif typ == 'rectangle':
+        linien.append(_rechteck_linie(p[0][0], p[0][1], v.get('width', 100), v.get('height', 100), winkel))
+    elif typ == 'linear':
+        (sx, sy), (ex, ey) = p[0], p[1]
+        lnorm = math.hypot(ex - sx, ey - sy) or 1.0
+        nx, ny = -(ey - sy) / lnorm, (ex - sx) / lnorm
+        breite = v.get('range', 50.0)
+        linien.append([(sx, sy), (ex, ey)])
+        for s in (-1, 1):
+            linien.append([(sx + s * nx * breite, sy + s * ny * breite),
+                           (ex + s * nx * breite, ey + s * ny * breite)])
+    elif typ == 'pen':
+        linien.append(_bezier_linie([(p[i], p[i + 1], p[i + 2]) for i in range(0, len(p) - 2, 3)]))
+    elif typ == 'spot':
+        rx = v.get('lx', 150) / 2000.0 * w
+        rxl = v.get('lxl', 150) / 2000.0 * w
+        ry = v.get('ly', 150) / 2000.0 * h
+        ryt = v.get('lyt', 150) / 2000.0 * h
+        cx, cy = p[0]
+        if str(form.get('form', 'ELI')).upper().startswith('RECT'):
+            linien.append([(cx - rxl, cy - ryt), (cx + rx, cy - ryt), (cx + rx, cy + ry),
+                           (cx - rxl, cy + ry), (cx - rxl, cy - ryt)])
+        else:
+            pk = []
+            for i in range(73):
+                a_ = 2.0 * math.pi * i / 72
+                c, s = math.cos(a_), math.sin(a_)
+                pk.append((cx + c * (rx if c >= 0 else rxl), cy + s * (ry if s >= 0 else ryt)))
+            linien.append(pk)
+    elif typ in ('verlauf', 'art-gradient', 'dt-verlauf'):
+        linien.append(_gerade_linie(p[0][0], p[0][1], winkel, lang))
+    elif typ == 'art-rectangle':
+        linien.append(_rechteck_linie(p[0][0], p[0][1], v.get('Width', 100) / 100.0 * w,
+                                      v.get('Height', 100) / 100.0 * h, -winkel))
+    elif typ == 'art-polygon':
+        linien.append(list(p) + [p[0]])
+    elif typ == 'dt-kreis':
+        r = v.get('radius', 0.1) * min(w, h)
+        linien.append(_ellipse_linie(p[0][0], p[0][1], r, r, 0.0))
+    elif typ == 'dt-ellipse':
+        linien.append(_ellipse_linie(p[0][0], p[0][1], v.get('r1', 0.1) * min(w, h),
+                                     v.get('r2', 0.1) * min(w, h), winkel))
+    elif typ == 'dt-pfad':
+        # darktable: ctrl1 vor, ctrl2 nach dem Knoten
+        linien.append(_bezier_linie([(p[i], p[i + 1], p[i + 2]) for i in range(0, len(p) - 2, 3)]))
+    return [_normieren(form, linie, masse) for linie in linien if len(linie) >= 2]
+
+
+def maskenbahn_bild(plan, keyframes, bild, masse=None):
+    """
+    Was die Ansicht "Maskenbahn" fuer ein Bild zeichnet: [(Schluessel,
+    Name, Form, Keyframe?)] - je gefuehrter Maske die Lage in diesem Bild
+    (vor der ersten bzw. nach der letzten Lage: dort stehen geblieben).
+    keyframes: [(Bildnummer, Profil)] wie fuer masken_planen.
+    """
+    out = []
+    namen = {z['schluessel']: z['name'] for z in (plan or {}).get('bericht', [])}
+    kf_bilder = {b for b, _p in keyframes}
+    for k, bahnen in (plan or {}).get('bahnen', {}).items():
+        bahn = next((b for b in bahnen if b.bilder[0] <= bild <= b.bilder[-1]), None)
+        if bahn is None:
+            bahn = min(bahnen, key=lambda b: min(abs(bild - b.bilder[0]), abs(bild - b.bilder[-1])))
+        out.append((k, namen.get(k, k), bahn.an(bild), bild in kf_bilder and bild in bahn.bilder))
+    return out
+
+
+def maskenbahn_spur(plan, masse=None, schritt=1):
+    """Je gefuehrter Maske: [(Bildnummer, Mitte normiert)] ueber die Bahn und
+    die Lagen der Keyframes."""
+    out = {}
+    for k, bahnen in (plan or {}).get('bahnen', {}).items():
+        spur, lagen = [], []
+        for bahn in bahnen:
+            for b in range(bahn.bilder[0], bahn.bilder[-1] + 1, max(1, schritt)):
+                spur.append((b, masken_mitte_normiert(bahn.an(b), masse)))
+            spur.append((bahn.bilder[-1], masken_mitte_normiert(bahn.an(bahn.bilder[-1]), masse)))
+            lagen += [(b, masken_mitte_normiert(f, masse)) for b, f in zip(bahn.bilder, bahn.formen)]
+        out[k] = {'spur': spur, 'keyframes': lagen}
+    return out
+
+
+def masken_formen(profil, masse=None):
+    """Die fuehrbaren Masken eines Profils: {Schluessel: Form}."""
+    if ENGINE == 'rr':
+        return _rr_formen(profil)
+    if ENGINE == 'rt':
+        return _rt_formen(profil, masse)
+    if ENGINE == 'art':
+        return _art_formen(profil, masse)
+    if ENGINE == 'dt':
+        return _dt_formen(profil, masse)
+    return {}
+
+
+def masken_einsetzen(profil, formen, masse=None, start=None, ende=None, t=0.5):
+    """Traegt die gefuehrten Formen in das Profil eines Bildes ein."""
+    if ENGINE == 'rr':
+        _rr_einsetzen(profil, formen, start, ende, t)
+    elif ENGINE == 'rt' and formen:
+        _rt_einsetzen(profil, formen, masse)
+    elif ENGINE == 'art' and formen:
+        _art_einsetzen(profil, formen, masse)
+    elif ENGINE == 'dt' and formen:
+        _dt_einsetzen(profil, formen, masse)
 
 
 # ==========================================================================

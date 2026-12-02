@@ -269,7 +269,7 @@ pe.set_engine('rt')
 import re, ast
 treffer = [k for k in ast.walk(ast.parse(src)) if isinstance(k, ast.Name) and k.id == 'ENGINE']
 pruef(len(treffer) == 0, f"ENGINE wird in main noch {len(treffer)}x gelesen")
-sf = schnitt(src, "    def _set_folder", "        jpg = find_jpg_files(self.target_dir)")
+sf = schnitt(src, "    def _set_folder", "        jpg = find_jpg_files(self.target_dir, self._tief())")
 pruef("engine_key()" in sf, "_set_folder vergleicht nicht gegen den echten Stand")
 pruef("not eigene" in sf, "es wird auch umgestellt, wenn eigene Profile da sind")
 

@@ -31,7 +31,8 @@ ns = {"os": os, "sys": sys, "subprocess": subprocess, "shutil": shutil, "tempfil
       "time": time, "glob": glob,
       "OHNE_FENSTER": ({'creationflags': 0x08000000} if os.name == 'nt' else {}),
       "engine_befehl": lambda cmd, env=None: list(cmd),
-      "prozess_beenden": lambda p: p.kill()}
+      "prozess_beenden": lambda p: p.kill(),
+      "prozesse_sanft_beenden": lambda procs, warten=5.0: [p.kill() for p in procs if p.poll() is None]}
 exec(schnitt("THREADS_PRO_PROZESS = 4", "def find_dri_device()"), ns)
 pa = ns["prozess_anzahl"]
 auf = ns["bilder_aufteilen"]
@@ -95,6 +96,7 @@ exec("class Sig:\n    def __init__(self): self.gesendet = []\n"
      "class W:\n"
      "    def __init__(self, p, diag=False):\n"
      "        self.p = p; self._abort = False; self._diag_an = diag\n"
+     "        self._dev_vorher = 0; self._dev_gesamt = None; self._dev_letzte = True\n"
      "        self.log = Sig(); self.status = Sig(); self.progress = Sig()\n"
      "    def _diag(self): return self._diag_an\n"
      "    def _t(self, de, en): return en if self.p.get('lang') == 'en' else de\n"
@@ -102,7 +104,11 @@ exec("class Sig:\n    def __init__(self): self.gesendet = []\n"
      "        self.status.emit(label, fertig, gesamt)\n"
      "        self.progress.emit(fertig, gesamt)\n"
      "    def _schritt_fertig(self, label, anzahl, start, einheit='Bilder'):\n"
-     "        self.log.emit(f'> {label}: {anzahl} fertig')\n" + blk, ns)
+     "        self.log.emit(f'> {label}: {anzahl} fertig')\n"
+     "    def _dev_fortschritt(self, label, fertig, gesamt, start, **mehr):\n"
+     "        self._fortschritt(label, self._dev_vorher + fertig, self._dev_gesamt or gesamt, start)\n"
+     "    def _dev_fertig(self, label, fertig, start):\n"
+     "        if self._dev_letzte: self._schritt_fertig(label, self._dev_vorher + fertig, start)\n" + blk, ns)
 
 ziel = os.path.join(SCRATCH, "parallel_out")
 shutil.rmtree(ziel, ignore_errors=True)

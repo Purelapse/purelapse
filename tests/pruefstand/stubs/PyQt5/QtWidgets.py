@@ -8,7 +8,7 @@ SIGNALE = {'clicked', 'toggled', 'valueChanged', 'currentIndexChanged',
            'currentRowChanged', 'textChanged', 'stateChanged', 'triggered',
            'accepted', 'rejected', 'itemClicked', 'sliderReleased',
            'editingFinished', 'currentTextChanged', 'finished',
-           'buttonClicked', 'itemDoubleClicked', 'splitterMoved'}
+           'buttonClicked', 'itemDoubleClicked', 'splitterMoved', 'destroyed'}
 ALLE = []      # jedes erzeugte Bedienelement, fuer findChildren
 
 

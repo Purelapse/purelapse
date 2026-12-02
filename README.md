@@ -124,7 +124,21 @@ Blende oder ISO. Purelapse ist dafür ausgelegt:
   die Nacht wird also auch erkannt, wenn die Kamera nachts länger belichtet hat.
   Die Grenze steht als Linie im Diagramm und lässt sich dort verschieben;
   einzelne Ausreißer (Scheinwerfer, Wolke) zerstückeln die Nacht nicht.
-  Entflackert wird weiter die ganze Serie, damit die Dämmerung stimmt.
+  Die Nacht wird weder gemessen noch entwickelt – nur ein Saum von zwölf
+  Bildern an jedem Rand läuft mit, damit die Dämmerung stimmt. Das spart
+  bei einer durchlaufenden Nacht den größten Teil der Arbeit.
+
+- **Unterordner einbeziehen.** Ein Schalter neben dem Ordnerfeld sucht die
+  Bilder auch in den Unterordnern – für einen Zeitraffer, der über mehrere
+  Ordner der Kamera verteilt liegt. Purelapse-eigene und versteckte Ordner
+  bleiben außen vor. Gleiche Dateinamen in mehreren Ordnern sind kein
+  Problem: Purelapse spricht jedes Bild über den Weg ab dem gewählten Ordner
+  an und entwickelt jeden Unterordner in einen eigenen Ordner. Nur Lightroom
+  kann das nicht – es exportiert alles in einen Ordner.
+- **Zwischenspeicher für die Bildleiste.** Derselbe Ordner wird beim zweiten
+  Mal in Sekunden statt Minuten eingelesen: Vorschaubilder, Messwerte und
+  Aufnahmedaten stehen im Cache von Purelapse. Geänderte Bilder werden
+  einzeln nachgelesen.
 
 ## Keyframes und Schnelleinstellungen
 
@@ -141,8 +155,37 @@ Blende oder ISO. Purelapse ist dafür ausgelegt:
   ihrer Nullstellung aus überblendet.
 - **RapidRAW: alle Regler.** Aus RapidRAW-Keyframes gehen alle Zahlenregler
   weich in die Bilder dazwischen, auch verschachtelte (HSL, Color Grading,
-  Kalibrierung) und Kurven mit gleich vielen Punkten. Masken, KI-Retusche,
-  Zuschnitt, Drehung, LUT und Tone Mapper kommen vom näheren Keyframe.
+  Kalibrierung) und Kurven mit gleich vielen Punkten. Masken (ohne
+  Maskenführung), KI-Retusche, Zuschnitt, Drehung, LUT und Tone Mapper kommen
+  vom näheren Keyframe.
+- **Masken zwischen Keyframes führen** (alle Engines außer Lightroom). Im Schritt
+  *Keyframes* wählbar: *Gerade führen* (ab 2 Keyframes) oder *Im Bogen
+  führen* (ab 3 Keyframes). Eine Maske, die in mehreren Keyframes vorkommt,
+  wandert auf den Bildern dazwischen mit, statt in der Mitte zu springen –
+  etwa ein Verlauf über der Milchstraße, die mit dem Himmel um den Pol
+  wandert. Sie läuft durch jeden Keyframe genau dort, wo sie gesetzt wurde;
+  im Bogen bei drei Keyframes auf dem Kreis durch die drei Lagen, bei mehr
+  auf einer glatten Kurve. Drehung (auf dem kurzen Weg), Größe und weiche
+  Kante gehen gleichmäßig mit, bei RapidRAW auch Deckkraft und Regler der
+  Maske; ein Pfad dreht sich als Ganzes. Die Maske in einem Keyframe anlegen,
+  auf die anderen kopieren und dort verschieben – nicht neu zeichnen.
+  Geführt werden bei RapidRAW radiale und lineare Masken, Rechtecke und Pfade,
+  bei RawTherapee die Spots der lokalen Anpassungen und der Verlaufsfilter,
+  bei ART die Bereichsmasken (Rechteck, Verlauf, Polygon), bei darktable die
+  gezeichneten Formen (Kreis, Ellipse, Verlauf, Pfad). Pinsel-, KI- und
+  Retusche-Masken bleiben stehen. Eine Zeile unter dem Schalter zeigt,
+  welche Masken gefunden wurden und ob sie geführt werden. *Maskenbahn
+  ansehen…* zeigt vorher auf den Vorschaubildern die Bahn, die
+  Keyframe-Lagen und den Umriss der Maske – mit Schieberegler zum Spulen und
+  als kleiner Film abspielbar.
+- **Star Trails zwischen zwei Keyframes.** In *Keyframe einstellen…*
+  „Star Trails beginnen hier“ an einem Keyframe setzen und optional „Star
+  Trails enden hier“ an einem späteren: dazwischen ziehen die Sterne Spuren,
+  davor und danach läuft der Zeitraffer normal. Ohne Ende bis zum letzten
+  Bild. Wahlweise wachsende Spuren oder ein Kometenschweif fester Länge;
+  nach dem Ende verschwinden die Spuren sofort oder blenden in 1–5 s aus.
+  Gilt für den ganzen Ordner, wirkt in Pass 2, im JPG-Ablauf und in der
+  Schnellvorschau, mit jeder Engine. Am besten mit fester Kamera.
 - **Bildleiste im Look der Engine.** Keyframes zeigen schon vor Pass 2 das
   Bild, das die Engine aus ihnen macht (RapidRAW, ART, RawTherapee,
   darktable) – im Hintergrund entwickelt, verkleinert abgelegt und erst nach
@@ -269,8 +312,12 @@ Blende oder ISO. Purelapse ist dafür ausgelegt:
 - **Vorschau (5 Bilder).** Entwickelt fünf über die Sequenz verteilte Bilder
   mit allen Einstellungen – spart einen kompletten Fehldurchlauf.
 - **Rohfassung.** Der Zeitraffer ganz ohne Bearbeitung, als Referenz.
-- **Vergleichsvideo.** Stellt zwei fertige Videos nebeneinander oder als
-  geteiltes Bild gegenüber.
+- **Vergleichsvideo.** Stellt zwei fertige Videos nebeneinander, als
+  geteiltes Bild oder mit wandernder Grenze gegenüber. Die Grenze fährt
+  links ↔ rechts, oben ↔ unten, diagonal oder kreist um die Bildmitte; die
+  fahrenden kehren weich 5 % vor dem Rand um. Einstellbar sind die Dauer einer
+  Runde und die Beschriftung beider Seiten (Vorgabe „Rohfassung“ und
+  „Purelapse“, leer = ohne). Eine helle Linie markiert die Grenze.
 
 ## Warteschlange und Telegram
 
@@ -298,7 +345,15 @@ Blende oder ISO. Purelapse ist dafür ausgelegt:
 ## Bedienung
 
 - **Schrittleiste** führt durch Bilder laden → Helligkeit glätten → Keyframes
-  bearbeiten → Video rendern; erledigte Schritte sind markiert.
+  bearbeiten → Video rendern. Jeder Schritt hat eine Farbe aus dem Verlauf
+  des Logos (Violett, Orchidee, Rosa, Orange); eine runde Marke zeigt die
+  Nummer bzw. bei erledigten Schritten einen Haken in der Schrittfarbe.
+- **Farbspur** am linken Fensterrand über die ganze Höhe: der Arbeitsablauf
+  in den Schrittfarben, von oben nach unten – erledigte Schritte deutlich, der
+  aktuelle hell, länger und breiter, oben und unten in einem weichen Schwung
+  verjüngt, offene nur angedeutet. Ein Klick wechselt den Schritt.
+- **Logo** oben rechts: ein Klick zeigt Version, Links und Lizenz. Solange
+  Purelapse arbeitet oder Bilder einliest, kreisen die Farben im Logo.
 - **Startdialog** bietet an, den letzten Arbeitsgang fortzusetzen.
 - **Ablaufanzeige** mit Fortschritt, Restzeit und Dauer jedes Schritts.
 - **Protokoll** mit Zeitstempeln; öffnet sich bei Fehlern von selbst.
