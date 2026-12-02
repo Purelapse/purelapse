@@ -2247,13 +2247,64 @@ def befehls_wellen(kopf, teile, max_laenge=None):
     return wellen
 
 
-def find_dri_device():
-    """Erster Render-Knoten der Grafikkarte, fuer VAAPI und QuickSync."""
-    for n in range(128, 136):
-        dev = f"/dev/dri/renderD{n}"
-        if os.path.exists(dev):
-            return dev
+def find_dri_device(art="vaapi", knoten=None):
+    """
+    Der Render-Knoten der Karte, die diese Beschleunigung kann.
+
+    Stecken zwei Karten im Rechner, ist der erste Knoten (renderD128)
+    oft die falsche Adresse: Bei einer NVIDIA-Karte im ersten Steckplatz
+    und einer Intel-Einheit im Prozessor gehoert renderD128 der NVIDIA-
+    Karte - FFmpeg fragt sie dann nach QuickSync und bekommt "Error
+    during set display" zu hoeren.
+
+    QuickSync gibt es nur von Intel; ohne Intel-Knoten also None, dann
+    bleibt die Geraeteangabe weg. VAAPI koennen AMD und Intel, NVIDIA
+    nicht (dafuer braeuchte es nvidia-vaapi-driver) - lieber die
+    eigenstaendige AMD-Karte als die Einheit im Prozessor.
+    """
+    liste = dri_knoten() if knoten is None else list(knoten)
+    for wunsch in (('intel',) if art == 'qsv' else ('amd', 'intel')):
+        for pfad, hersteller in liste:
+            if hersteller == wunsch:
+                return pfad
+    if art == 'qsv':
+        return None
+    # Unbekannter Hersteller (etwa eine virtuelle Karte): der erste Knoten,
+    # der nicht von NVIDIA ist. Sonst bleibt es beim ueblichen Namen.
+    for pfad, hersteller in liste:
+        if hersteller != 'nvidia':
+            return pfad
     return "/dev/dri/renderD128"
+
+
+def dri_knoten(sys_wurzel="/sys/class/drm", dev_wurzel="/dev/dri"):
+    """
+    Alle Render-Knoten des Rechners mit ihrem Hersteller, nach Nummer
+    geordnet: [("/dev/dri/renderD128", "nvidia"), ...].
+
+    Wer zu welchem Knoten gehoert, steht in der Kennung des Herstellers
+    unter /sys/class/drm/renderD*/device/vendor. Unter Windows gibt es
+    das alles nicht - dann ist die Liste leer.
+    """
+    hersteller = {'0x8086': 'intel', '0x1002': 'amd', '0x1022': 'amd',
+                  '0x10de': 'nvidia', '0x1af4': 'virtio'}
+    aus = []
+    try:
+        namen = sorted(n for n in os.listdir(sys_wurzel) if n.startswith("renderD"))
+    except OSError:
+        return aus
+    for name in namen:
+        pfad = os.path.join(dev_wurzel, name)
+        if not os.path.exists(pfad):
+            continue
+        try:
+            with open(os.path.join(sys_wurzel, name, "device", "vendor"),
+                      encoding="utf-8") as f:
+                kennung = f.read().strip().lower()
+        except OSError:
+            kennung = ""
+        aus.append((pfad, hersteller.get(kennung, "")))
+    return aus
 
 
 # ==========================================================================
@@ -2278,6 +2329,13 @@ def find_dri_device():
 #    hw     None = reine CPU (kein Selbsttest), sonst Art der Beschleunigung
 #    fb     Index des CPU-Codecs, auf den zurueckgefallen wird
 # ==========================================================================
+# QuickSync an die Intel-Einheit binden. "child_device" ist der Weg, der
+# wirklich den Knoten waehlt - die Kurzform "qsv=hw:<pfad>" liest FFmpeg als
+# Namen der MFX-Fassung und oeffnet den Knoten gar nicht erst.
+QSV_GERAET = ["-init_hw_device", "qsv=hw,child_device=@DRI@",
+              "-filter_hw_device", "hw"]
+
+
 def _args_x26x(crf):
     # "slow" statt "fast": bei gleicher Qualitaetsstufe sichtbar weniger
     # Artefakte in feinen Strukturen (Wolken, Laub), kostet nur Kodierzeit.
@@ -2322,9 +2380,9 @@ VIDEO_CODECS = [
          pix_intern="yuv422p10le"),
     # --- ab hier angehaengt (Version 2.12.0) -----------------------------
     dict(label="H.264 (Intel QuickSync)",     enc="h264_qsv",   args=_args_qsv,
-         pix="nv12",    pre=[], vf=None, ext=".mp4", mult=1.1,  hw="qsv",    fb=0),
+         pix="nv12",    pre=QSV_GERAET, vf=None, ext=".mp4", mult=1.1,  hw="qsv",  fb=0),
     dict(label="H.265/HEVC (Intel QuickSync)", enc="hevc_qsv",  args=_args_qsv,
-         pix="nv12",    pre=[], vf=None, ext=".mp4", mult=0.7,  hw="qsv",    fb=2),
+         pix="nv12",    pre=QSV_GERAET, vf=None, ext=".mp4", mult=0.7,  hw="qsv",  fb=2),
     dict(label="H.264 (VAAPI: AMD/Intel)",    enc="h264_vaapi", args=_args_vaapi,
          pix=None,      pre=["-vaapi_device", "@DRI@"],
          vf="format=nv12,hwupload", ext=".mp4", mult=1.1, hw="vaapi", fb=0),
@@ -2377,9 +2435,21 @@ def codec_filter(c):
     return f"{umrechnen},format={ziel},{merken}" if ziel else f"{umrechnen},{merken}"
 
 
-def codec_pre_args(c):
-    """pre-Argumente mit eingesetztem Render-Knoten."""
-    return [find_dri_device() if a == "@DRI@" else a for a in c['pre']]
+def codec_pre_args(c, knoten=None):
+    """
+    pre-Argumente mit eingesetztem Render-Knoten.
+
+    Findet sich keine Karte, die das kann (QuickSync ohne Intel-Einheit,
+    oder Windows, wo es keine Render-Knoten gibt), bleibt die Angabe ganz
+    weg: FFmpeg trifft dann seine eigene Wahl, und der Selbsttest sagt,
+    ob daraus etwas wird.
+    """
+    if not c['pre']:
+        return []
+    geraet = find_dri_device('qsv' if c.get('hw') == 'qsv' else 'vaapi', knoten)
+    if not geraet:
+        return []
+    return [a.replace("@DRI@", geraet) for a in c['pre']]
 
 
 def probe_encoder(idx, crf="23", timeout=30):
@@ -3372,15 +3442,56 @@ def scan_exif(files, bekannt=None, threads=None):
             ev.append(math.log2(ap * ap / s) - math.log2(iso / 100.0))
         else:
             ev.append(float('nan'))
-    interval = [float('nan')] * len(files)
-    for i in range(1, len(files)):
+    return {'times': times, 'ev': ev, 'interval': intervalle(times),
+            'daten': dict(gelesen)}
+
+
+def intervalle(times):
+    """Abstand jedes Bildes zum vorigen in Sekunden (nan, wo unbekannt)."""
+    aus = [float('nan')] * len(times)
+    for i in range(1, len(times)):
         if times[i] and times[i - 1]:
             d = (times[i] - times[i - 1]).total_seconds()
             if d > 0:
-                interval[i] = d
-    if len(interval) > 1 and not math.isnan(interval[1]):
-        interval[0] = interval[1]
-    return {'times': times, 'ev': ev, 'interval': interval, 'daten': dict(gelesen)}
+                aus[i] = d
+    if len(aus) > 1 and not math.isnan(aus[1]):
+        aus[0] = aus[1]
+    return aus
+
+
+def reihenfolge_nach_zeit(times):
+    """
+    Die Reihenfolge der Aufnahmen als Liste von Plaetzen - oder None,
+    wenn umsortieren nicht noetig oder nicht verantwortbar ist.
+
+    Purelapse nimmt die Bilder sonst so, wie sie im Ordner stehen: nach
+    Namen. Dateinamen tragen aber oft nur die Uhrzeit ("08-24-45.jpg").
+    Liegen dann mehrere Tage in einem Ordner, reiht die alphabetische
+    Ordnung sie nach Tageszeit auf, und das Video springt zwischen den
+    Tagen hin und her.
+
+    Umgestellt wird nur, wenn jedes Bild eine eigene Aufnahmezeit hat:
+    Fehlt sie auch nur bei einem, bliebe dessen Platz Glueckssache - und
+    teilen sich zwei Bilder dieselbe Sekunde, ist die Reihenfolge nicht
+    aus der Zeit zu lesen. Das ist der Fall, wenn zwei Kameras
+    nebeneinander in zwei Ordner aufnehmen: Dort gibt die Ordnung der
+    Ordner den Ausschlag, nicht die Uhr. Im Zweifel bleibt alles, wie es
+    im Ordner steht.
+    """
+    if not times or any(t is None for t in times):
+        return None
+    if len(set(times)) != len(times):
+        return None
+    folge = sorted(range(len(times)), key=lambda i: (times[i], i))
+    return None if folge == list(range(len(times))) else folge
+
+
+def exif_umordnen(exif, folge):
+    """Die Aufnahmedaten in die neue Reihenfolge bringen; die Abstaende
+    zwischen den Bildern gelten dann anders und werden neu gerechnet."""
+    times = [exif['times'][i] for i in folge]
+    return {'times': times, 'ev': [exif['ev'][i] for i in folge],
+            'interval': intervalle(times), 'daten': exif.get('daten', {})}
 
 def find_sequence_gaps(times, tolerance=1.6, window=21):
     """
@@ -7590,6 +7701,9 @@ def vorschau_aus_speicher(eintrag, roi_rel, is_kf):
 
 class GalleryWorker(QtCore.QThread):
     scan_done = QtCore.pyqtSignal(int, int, list, list, int)
+    # Die Bilder standen nach Namen in einer anderen Reihenfolge als nach
+    # Aufnahmezeit - hier kommen sie richtig sortiert zurueck.
+    reihenfolge = QtCore.pyqtSignal(list, list)
     gaps_found = QtCore.pyqtSignal(list, list)
     curves_ready = QtCore.pyqtSignal(dict)
     status = QtCore.pyqtSignal(str)
@@ -7642,6 +7756,17 @@ class GalleryWorker(QtCore.QThread):
         try:
             exif = scan_exif(files, bekannt={f: e['exif'] for f, e in bekannt.items()})
             exif_neu = exif.get('daten', {})
+            # Reihenfolge der Aufnahme schlaegt Reihenfolge der Namen
+            folge = reihenfolge_nach_zeit(exif['times'])
+            if folge:
+                files = [files[i] for i in folge]
+                sterne = [sterne[i] for i in folge]
+                exif = exif_umordnen(exif, folge)
+                if files and files[0].lower().endswith((".jpg", ".jpeg")):
+                    jpg = list(files)
+                else:
+                    nef = list(files)
+                self.reihenfolge.emit(list(jpg), list(nef))
             self.curves_ready.emit({'ev': exif['ev'], 'interval': exif['interval'],
                                     'times': exif['times']})
             gaps, basis = find_sequence_gaps(exif['times'])
@@ -8670,7 +8795,11 @@ class Worker(QtCore.QThread):
             return img
 
         def speichern(bild, f):
-            ziel = os.path.join(out_dir, os.path.basename(f))
+            # Ueber die Kennung, nicht ueber den blossen Dateinamen: mit
+            # Unterordnern heissen die Bilder verschiedener Tage gleich
+            # ("08-24-45.jpg") und ueberschrieben sich sonst gegenseitig
+            # in einem flachen Ordner.
+            ziel = kennung_datei(out_dir, datei_stamm(f), ".jpg")
             ok, daten = cv2.imencode(".jpg", bild, [cv2.IMWRITE_JPEG_QUALITY, 95])
             if not ok:
                 raise RuntimeError(self._t(f"{os.path.basename(f)} liess sich nicht kodieren.",
@@ -14066,6 +14195,7 @@ class MainWindow(QtWidgets.QWidget):
         w = self.gallery_worker
         w.gegendruck = threading.Semaphore(self.KACHELN_UNTERWEGS)
         w.scan_done.connect(nur_aktuell(self._on_scan_done))
+        w.reihenfolge.connect(nur_aktuell(self._on_reihenfolge))
         w.gaps_found.connect(nur_aktuell(self._on_gaps_found))
         w.curves_ready.connect(nur_aktuell(self._on_curves_ready))
         w.status.connect(nur_aktuell(self._on_gallery_status))
@@ -14097,6 +14227,21 @@ class MainWindow(QtWidgets.QWidget):
         if total > 0:
             self.progress.setMaximum(total)
             self.progress.setValue(done)
+
+    def _on_reihenfolge(self, jpg, nef):
+        """Die Bildleiste hat die Bilder nach Aufnahmezeit sortiert."""
+        self._jpg_files = list(jpg)
+        self._nef_files = list(nef)
+        n = len(jpg) + len(nef)
+        self._on_log(self._t(
+            f"> Reihenfolge nach Aufnahmezeit: Die Namen der {n} Bilder ergeben "
+            "eine andere Reihenfolge als die Aufnahmezeit (etwa, weil sie nur "
+            "die Uhrzeit nennen und mehrere Tage zusammenliegen). Purelapse "
+            "nimmt die Aufnahmezeit.",
+            f"> Order by capture time: the names of the {n} images give a "
+            "different order than the capture time (for instance because they "
+            "only carry the time of day and several days lie together). "
+            "Purelapse goes by the capture time."))
 
     def _on_scan_done(self, num_jpg, num_nef, jpg, nef, num_keys):
         self._jpg_files = jpg

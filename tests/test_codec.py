@@ -35,7 +35,7 @@ ns = {"os": os, "subprocess": subprocess, "shutil": shutil, "tempfile": tempfile
       "OHNE_FENSTER": ({'creationflags': 0x08000000} if os.name == 'nt' else {})}
 ns["sys"] = sys
 exec(schnitt("def ffmpeg_kandidaten():", "FFMPEG_BIN = _find_ffmpeg()"), ns)
-exec(schnitt("def find_dri_device()", "def load_preview_image("), ns)
+exec(schnitt("def find_dri_device(", "def load_preview_image("), ns)
 VC = ns["VIDEO_CODECS"]
 
 print("=== 1. Tabelle ===")
@@ -59,6 +59,48 @@ pruef(ns["codec_def"](-1)["enc"] == "libx264", "negativer Index -> libx264")
 pruef("@DRI@" not in ns["codec_pre_args"](VC[7]), "Platzhalter nicht ersetzt")
 pruef(ns["codec_pre_args"](VC[7])[1].startswith("/dev/dri/"), "kein Render-Knoten")
 pruef(ns["codec_pre_args"](VC[0]) == [], "CPU-Codec braucht keine pre-Argumente")
+
+print("=== 1c. Welche Karte spricht FFmpeg an? ===")
+# Zwei Karten: NVIDIA im ersten Steckplatz (renderD128), Intel im Prozessor
+# (renderD129). Der erste Knoten ist dann die falsche Adresse.
+zwei = [("/dev/dri/renderD128", "nvidia"), ("/dev/dri/renderD129", "intel")]
+nur_amd = [("/dev/dri/renderD128", "amd")]
+beides = [("/dev/dri/renderD128", "intel"), ("/dev/dri/renderD129", "amd")]
+nur_nv = [("/dev/dri/renderD128", "nvidia")]
+fdd = ns["find_dri_device"]
+pruef(fdd('qsv', zwei) == "/dev/dri/renderD129", "QuickSync nimmt die Intel-Einheit")
+pruef(fdd('vaapi', zwei) == "/dev/dri/renderD129", "VAAPI nimmt nicht die NVIDIA-Karte")
+pruef(fdd('qsv', nur_amd) is None and fdd('qsv', nur_nv) is None,
+      "ohne Intel kein QuickSync")
+pruef(fdd('vaapi', beides) == "/dev/dri/renderD129",
+      "VAAPI bevorzugt die eigenstaendige AMD-Karte vor der Einheit im Prozessor")
+pruef(fdd('vaapi', [("/dev/dri/renderD128", "")]) == "/dev/dri/renderD128",
+      "unbekannter Hersteller: der erste Knoten")
+pruef(fdd('vaapi', []) == "/dev/dri/renderD128", "ohne jede Angabe wie bisher")
+pruef(ns["codec_pre_args"](VC[5], zwei) ==
+      ["-init_hw_device", "qsv=hw,child_device=/dev/dri/renderD129",
+       "-filter_hw_device", "hw"],
+      f"QuickSync bekommt den Knoten genannt: {ns['codec_pre_args'](VC[5], zwei)}")
+pruef(ns["codec_pre_args"](VC[6], zwei)[1].endswith("renderD129"),
+      "auch HEVC QuickSync")
+pruef(ns["codec_pre_args"](VC[7], zwei) == ["-vaapi_device", "/dev/dri/renderD129"],
+      "VAAPI bekommt denselben Knoten")
+pruef(ns["codec_pre_args"](VC[5], nur_nv) == [],
+      "ohne Intel-Einheit bleibt die Geraeteangabe weg (Windows ebenso)")
+# Die Knotenliste selbst: zwei nachgebaute Karten im Dateisystem
+import tempfile as _tf
+sw = _tf.mkdtemp(); dw = _tf.mkdtemp()
+for name, kennung in (("renderD128", "0x10de"), ("renderD129", "0x8086"), ("card0", "0x8086")):
+    os.makedirs(os.path.join(sw, name, "device"))
+    open(os.path.join(sw, name, "device", "vendor"), "w").write(kennung + "\n")
+    open(os.path.join(dw, name), "w").close()
+knoten = ns["dri_knoten"](sw, dw)
+pruef(knoten == [(os.path.join(dw, "renderD128"), "nvidia"),
+                 (os.path.join(dw, "renderD129"), "intel")],
+      f"Hersteller aus /sys gelesen, card0 ist kein Render-Knoten: {knoten}")
+os.remove(os.path.join(dw, "renderD129"))
+pruef(len(ns["dri_knoten"](sw, dw)) == 1, "ohne Geraetedatei kein Knoten")
+pruef(ns["dri_knoten"]("/gibt/es/nicht", dw) == [], "ohne /sys (Windows) leere Liste")
 
 print("=== 1b. FFmpeg-Auswahl ===")
 kand = ns["ffmpeg_kandidaten"]()
@@ -88,10 +130,12 @@ for i, c in enumerate(VC):
     pruef(cmd.count("-c:v") == 1, f"Codec {i}: -c:v nicht genau einmal")
     pruef(cmd[cmd.index("-c:v") + 1] == c["enc"], f"Codec {i}: falscher Encoder")
     pruef(cmd.index("-i") < cmd.index("-c:v"), f"Codec {i}: -i muss vor -c:v stehen")
-    for a in c["pre"]:
-        if a != "@DRI@":
-            pruef(a in cmd and cmd.index(a) < cmd.index("-i"),
-                  f"Codec {i}: {a} muss vor -i stehen")
+    # Was hier eingesetzt wird, haengt von den Karten dieses Rechners ab:
+    # ohne Intel-Einheit faellt die QuickSync-Geraeteangabe ganz weg.
+    for a in ns["codec_pre_args"](c):
+        pruef(a in cmd and cmd.index(a) < cmd.index("-i"),
+              f"Codec {i}: {a} muss vor -i stehen")
+    pruef("@DRI@" not in cmd, f"Codec {i}: Platzhalter im Befehl")
     if c["vf"]:
         pruef(cmd.index("-vf") > cmd.index("-i"), f"Codec {i}: -vf gehoert nach -i")
         pruef(cmd.index("-vf") < cmd.index("-c:v"), f"Codec {i}: -vf gehoert vor -c:v")

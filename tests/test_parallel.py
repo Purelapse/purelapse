@@ -33,7 +33,7 @@ ns = {"os": os, "sys": sys, "subprocess": subprocess, "shutil": shutil, "tempfil
       "engine_befehl": lambda cmd, env=None: list(cmd),
       "prozess_beenden": lambda p: p.kill(),
       "prozesse_sanft_beenden": lambda procs, warten=5.0: [p.kill() for p in procs if p.poll() is None]}
-exec(schnitt("THREADS_PRO_PROZESS = 4", "def find_dri_device()"), ns)
+exec(schnitt("THREADS_PRO_PROZESS = 4", "def find_dri_device("), ns)
 pa = ns["prozess_anzahl"]
 auf = ns["bilder_aufteilen"]
 
