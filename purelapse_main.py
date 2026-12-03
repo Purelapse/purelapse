@@ -519,15 +519,28 @@ def doppelte_namen(files):
     return {k: v for k, v in nach_namen.items() if len(v) > 1}
 
 def find_original_raw(target_dir, stem):
-    """Sucht zu einer Kennung (Dateiname ohne Endung, mit Unterordnern
-    "100/DSC_0001") die zugehoerige RAW-Datei."""
+    """
+    Sucht zu einer Kennung (Dateiname ohne Endung, mit Unterordnern
+    "100/DSC_0001") die zugehoerige RAW-Datei.
+
+    Verglichen wird mit den Namen, die wirklich im Ordner stehen, nicht
+    mit os.path.exists: Windows und macOS finden "DSC_0001.nef" auch
+    dann, wenn die Datei "DSC_0001.NEF" heisst. Purelapse gaebe sonst
+    einen Pfad zurueck, den es so nicht gibt - und Begleitdatei,
+    Zwischenbild und Kennung lauteten anders als die Datei daneben.
+    """
     teile = str(stem).split("/")
+    ordner = os.path.join(target_dir, *teile[:-1])
+    name = teile[-1]
+    try:
+        da = set(os.listdir(ordner))
+    except OSError:
+        da = set()
     for ext in RAW_EXTS:
         for e in (ext, ext.upper()):
-            p = os.path.join(target_dir, *teile[:-1], teile[-1] + e)
-            if os.path.exists(p):
-                return p
-    return os.path.join(target_dir, stem + ".NEF")  # Fallback wie zuvor
+            if name + e in da:
+                return os.path.join(ordner, name + e)
+    return os.path.join(ordner, name + ".NEF")  # Fallback wie zuvor
 
 # Datei im Bilderordner, in der Pass 1 seine reinen Deflicker-Werte ablegt.
 DEFLICKER_DB = "purelapse_deflicker.json"
@@ -11576,15 +11589,19 @@ class LogoKnopf(QtWidgets.QWidget):
         self._winkel = 0.0
 
     def starten(self):
-        self.drehung.starten(time.monotonic())
+        self.drehung.starten(time.perf_counter())
         if not self._takt.isActive():
             self._takt.start()
 
     def anhalten(self):
-        self.drehung.anhalten(time.monotonic())
+        self.drehung.anhalten(time.perf_counter())
 
     def _weiter(self):
-        self._winkel = self.drehung.winkel(time.monotonic())
+        # perf_counter, nicht monotonic: unter Windows zaehlt monotonic bis
+        # Python 3.12 nur in Schritten von rund 16 ms. Start und Halt in
+        # derselben Stufe waeren derselbe Zeitpunkt - das Logo bliebe ohne
+        # Bremsweg stehen, und die Drehung liefe in Stufen statt rund.
+        self._winkel = self.drehung.winkel(time.perf_counter())
         if not self.drehung.bewegt():
             self._winkel = 0.0
             self._takt.stop()

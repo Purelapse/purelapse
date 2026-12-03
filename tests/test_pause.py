@@ -187,10 +187,15 @@ profil = pe.read_arp_dict(pe.sidecar(d2[0]))
 P = pm.BildleistenPause()
 e0 = pm.engine_einzelbild(langsam, d2[0], profil, 120, zeitlimit=1)
 pruef(e0['bgr'] is None and "Zeit" in e0['fehler'], f"ohne Pause greift das Zeitlimit: {e0['fehler']}")
+# Die Pause dauert laenger als die nachgebaute Engine braucht (5,5 s
+# Schlaf und ihre Arbeit), damit nach dem Fortsetzen kaum noch Zeit
+# zaehlt. Das Zeitlimit liegt dazwischen: kleiner als die Pause, sonst
+# wuerde nichts bewiesen - und gross genug, dass auch ein langsamer
+# Rechner nicht hineinlaeuft (auf dem Pruefserver fehlte dieser Puffer).
 def angehalten_starten():
-    time.sleep(0.2); P.an('dialog'); time.sleep(6.0); P.aus('dialog')
+    time.sleep(0.2); P.an('dialog'); time.sleep(8.8); P.aus('dialog')
 th = threading.Thread(target=angehalten_starten); th.start()
-e1 = pm.engine_einzelbild(langsam, d2[0], profil, 120, zeitlimit=3.5,
+e1 = pm.engine_einzelbild(langsam, d2[0], profil, 120, zeitlimit=6,
                           prozess=P.prozess, pausiert=P.aktiv)
 th.join()
 pruef(e1['bgr'] is not None, f"angehaltene Zeit zaehlt nicht zum Zeitlimit: {e1['fehler']}")

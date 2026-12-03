@@ -215,7 +215,22 @@ pruef(f.logo.drehung.laeuft(), "beim Einlesen dreht es sich")
 pruef(oben and oben[-1] == 'logo', f"dabei liegt es über dem Ladeschirm: {oben}")
 f.lade_schirm.hide()
 f._logo_pruefen()
-pruef(f.logo.drehung.modus == 'halt', "danach hält es weich an")
+pruef(f.logo.drehung.modus == 'halt',
+      f"danach hält es weich an (Modus: {f.logo.drehung.modus})")
+# Die Uhr fuer die Animation: perf_counter. monotonic zaehlt unter Windows
+# bis Python 3.12 in Stufen von rund 16 ms - Start und Halt in derselben
+# Stufe waeren derselbe Zeitpunkt, und das Logo bliebe ohne Bremsweg stehen.
+quelle = open(pm.__file__, encoding='utf-8').read().split("class LogoKnopf")[1].split("\nclass ")[0]
+pruef(quelle.count("time.perf_counter()") == 3 and "time.monotonic()" not in quelle,
+      "das Logo nimmt perf_counter als Uhr")
+d = pm.LogoDrehung()
+d.starten(100.0)
+d.anhalten(100.0 + 1e-6)
+pruef(d.modus == 'halt', "auch nach einem Augenblick wird gebremst, nicht angehalten")
+d2 = pm.LogoDrehung()
+d2.starten(100.0)
+d2.anhalten(100.0)
+pruef(d2.modus == 'ruhe', "ohne vergangene Zeit steht es ohnehin still")
 f._busy = True
 f._logo_pruefen()
 pruef(f.logo.drehung.laeuft(), "während eines Laufs dreht es sich")

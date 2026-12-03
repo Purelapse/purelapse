@@ -80,6 +80,16 @@ pruef(pm.zw_datei(zw, "100/IMG_0000") is None, "ein Zwischenbild, das es nicht g
 pruef(pm.bild_name(g2[3]) == "101/" + os.path.basename(g2[3]), f"Name: {pm.bild_name(g2[3])}")
 pruef(pm.find_original_raw(gleich, "101/" + pm.nur_name(g2[0])) == g2[0],
       "das Original zur Kennung wird nicht gefunden")
+# Windows und macOS finden "IMG_0000.nef" auch dann, wenn die Datei
+# "IMG_0000.NEF" heisst - zurueck muss der Name, der im Ordner steht.
+pruef(os.path.basename(pm.find_original_raw(gleich, "101/" + pm.nur_name(g2[0])))
+      in os.listdir(os.path.join(gleich, "101")),
+      "der Name muss so im Ordner stehen, Gross- und Kleinschreibung inbegriffen")
+pruef(pm.find_original_raw(gleich, "101/gibtsnicht")
+      == os.path.join(gleich, "101", "gibtsnicht.NEF"),
+      "ohne Fund ein Pfad mit den Trennzeichen des Systems")
+pruef("/" not in pm.find_original_raw(gleich, "101/gibtsnicht")[len(gleich):].replace(os.sep, ""),
+      "kein Schraegstrich aus der Kennung im Pfad")
 pm.stamm_wurzel_setzen(None)
 pruef(pm.datei_stamm(g1[0]) == pm.nur_name(g1[0]), "ohne Wurzel wieder nur der Dateiname")
 
