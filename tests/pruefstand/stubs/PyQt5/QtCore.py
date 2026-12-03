@@ -35,6 +35,12 @@ class QThread(QObject):
     def terminate(self): pass
 
 
+# Woran purelapse_main erkennt, dass hier kein echtes Qt laeuft: Ohne
+# Ereignisschleife darf es das automatische Einsammeln von Ringen nicht
+# abschalten - der Zeitgeber, der sonst aufraeumt, kaeme nie wieder dran.
+PRUEFSTAND = True
+
+
 class QTimer(QObject):
     def __init__(self, *a, **k):
         self.timeout = Sig()

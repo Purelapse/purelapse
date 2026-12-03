@@ -8009,7 +8009,7 @@ class Worker(QtCore.QThread):
             return None
         ziel = os.path.splitext(video)[0] + TELEFON_ZUSATZ + ".mp4"
         ziel_fps = min(float(TELEFON_FPS), float(fps or TELEFON_FPS) or float(TELEFON_FPS))
-        cmd = [FFMPEG_BIN, "-y", "-loglevel", "error", "-i", video,
+        cmd = [FFMPEG_BIN, "-y", "-nostdin", "-loglevel", "error", "-i", video,
                "-vf", "scale='min(%d,iw)':-2" % TELEFON_BREITE,
                "-r", ("%g" % ziel_fps),
                "-c:v", "libx264", "-profile:v", "high", "-preset", "medium",
@@ -8020,7 +8020,8 @@ class Worker(QtCore.QThread):
         self.log.emit(" ".join(cmd))
         start = time.time()
         meldungen = tempfile.TemporaryFile()
-        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL,
                                 stderr=meldungen, **OHNE_FENSTER)
         try:
             while proc.poll() is None:
@@ -15123,8 +15124,13 @@ class MainWindow(QtWidgets.QWidget):
         Deshalb: automatisches Einsammeln aus, und regelmaessig von hier
         aus aufraeumen. Alles ohne Ring verschwindet weiterhin sofort,
         sobald niemand mehr hinsieht - daran aendert sich nichts.
+
+        Im Pruefstand bleibt das Einsammeln an: Dort laeuft keine
+        Ereignisschleife, der Zeitgeber kaeme also nie wieder dran, und
+        die Ringe wuerden sich bis zum Ende des Laufs anhaeufen.
         """
-        gc.disable()
+        if not getattr(QtCore, 'PRUEFSTAND', False):
+            gc.disable()
         self._muell_takt = QtCore.QTimer(self)
         self._muell_takt.timeout.connect(gc.collect)
         self._muell_takt.start(2000)
