@@ -240,7 +240,22 @@ pruef("self.cmb_engine.setEnabled(False)" in launch,
 pruef("self.cmb_engine.setEnabled(True)" in
       schnitt("    def _enable_buttons", "    def _queue_refresh"),
       "Engine-Auswahl wird nach dem Lauf nicht wieder freigegeben")
-pruef('VERSION = "2.48.0-beta"' in src, "Versionsnummer nicht erhoeht")
+# Die Versionsnummer muss zur obersten Ueberschrift im CHANGELOG passen.
+# Hier stand frueher die Zahl selbst - die musste bei jeder Version von Hand
+# mitgeaendert werden und wurde einmal vergessen. Steht oben noch
+# "Unveroeffentlicht", gilt die Version darunter: Das sind Aenderungen, die
+# erst mit der naechsten Nummer kommen.
+import re as _re
+_log = io.open(os.path.join(os.path.dirname(SRC_PATH), "CHANGELOG.md"),
+               encoding="utf-8").read()
+_kopf = [k for k in _re.findall(r'^## \[([^\]]+)\]', _log, _re.M)
+         if not k.lower().startswith(("unver", "unrel"))]
+pruef(bool(_kopf), "Im CHANGELOG steht keine Version (Zeile '## [x.y.z]')")
+_version = _re.search(r'^VERSION = "([^"]+)"', src, _re.M)
+pruef(bool(_version), "In purelapse_main.py steht keine Zeile 'VERSION = \"...\"'")
+pruef(_kopf and _version and _version.group(1) == _kopf[0],
+      f"Versionsnummer und CHANGELOG gehen auseinander: purelapse_main.py sagt "
+      f"{_version and _version.group(1)}, das CHANGELOG {_kopf[:1]}")
 pruef(src.count("codec_idx == 0") == 0 and src.count("crf_vals[qual_idx]") == 0,
       "alte if/elif-Codecauswahl noch vorhanden")
 

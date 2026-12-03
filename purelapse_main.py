@@ -38,6 +38,7 @@ import concurrent.futures
 from collections import deque
 import json
 import sqlite3
+import gc
 import hashlib
 import threading
 import contextlib
@@ -67,7 +68,7 @@ import purelapse_design as design
 # === VERSIONSNUMMER ===
 # "-beta": oeffentliche Testversion. Fuer die erste stabile Ausgabe das
 # Anhaengsel entfernen (siehe CHANGELOG.md).
-VERSION = "2.48.0-beta"
+VERSION = "2.49.0-beta"
 # ======================
 
 # Startbild und Endbild je Ordner: was davor und danach liegt, bleibt im
@@ -517,6 +518,15 @@ def doppelte_namen(files):
     for f in files:
         nach_namen.setdefault(nur_name(f).lower(), []).append(f)
     return {k: v for k, v in nach_namen.items() if len(v) > 1}
+
+# Die Zugabe fuers Telefon: hoechstens 1080p, 30 Bilder je Sekunde, H.264.
+# Das spielt jedes Telefon ab, und Dienste wie WhatsApp rechnen am wenigsten
+# daran herum.
+TELEFON_ZUSATZ = "_Telefon"
+TELEFON_BREITE = 1920
+TELEFON_CRF = 24
+TELEFON_FPS = 30
+
 
 def find_original_raw(target_dir, stem):
     """
@@ -7413,6 +7423,8 @@ class BildleisteEntwickelt(QtCore.QThread):
         if img.dtype != np.uint8:
             img = (img // 257).astype(np.uint8)
         kachel = np.ascontiguousarray(kachel_bauen(img, self.roi_rel)[0])
+        if not kachel_gueltig(kachel):
+            return
         h, w, ch = kachel.shape
         qimg = QtGui.QImage(kachel.data, w, h, ch * w, QtGui.QImage.Format_RGB888).copy()
         self.bild.emit(bild_name(f), qimg, quelle)
@@ -7460,6 +7472,26 @@ class BildleisteEntwickelt(QtCore.QThread):
         except Exception:
             # Nur eine Ansicht: geht etwas schief, bleibt das Kamerabild
             pass
+
+
+def kachel_gueltig(kachel):
+    """
+    Taugt dieses Bild fuer ein QImage?
+
+    QImage liest die Bytes des Arrays unmittelbar aus dem Speicher. Stimmen
+    Form, Typ oder Laenge nicht, liest es ueber den Puffer hinaus - und das
+    Programm stuerzt ohne Fehlermeldung ab (Speicherzugriffsfehler). Bei
+    Bildern aus dem Zwischenspeicher lohnt die Pruefung: Was dort steht,
+    stammt moeglicherweise aus einer anderen Fassung.
+    """
+    try:
+        return bool(kachel is not None and kachel.ndim == 3
+                    and kachel.shape[0] > 0 and kachel.shape[1] > 0
+                    and kachel.shape[2] == 3 and kachel.dtype == np.uint8
+                    and kachel.flags['C_CONTIGUOUS']
+                    and kachel.nbytes == kachel.shape[0] * kachel.shape[1] * 3)
+    except AttributeError:
+        return False
 
 
 def vorschau_datei(target_dir):
@@ -7515,7 +7547,11 @@ class VorschauSpeicher:
     Alles ist best effort: laesst sich die Datei nicht anlegen oder
     lesen, liest Purelapse die Bilder wie eh und je.
     """
-    STAND = 1                 # Aufbau der Tabelle
+    # Aufbau der Tabelle. Wird diese Zahl erhoeht, verwirft Purelapse jeden
+    # vorhandenen Zwischenspeicher und liest die Bilder einmal neu. Das ist
+    # immer dann noetig, wenn sich aendert, WAS in den Spalten steht - sonst
+    # liest eine neue Fassung alte Eintraege falsch.
+    STAND = 2
     BUENDEL = 64              # so viele Eintraege je Schreibvorgang
     ORDNER_GRENZE = 60        # so viele Ordner bleiben gemerkt
 
@@ -7530,6 +7566,10 @@ class VorschauSpeicher:
         """Oeffnet die Datei; angelegt wird sie erst, wenn der erste
         Eintrag geschrieben wird - ein Ordner, den jemand nur ansieht,
         bekommt keinen Purelapse-Ordner."""
+        if os.environ.get("PURELAPSE_OHNE_ZWISCHENSPEICHER"):
+            # Notausgang: Purelapse liest die Bilder dann jedes Mal neu.
+            # Langsamer, aber unabhaengig von allem, was gemerkt wurde.
+            return False
         if self.db is not None:
             return self.db is not None
         try:
@@ -7538,6 +7578,17 @@ class VorschauSpeicher:
                 return False
             os.makedirs(os.path.dirname(pfad), exist_ok=True)
             self.db = sqlite3.connect(pfad)
+            if not self.schreiben:
+                # Diese Verbindung gehoert dem Fenster und liest nur
+                # Vorschaubilder nach. Geschrieben wird gleichzeitig aus dem
+                # Hintergrundlauf - also hier nichts anlegen, nichts verwerfen
+                # und nichts aendern, sonst arbeiten zwei Verbindungen
+                # gleichzeitig am Aufbau derselben Datei.
+                self.db.execute("PRAGMA query_only=1")
+                nr = self.db.execute("SELECT nr FROM stand").fetchone()
+                if nr is None or nr[0] != self.STAND:
+                    self.schliessen()
+                return self.db is not None
             self.db.execute("PRAGMA journal_mode=WAL")
             self.db.execute("PRAGMA synchronous=NORMAL")
             self.db.execute("CREATE TABLE IF NOT EXISTS stand (nr INTEGER)")
@@ -7828,6 +7879,10 @@ class GalleryWorker(QtCore.QThread):
                     break
                 if combined_img is not None and daten is not None:
                     combined_img = np.ascontiguousarray(combined_img)
+                    if not kachel_gueltig(combined_img):
+                        # Kommt aus dem Zwischenspeicher einer anderen
+                        # Fassung: lieber ohne Bild weiter als abstuerzen.
+                        continue
                     h, w, ch = combined_img.shape
                     bpl = ch * w
                     qimg = QtGui.QImage(combined_img.data, w, h, bpl, QtGui.QImage.Format_RGB888).copy()
@@ -7935,6 +7990,66 @@ class Worker(QtCore.QThread):
         self._enc_err = tempfile.TemporaryFile()
         return subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE,
                                 stderr=self._enc_err, **OHNE_FENSTER)
+
+    def _telefon_fassung(self, video, fps=30):
+        """
+        Eine zweite, kleine Fassung des fertigen Videos fuers Telefon.
+
+        Nicht noch einmal gerendert, sondern das fertige Video umgewandelt:
+        H.264 (High) in hoechstens 1080p, 30 Bilder je Sekunde, der Kopf der
+        Datei vorne, damit sie beim Laden schon losspielt. Genau die Form,
+        die jedes Telefon abspielt und die Dienste wie WhatsApp am wenigsten
+        nachbearbeiten. Die Laenge bleibt gleich - es werden Bilder
+        weggelassen, nicht langsamer abgespielt.
+
+        Die Hauptfassung ist zu diesem Zeitpunkt fertig. Geht hier etwas
+        schief, steht das im Protokoll, aber der Lauf gilt als gelungen.
+        """
+        if not video or not os.path.exists(video):
+            return None
+        ziel = os.path.splitext(video)[0] + TELEFON_ZUSATZ + ".mp4"
+        ziel_fps = min(float(TELEFON_FPS), float(fps or TELEFON_FPS) or float(TELEFON_FPS))
+        cmd = [FFMPEG_BIN, "-y", "-loglevel", "error", "-i", video,
+               "-vf", "scale='min(%d,iw)':-2" % TELEFON_BREITE,
+               "-r", ("%g" % ziel_fps),
+               "-c:v", "libx264", "-profile:v", "high", "-preset", "medium",
+               "-crf", str(TELEFON_CRF), "-pix_fmt", "yuv420p",
+               "-movflags", "+faststart", "-an", ziel]
+        self.log.emit(self._t("\n> Fassung fuers Telefon wird gebaut ...",
+                              "\n> Building the version for the phone ..."))
+        self.log.emit(" ".join(cmd))
+        start = time.time()
+        meldungen = tempfile.TemporaryFile()
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
+                                stderr=meldungen, **OHNE_FENSTER)
+        try:
+            while proc.poll() is None:
+                self._check_abort()
+                time.sleep(0.3)
+        except BaseException:
+            prozesse_sanft_beenden([proc])
+            raise
+        try:
+            meldungen.flush(); meldungen.seek(0)
+            fehler = meldungen.read().decode('utf-8', errors='ignore').strip()
+        except (OSError, ValueError):
+            fehler = ""
+        meldungen.close()
+        if proc.returncode != 0 or not os.path.exists(ziel) or os.path.getsize(ziel) == 0:
+            letzte = fehler.splitlines()[-1] if fehler else "FFmpeg endete mit einem Fehler."
+            self.log.emit(self._t(
+                f"! Die Fassung fuers Telefon ist fehlgeschlagen: {letzte}\n"
+                "  Die Hauptfassung ist davon nicht betroffen.",
+                f"! The version for the phone failed: {letzte}\n"
+                "  The main version is not affected."))
+            return None
+        mb = os.path.getsize(ziel) / (1024.0 * 1024.0)
+        self.log.emit(self._t(
+            f"> Fuers Telefon: {os.path.basename(ziel)} "
+            f"({mb:.0f} MB, {time.time() - start:.0f} s)",
+            f"> For the phone: {os.path.basename(ziel)} "
+            f"({mb:.0f} MB, {time.time() - start:.0f} s)"))
+        return ziel
 
     def _encoder_error(self):
         """Die gesammelten FFmpeg-Meldungen als Text."""
@@ -8826,8 +8941,11 @@ class Worker(QtCore.QThread):
         self._schritt_fertig("Video", anzahl, start_time)
         if p['make_video'] and ffmpeg_proc:
             self._finish_encoder(ffmpeg_proc)
-            self.finished_ok.emit(self._t(f"Video fertig:\n{out_video}",
-                                          f"Video done:\n{out_video}"))
+            telefon = (self._telefon_fassung(out_video, p.get('fps'))
+                       if p.get('telefon') else None)
+            self.finished_ok.emit(self._t(
+                f"Video fertig:\n{out_video}" + (f"\nFuers Telefon:\n{telefon}" if telefon else ""),
+                f"Video done:\n{out_video}" + (f"\nFor the phone:\n{telefon}" if telefon else "")))
         else:
             self.finished_ok.emit(self._t(f"Entflackerte JPGs liegen in:\n{out_dir}",
                                           f"Deflickered JPGs are in:\n{out_dir}"))
@@ -10780,8 +10898,11 @@ class Worker(QtCore.QThread):
         self._schritt_fertig("Video", anzahl, start_time)
         if p['make_video'] and ffmpeg_proc:
             self._finish_encoder(ffmpeg_proc)
-            self.finished_ok.emit(self._t(f"Fertiges Video:\n{out_video}",
-                                          f"Finished video:\n{out_video}"))
+            telefon = (self._telefon_fassung(out_video, p.get('fps'))
+                       if p.get('telefon') else None)
+            self.finished_ok.emit(self._t(
+                f"Fertiges Video:\n{out_video}" + (f"\nFuers Telefon:\n{telefon}" if telefon else ""),
+                f"Finished video:\n{out_video}" + (f"\nFor the phone:\n{telefon}" if telefon else "")))
         else:
             self.finished_ok.emit(self._t(f"Entflackerte JPGs liegen in:\n{out_dir}",
                                           f"Deflickered JPGs are in:\n{out_dir}"))
@@ -11829,6 +11950,8 @@ class MainWindow(QtWidgets.QWidget):
         self.luma_history = []
         self.frames_x = []
         self.tiles = []
+        self._kachel_warte = []     # fertige Kacheln, noch nicht gebaut
+        self._thema_laeuft = False
         self._tile_last = 0
         self.curves = {'wb': [], 'clip': [], 'ev': [], 'interval': [], 'residual': [], 'sun': []}
         self._exif_times = []
@@ -12244,6 +12367,8 @@ class MainWindow(QtWidgets.QWidget):
                 lambda _v=0: self._fenster_timer.start())
         except Exception:
             pass
+        # Muss laufen, darf also nicht in einem try stecken.
+        self._muell_einsammeln()
         # Klick irgendwo ins Diagramm waehlt das Bild an dieser Stelle.
         # Bisher hing das an den Punktsymbolen der Messkurve - und die
         # gibt es bei langen Sequenzen nicht mehr.
@@ -12508,9 +12633,13 @@ class MainWindow(QtWidgets.QWidget):
         self.lbl_tiff16 = QtWidgets.QLabel("")
         self.lbl_tiff16.setWordWrap(True)
         gv.addWidget(self.lbl_tiff16, 7, 0, 1, 2)
+        # Zusaetzlich eine kleine Fassung fuers Telefon - dieselbe Laenge,
+        # hoechstens 1080p und 30 Bilder je Sekunde.
+        self.chk_telefon = QtWidgets.QCheckBox("Zusätzlich fürs Telefon (1080p, 30 fps)")
+        gv.addWidget(self.chk_telefon, 8, 0, 1, 2)
         self.lbl_size_est = QtWidgets.QLabel("Geschätzte Dateigröße: -- MB")
-        gv.addWidget(self.lbl_size_est, 8, 0, 1, 2)
-        gv.setRowStretch(9, 1)
+        gv.addWidget(self.lbl_size_est, 9, 0, 1, 2)
+        gv.setRowStretch(10, 1)
         # Beide Gruppen dieser Zeile im selben Raster: Beschriftung links
         # in fester Breite, das Bedienelement fuellt den Rest.
         for gitter in (gv,):
@@ -13654,7 +13783,13 @@ class MainWindow(QtWidgets.QWidget):
             # denen das Fenster steht - etwa am Ende des Einlesens.
             qss = build_stylesheet(t)
             if qss != getattr(self, '_qss_gesetzt', None):
-                app.setStyleSheet(qss)
+                # Waehrend Qt das Stilblatt auf alle Bedienelemente anwendet,
+                # darf keine Kachel gebaut werden - siehe _on_image_ready.
+                self._thema_laeuft = True
+                try:
+                    app.setStyleSheet(qss)
+                finally:
+                    self._thema_laeuft = False
                 self._qss_gesetzt = qss
         if getattr(self, 'abdunkler', None) is not None:
             self.abdunkler.farbe_setzen(THEMES[self.theme].get('schleier', (0, 0, 0, 140)))
@@ -13750,7 +13885,8 @@ class MainWindow(QtWidgets.QWidget):
             'btn_erstes': 'TT_ERSTES', 'btn_letztes': 'TT_LETZTES',
             'btn_start_hier': 'TT_STARTBILD', 'btn_ende_hier': 'TT_ENDBILD',
             'txt_arp_template': 'TT_ARPTPL', 'chk_diag': 'TT_DIAG',
-            'chk_tiff16': 'TT_TIFF16', 'btn_schnell': 'TT_SCHNELL',
+            'chk_tiff16': 'TT_TIFF16', 'chk_telefon': 'TT_TELEFON',
+            'btn_schnell': 'TT_SCHNELL',
             'chk_entflackern': 'TT_ENTFLACKERN', 'chk_nacht': 'TT_NACHT',
             'chk_unter': 'TT_UNTER',
             'cmb_masken': 'TT_MASKEN', 'lbl_masken_titel': 'TT_MASKEN',
@@ -14141,6 +14277,8 @@ class MainWindow(QtWidgets.QWidget):
                             + self._t("Lese Bilder ein…", "Reading images…") + '</span>')
         self.list_widget.clear()
         self.tiles = []
+        # Was vom vorigen Lauf noch wartet, gehoert nicht mehr hierher.
+        self._kachel_warte = []
         self._status_neu = None
         self._sel_row = -1
         self._hl_werte = []
@@ -14748,12 +14886,45 @@ class MainWindow(QtWidgets.QWidget):
     KACHELN_UNTERWEGS = 4
 
     def _on_image_ready(self, index, filename, qimg, daten):
-        try:
-            self._kachel_bauen(index, filename, qimg, daten)
-        finally:
-            takt = getattr(self.gallery_worker, 'gegendruck', None)
-            if takt is not None:
-                takt.release()
+        """
+        Nimmt eine fertige Kachel entgegen - und baut sie nicht sofort.
+
+        Gebaut wird gleich darauf aus einem Zeitgeber heraus. Der Grund:
+        Dieses Signal kommt eingereiht aus dem Hintergrundlauf, und Qt
+        arbeitet eingereihte Ereignisse auch mitten in anderen Arbeiten ab -
+        etwa waehrend das Stilblatt auf alle Bedienelemente angewendet wird.
+        Dabei entstuenden neue Widgets, waehrend Qt gerade seine Widget-Liste
+        durchlaeuft: ein Absturz ohne Fehlermeldung. Mit gefuelltem
+        Zwischenspeicher kommen die Kacheln so schnell, dass genau das
+        regelmaessig zusammentraf.
+
+        Ein Zeitgeber laeuft nicht aus dieser Abarbeitung heraus los,
+        sondern erst wieder in der Ereignisschleife - dann ist Qt mit sich
+        im Reinen.
+        """
+        self._kachel_warte.append((index, filename, qimg, daten))
+        takt = getattr(self, '_kachel_takt', None)
+        if takt is None:
+            takt = self._kachel_takt = QtCore.QTimer(self)
+            takt.setSingleShot(True)
+            takt.timeout.connect(self._kacheln_abarbeiten)
+        if not takt.isActive():
+            takt.start(0)
+
+    def _kacheln_abarbeiten(self):
+        """Baut die inzwischen eingetroffenen Kacheln - in der Ruhe der
+        Ereignisschleife, nicht verschachtelt in einer anderen Arbeit."""
+        if getattr(self, '_thema_laeuft', False):
+            self._kachel_takt.start(0)    # gleich noch einmal versuchen
+            return
+        warte, self._kachel_warte = self._kachel_warte, []
+        for index, filename, qimg, daten in warte:
+            try:
+                self._kachel_bauen(index, filename, qimg, daten)
+            finally:
+                platz = getattr(self.gallery_worker, 'gegendruck', None)
+                if platz is not None:
+                    platz.release()
 
     def _kachel_bauen(self, index, filename, qimg, daten):
         luma = float(daten.get('luma', 0.0))
@@ -14925,6 +15096,8 @@ class MainWindow(QtWidgets.QWidget):
         if klein is None:
             return
         kachel = np.ascontiguousarray(kachel_bauen(klein, self.roi_rel)[0])
+        if not kachel_gueltig(kachel):
+            return
         h, w, ch = kachel.shape
         qimg = QtGui.QImage(kachel.data, w, h, ch * w,
                             QtGui.QImage.Format_RGB888).copy()
@@ -14932,6 +15105,29 @@ class MainWindow(QtWidgets.QWidget):
         if eintrag['quelle'] == 'kamera':
             eintrag['qimg'] = qimg
             self._resize_tile(eintrag, self._tile_width())
+
+    def _muell_einsammeln(self):
+        """
+        Aufraeumen nur im Hauptfaden - sonst stirbt ein Fenster im falschen.
+
+        Python raeumt Ringe (Objekte, die sich gegenseitig halten) mit dem
+        zyklischen Mülleinsammler weg, und der springt dort an, wo gerade
+        viel erzeugt wird: auch mitten im Hintergrundlauf der Bildleiste,
+        besonders beim Lesen aus dem Zwischenspeicher. Qt-Bedienelemente
+        duerfen aber nur im Hauptfaden sterben. Ein Dialog, der ueber seine
+        Lambdas einen Ring bildet - der Startdialog etwa -, wuerde sonst im
+        Hintergrundfaden aufgeloest; danach steht in Qts Widget-Liste ein
+        Zeiger ins Leere, und das naechste Anwenden des Stilblatts stuerzt
+        ohne jede Fehlermeldung ab.
+
+        Deshalb: automatisches Einsammeln aus, und regelmaessig von hier
+        aus aufraeumen. Alles ohne Ring verschwindet weiterhin sofort,
+        sobald niemand mehr hinsieht - daran aendert sich nichts.
+        """
+        gc.disable()
+        self._muell_takt = QtCore.QTimer(self)
+        self._muell_takt.timeout.connect(gc.collect)
+        self._muell_takt.start(2000)
 
     def _kachel_fenster(self):
         """
@@ -15892,7 +16088,7 @@ class MainWindow(QtWidgets.QWidget):
         video_on = self.chk_video.isChecked() or is_raw
         for w in (self.cmb_fps, self.cmb_res, self.cmb_blur, self.cmb_codec, self.cmb_quality,
                   self.btn_cam_path, self.chk_reverse, self.chk_stab, self.chk_astro,
-                  self.chk_hotpix, self.cmb_fade):
+                  self.chk_hotpix, self.cmb_fade, self.chk_telefon):
             w.setEnabled(video_on)
         self.chk_denoise.setVisible(not is_raw)
         self.box_export.setVisible(video_on)
@@ -15944,6 +16140,7 @@ class MainWindow(QtWidgets.QWidget):
             'calib_rounds': self.cmb_calib.currentIndex(),
             'diag': self.chk_diag.isChecked(),
             'tiff16': self.chk_tiff16.isChecked(),
+            'telefon': self.chk_telefon.isChecked(),
             'out_dir_mode': self.cmb_export_dir.currentIndex(),
             'custom_out_dir': self.custom_out_dir,
             'versioning': self.cmb_versioning.currentIndex() == 0,
@@ -16679,6 +16876,7 @@ class MainWindow(QtWidgets.QWidget):
             'denoise': self.chk_denoise, 'reverse': self.chk_reverse,
             'telemetry': self.chk_tel, 'astro': self.chk_astro,
             'hotpix': self.chk_hotpix, 'diag': self.chk_diag, 'tiff16': self.chk_tiff16,
+            'telefon': self.chk_telefon,
             'curve_wb': self.curve_toggles['wb'],
             'curve_ev': self.curve_toggles['ev'],
             'curve_interval': self.curve_toggles['interval'],

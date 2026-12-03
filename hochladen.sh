@@ -99,6 +99,11 @@ echo
 echo "Fertig: \"$NACHRICHT\" ist auf GitHub ($ZWEIG)."
 
 # ---------------------------------------------------------------- Wie weiter?
+# Laeuft dies als Teil von veroeffentlichen.sh, macht jenes Skript weiter -
+# dann waere eine Anleitung zum Weitermachen nur verwirrend.
+if [ -n "${PURELAPSE_RELEASE:-}" ]; then
+    exit 0
+fi
 REPO="https://github.com/purelapse/purelapse"
 VERSION="$(grep -m1 '^VERSION = ' purelapse_main.py | cut -d'"' -f2)"
 TAG="v$VERSION"

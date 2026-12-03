@@ -38,13 +38,12 @@
       <div class="eyebrow">Guide</div>
       <h1>Purelapse step by step</h1>
       <p>From shooting to the finished video: what every setting does, when you need it and which values work for which scene.</p>
-      <p class="guide-neu">Features marked <span class="neu">Next version</span> are already finished and arrive with the next release; until then they are in the source code on GitHub.</p>
     </div>
   </section>
   <div class="wrap guide">
     <nav class="guide-toc" aria-label="Contents">
       <div class="guide-toc-head">Contents</div>
-      <ol><li><a href="#vorbereitung">Before you start</a></li><li><a href="#einrichten">Installation and setup</a></li><li><a href="#ablauf">The workflow in four steps</a></li><li><a href="#laden">1 · Load images</a></li><li><a href="#pass1">2 · Smooth brightness (pass 1)</a></li><li><a href="#keyframes">3 · Keyframes</a></li><li><a href="#masken">4 · Guiding masks between keyframes <span class="neu-dot" aria-hidden="true"></span></a></li><li><a href="#pass2">5 · Render video (pass 2)</a></li><li><a href="#vorschau">6 · Preview and comparison</a></li><li><a href="#situationen">Situations and recommendations</a></li><li><a href="#leistung">Large sequences and performance</a></li><li><a href="#probleme">Frequent questions and problems</a></li><li><a href="#dateien">What goes where</a></li></ol>
+      <ol><li><a href="#vorbereitung">Before you start</a></li><li><a href="#einrichten">Installation and setup</a></li><li><a href="#ablauf">The workflow in four steps</a></li><li><a href="#laden">1 · Load images</a></li><li><a href="#pass1">2 · Smooth brightness (pass 1)</a></li><li><a href="#keyframes">3 · Keyframes</a></li><li><a href="#masken">4 · Guiding masks between keyframes</a></li><li><a href="#pass2">5 · Render video (pass 2)</a></li><li><a href="#vorschau">6 · Preview and comparison</a></li><li><a href="#situationen">Situations and recommendations</a></li><li><a href="#leistung">Large sequences and performance</a></li><li><a href="#probleme">Frequent questions and problems</a></li><li><a href="#dateien">What goes where</a></li></ol>
     </nav>
     <div class="guide-body">
 <section class="chapter" id="vorbereitung">
@@ -87,7 +86,7 @@
 
 <section class="chapter" id="ablauf">
   <h2>The workflow in four steps</h2>
-  <p>The step bar at the top guides you through the work. Every step has its own colour from the logo's gradient – violet, orchid, pink, orange –, finished steps get a filled circle with a tick. The same colours run as a <b>colour strip</b> along the left window edge: the whole workflow at a glance, a click switches steps <span class="neu">Next version</span>. A click on the <b>logo</b> at the top right shows version and links; while Purelapse is working, its colours circle – so you can see the program is running.</p>
+  <p>The step bar at the top guides you through the work. Every step has its own colour from the logo's gradient – violet, orchid, pink, orange –, finished steps get a filled circle with a tick. The same colours run as a <b>colour strip</b> along the left window edge: the whole workflow at a glance, a click switches steps. A click on the <b>logo</b> at the top right shows version and links; while Purelapse is working, its colours circle – so you can see the program is running.</p>
   <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Image to follow</span><code>01_uebersicht_en.png</code></div><figcaption>The main window: step bar at the top, gallery on the left, brightness chart, settings of the current step on the right.</figcaption></figure>
   <ol class="num">
     <li><b>Load images</b> – choose a folder. Purelapse reads the sequence, measures the brightness roughly and warns about gaps, clipped highlights and drifting white balance.</li>
@@ -101,11 +100,11 @@
 <section class="chapter" id="laden">
   <h2>1 · Load images</h2>
   <p>Folder icon top right or <em>Choose folder…</em>. The dialog shows the images of a folder as a grid, so you find the right sequence quickly. While it is open, the gallery pauses in the background so nothing stutters.</p>
-  <h3>Several folders <span class="neu">Next version</span></h3>
+  <h3>Several folders</h3>
   <p>If the timelapse is spread over several camera folders (100, 101, 102 …), select the top folder and set the <b>Subfolders</b> switch next to the folder field. The images run in the order of the folders and by name within them; the Purelapse folder and hidden folders stay out. Sidecars stay with their images, videos and intermediate frames live in the top folder.</p>
   <p>Images with the same name are no problem: cameras start numbering from the beginning in every folder (DSC_0001 …), so Purelapse addresses every image by its path from the selected folder (“100/DSC_0001”) and develops every subfolder into a folder of its own under <code>Deflickered_JPG</code>.</p>
   <div class="warn"><b>Only not with Lightroom:</b> Lightroom exports all images into one folder and names them after the file name – images with the same name would overwrite each other. Then the window shows a red badge and no pass starts. With ART, RawTherapee, darktable or RapidRAW it works.</div>
-  <h3>Faster the second time <span class="neu">Next version</span></h3>
+  <h3>Faster the second time</h3>
   <p>Purelapse remembers a folder's preview images and measurements. When the same folder is opened again, the gallery is there in seconds instead of minutes. Changed or newly added images are re-read one by one. The cache lives in the computer's cache folder, not next to the images – so images on a write-protected memory card can be remembered too.</p>
   <h3>What Purelapse checks while loading</h3>
   <ul>
@@ -142,7 +141,7 @@
   <p>The camera's exposure and ISO steps show up as steps in the chart – Purelapse smooths them. For checking, <em>More curves</em> shows <b>exposure (EXIF)</b>, the <b>interval</b> and the <b>sun elevation</b>. For the sun elevation enter latitude and longitude or press <em>GPS from image</em>; the twilight limits (civil, nautical, astronomical) are good places for keyframes.</p>
   <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Image to follow</span><code>05_holy_grail.png</code></div><figcaption>Holy Grail: brightness, EXIF exposure and sun elevation in the chart.</figcaption></figure>
   <h3>Remove night (24-hour timelapse)</h3>
-  <p><em>Leave out frames that are too dark</em> drops frames below a scene brightness from the video (default: 7 stops below daylight). The limit is a line in the chart and can be dragged there; single headlights or clouds don't chop up the night. The night is neither measured nor developed – only an edge of twelve frames on each side comes along so the twilight stays right. With a night running through, that saves the largest part of the work <span class="neu">Next version</span>.</p>
+  <p><em>Leave out frames that are too dark</em> drops frames below a scene brightness from the video (default: 7 stops below daylight). The limit is a line in the chart and can be dragged there; single headlights or clouds don't chop up the night. The night is neither measured nor developed – only an edge of twelve frames on each side comes along so the twilight stays right. With a night running through, that saves the largest part of the work.</p>
   <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Image to follow</span><code>06_nacht_entfernen.png</code></div><figcaption>Remove night: limit line and left-out night sections.</figcaption></figure>
   <div class="tip"><b>Rules of thumb:</b> normal daytime sequence: Constant, 40–60 %. Sunset: Sunset, 50–70 %. Holy Grail with exposure steps: Constant or the matching direction, 60–75 %. More under <a href="#situationen">Situations and recommendations</a>.</div>
 </section>
@@ -165,7 +164,7 @@
   </ul>
   <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Image to follow</span><code>09_echte_vorschau_puls.png</code></div><figcaption>While the engine is working: blurred approximation, pulsing note.</figcaption></figure>
   <p>Which controls exist depends on the engine: ART and RawTherapee all of them; darktable all except white balance and denoising; RapidRAW contrast, highlights, shadows, vibrance, saturation, denoising; Lightroom via the XMP values.</p>
-  <h3>Star trails between two keyframes <span class="neu">Next version</span></h3>
+  <h3>Star trails between two keyframes</h3>
   <p>The timelapse runs normally, from one keyframe on the stars draw <b>trails</b>, at a second one they stop – after that the video carries on normally. Without an end keyframe the trails stay up to the last frame.</p>
   <ol>
     <li>Select the keyframe where the trails should begin, open <em>Edit keyframe…</em> and press “▶ Star trails start here” in the <b>Star Trails</b> box. Choose the kind and the fade-out, OK.</li>
@@ -187,7 +186,7 @@
 </section>
 
 <section class="chapter" id="masken">
-  <h2>4 · Guiding masks between keyframes <span class="neu">Next version</span></h2>
+  <h2>4 · Guiding masks between keyframes</h2>
   <p>Masks act on only part of the frame – a gradient that brings out the Milky Way, or a circle around the moon. But the sky turns during the sequence. Purelapse can therefore let a mask <b>move along</b> from keyframe to keyframe instead of letting it jump halfway between two keyframes.</p>
   <h3>Straight or along an arc</h3>
   <div class="zwei">
@@ -264,7 +263,7 @@
     <dt>⚡ Quick preview</dt><dd>A rough video in minutes from the embedded camera previews, with the smoothing from the chart and the chosen crop. Ideal for checking deflicker strength and light curve before the engine works for hours.</dd>
     <dt>Preview (5 frames)</dt><dd>Develops five frames spread across the sequence with all settings – shows colours and keyframes in real quality.</dd>
     <dt>Untouched version</dt><dd>The timelapse without any processing, as a reference.</dd>
-    <dt>Comparison video</dt><dd>Two finished videos side by side, as a split screen or with a <b>moving boundary</b> <span class="neu">Next version</span>: left or top video A (usually the untouched version), right or bottom video B (Purelapse). The boundary sweeps left ↔ right, top ↔ bottom, diagonally or rotates around the centre; the duration of one round and the labels of both sides can be set.</dd>
+    <dt>Comparison video</dt><dd>Two finished videos side by side, as a split screen or with a <b>moving boundary</b>: left or top video A (usually the untouched version), right or bottom video B (Purelapse). The boundary sweeps left ↔ right, top ↔ bottom, diagonally or rotates around the centre; the duration of one round and the labels of both sides can be set.</dd>
   </dl>
   <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Image to follow</span><code>15_vergleich_dialog_en.png</code></div><figcaption>Comparison video with moving boundary: movement, duration, labels.</figcaption></figure>
   <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Image to follow</span><code>16_vergleich_bild.png</code></div><figcaption>A frame from the comparison video: untouched on the left, Purelapse on the right.</figcaption></figure>

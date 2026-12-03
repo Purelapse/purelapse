@@ -39,13 +39,12 @@
       <div class="eyebrow">Anleitung</div>
       <h1>Purelapse Schritt für Schritt</h1>
       <p>Von der Aufnahme bis zum fertigen Video: was jede Einstellung tut, wann man sie braucht und welche Werte sich für welche Szene bewähren.</p>
-      <p class="guide-neu">Mit <span class="neu">Nächste Version</span> gekennzeichnete Funktionen sind bereits fertig und erscheinen mit der nächsten Version; bis dahin gibt es sie im Quelltext auf GitHub.</p>
     </div>
   </section>
   <div class="wrap guide">
     <nav class="guide-toc" aria-label="Inhalt">
       <div class="guide-toc-head">Inhalt</div>
-      <ol><li><a href="#vorbereitung">Bevor du anfängst</a></li><li><a href="#einrichten">Installation und Einrichtung</a></li><li><a href="#ablauf">Der Ablauf in vier Schritten</a></li><li><a href="#laden">1 · Bilder laden</a></li><li><a href="#pass1">2 · Helligkeit glätten (Pass 1)</a></li><li><a href="#keyframes">3 · Keyframes</a></li><li><a href="#masken">4 · Masken zwischen Keyframes führen <span class="neu-dot" aria-hidden="true"></span></a></li><li><a href="#pass2">5 · Video rendern (Pass 2)</a></li><li><a href="#vorschau">6 · Vorschau und Vergleich</a></li><li><a href="#situationen">Situationen und Empfehlungen</a></li><li><a href="#leistung">Große Serien und Leistung</a></li><li><a href="#probleme">Häufige Fragen und Probleme</a></li><li><a href="#dateien">Was wo liegt</a></li></ol>
+      <ol><li><a href="#vorbereitung">Bevor du anfängst</a></li><li><a href="#einrichten">Installation und Einrichtung</a></li><li><a href="#ablauf">Der Ablauf in vier Schritten</a></li><li><a href="#laden">1 · Bilder laden</a></li><li><a href="#pass1">2 · Helligkeit glätten (Pass 1)</a></li><li><a href="#keyframes">3 · Keyframes</a></li><li><a href="#masken">4 · Masken zwischen Keyframes führen</a></li><li><a href="#pass2">5 · Video rendern (Pass 2)</a></li><li><a href="#vorschau">6 · Vorschau und Vergleich</a></li><li><a href="#situationen">Situationen und Empfehlungen</a></li><li><a href="#leistung">Große Serien und Leistung</a></li><li><a href="#probleme">Häufige Fragen und Probleme</a></li><li><a href="#dateien">Was wo liegt</a></li></ol>
     </nav>
     <div class="guide-body">
 <section class="chapter" id="vorbereitung">
@@ -88,7 +87,7 @@
 
 <section class="chapter" id="ablauf">
   <h2>Der Ablauf in vier Schritten</h2>
-  <p>Oben im Fenster führt die Schrittleiste durch die Arbeit. Jeder Schritt hat eine eigene Farbe aus dem Verlauf des Logos – Violett, Orchidee, Rosa, Orange –, erledigte Schritte bekommen einen gefüllten Kreis mit Haken. Dieselben Farben stehen als <b>Farbspur</b> am linken Fensterrand: der ganze Ablauf auf einen Blick, ein Klick wechselt den Schritt <span class="neu">Nächste Version</span>. Das <b>Logo</b> oben rechts zeigt per Klick Version und Links; solange Purelapse arbeitet, kreisen seine Farben – so siehst du, dass das Programm läuft.</p>
+  <p>Oben im Fenster führt die Schrittleiste durch die Arbeit. Jeder Schritt hat eine eigene Farbe aus dem Verlauf des Logos – Violett, Orchidee, Rosa, Orange –, erledigte Schritte bekommen einen gefüllten Kreis mit Haken. Dieselben Farben stehen als <b>Farbspur</b> am linken Fensterrand: der ganze Ablauf auf einen Blick, ein Klick wechselt den Schritt. Das <b>Logo</b> oben rechts zeigt per Klick Version und Links; solange Purelapse arbeitet, kreisen seine Farben – so siehst du, dass das Programm läuft.</p>
   <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Bild folgt</span><code>01_uebersicht_de.png</code></div><figcaption>Das Hauptfenster: Schrittleiste oben, Bildleiste links, Helligkeitsdiagramm, rechts die Einstellungen des Schritts.</figcaption></figure>
   <ol class="num">
     <li><b>Bilder laden</b> – Ordner wählen. Purelapse liest die Serie, misst die Helligkeit grob vor und warnt vor Lücken, ausgebrannten Lichtern und schwankendem Weißabgleich.</li>
@@ -102,11 +101,11 @@
 <section class="chapter" id="laden">
   <h2>1 · Bilder laden</h2>
   <p>Ordner-Symbol oben rechts oder <em>Ordner wählen…</em>. Der Dialog zeigt die Bilder eines Ordners als Raster, so findest du die richtige Serie schnell. Während er offen ist, ruht die Bildleiste im Hintergrund, damit nichts ruckelt.</p>
-  <h3>Mehrere Ordner <span class="neu">Nächste Version</span></h3>
+  <h3>Mehrere Ordner</h3>
   <p>Liegt der Zeitraffer über mehrere Ordner der Kamera verteilt (100, 101, 102 …), den obersten Ordner wählen und den Schalter <b>Unterordner</b> neben dem Ordnerfeld setzen. Die Bilder laufen in der Reihenfolge der Ordner und darin nach Namen; der Purelapse-Ordner und versteckte Ordner bleiben außen vor. Begleitdateien bleiben bei ihren Bildern, Videos und Zwischenbilder liegen im obersten Ordner.</p>
   <p>Gleiche Dateinamen sind kein Problem: Kameras nummerieren in jedem Ordner von vorne (DSC_0001 …), deshalb spricht Purelapse jedes Bild über den Weg ab dem gewählten Ordner an („100/DSC_0001“) und entwickelt jeden Unterordner in einen eigenen Ordner unter <code>Deflickered_JPG</code>.</p>
   <div class="warn"><b>Nur mit Lightroom nicht:</b> Lightroom exportiert alle Bilder in einen Ordner und benennt sie nach dem Dateinamen – gleich benannte würden einander überschreiben. Dann zeigt die Oberfläche ein rotes Schild, und kein Durchgang startet. Mit ART, RawTherapee, darktable oder RapidRAW läuft es.</div>
-  <h3>Beim zweiten Mal schneller <span class="neu">Nächste Version</span></h3>
+  <h3>Beim zweiten Mal schneller</h3>
   <p>Purelapse merkt sich die Vorschaubilder und Messwerte eines Ordners. Wird derselbe Ordner wieder geöffnet, ist die Bildleiste in Sekunden da statt in Minuten. Geänderte oder neu dazugekommene Bilder liest Purelapse einzeln nach. Der Zwischenspeicher liegt im Cache des Rechners, nicht bei den Bildern – auch Bilder auf einer schreibgeschützten Speicherkarte lassen sich so merken.</p>
   <h3>Was Purelapse beim Laden prüft</h3>
   <ul>
@@ -143,7 +142,7 @@
   <p>Belichtungs- und ISO-Sprünge der Kamera erscheinen im Diagramm als Stufen – Purelapse glättet sie. Zur Kontrolle lassen sich unter <em>Weitere Kurven</em> die <b>Belichtung (EXIF)</b>, das <b>Intervall</b> und der <b>Sonnenstand</b> einblenden. Für den Sonnenstand Breiten- und Längengrad eintragen oder <em>GPS aus Bild</em> drücken; die Dämmerungsgrenzen (bürgerlich, nautisch, astronomisch) sind gute Stellen für Keyframes.</p>
   <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Bild folgt</span><code>05_holy_grail.png</code></div><figcaption>Holy Grail: Helligkeit, EXIF-Belichtung und Sonnenstand im Diagramm.</figcaption></figure>
   <h3>Nacht entfernen (24-Stunden-Zeitraffer)</h3>
-  <p><em>Zu dunkle Bilder auslassen</em> nimmt Bilder unterhalb einer Szenenhelligkeit aus dem Video (Vorgabe: 7 Blenden unter Tageslicht). Die Grenze steht als Linie im Diagramm und lässt sich dort verschieben; einzelne Scheinwerfer oder Wolken zerstückeln die Nacht nicht. Die Nacht wird weder gemessen noch entwickelt – nur ein Saum von zwölf Bildern an jedem Rand läuft mit, damit die Dämmerung stimmt. Bei einer durchlaufenden Nacht spart das den größten Teil der Arbeit <span class="neu">Nächste Version</span>.</p>
+  <p><em>Zu dunkle Bilder auslassen</em> nimmt Bilder unterhalb einer Szenenhelligkeit aus dem Video (Vorgabe: 7 Blenden unter Tageslicht). Die Grenze steht als Linie im Diagramm und lässt sich dort verschieben; einzelne Scheinwerfer oder Wolken zerstückeln die Nacht nicht. Die Nacht wird weder gemessen noch entwickelt – nur ein Saum von zwölf Bildern an jedem Rand läuft mit, damit die Dämmerung stimmt. Bei einer durchlaufenden Nacht spart das den größten Teil der Arbeit.</p>
   <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Bild folgt</span><code>06_nacht_entfernen.png</code></div><figcaption>Nacht entfernen: Grenzlinie und ausgelassene Nachtstrecken.</figcaption></figure>
   <div class="tip"><b>Faustregeln:</b> Normale Tagesserie: Gleichbleibend, 40–60 %. Sonnenuntergang: Sonnenuntergang, 50–70 %. Holy Grail mit Belichtungsstufen: Gleichbleibend oder die passende Richtung, 60–75 %. Mehr dazu unter <a href="#situationen">Situationen und Empfehlungen</a>.</div>
 </section>
@@ -166,7 +165,7 @@
   </ul>
   <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Bild folgt</span><code>09_echte_vorschau_puls.png</code></div><figcaption>Während die Engine rechnet: weichgezeichnete Näherung, pulsierender Hinweis.</figcaption></figure>
   <p>Welche Regler es gibt, hängt von der Engine ab: ART und RawTherapee alle; darktable alle außer Weißabgleich und Entrauschen; RapidRAW Kontrast, Lichter, Tiefen, Dynamik, Sättigung, Entrauschen; Lightroom über die XMP-Werte.</p>
-  <h3>Star Trails zwischen zwei Keyframes <span class="neu">Nächste Version</span></h3>
+  <h3>Star Trails zwischen zwei Keyframes</h3>
   <p>Der Zeitraffer läuft normal, ab einem Keyframe ziehen die Sterne <b>Spuren</b>, an einem zweiten hören sie auf – danach läuft das Video normal weiter. Ohne End-Keyframe bleiben die Spuren bis zum letzten Bild.</p>
   <ol>
     <li>Den Keyframe wählen, an dem die Spuren beginnen sollen, <em>Keyframe einstellen…</em> öffnen und im Kasten <b>Star Trails</b> „▶ Star Trails beginnen hier“ drücken. Art und Ausklingen wählen, OK.</li>
@@ -188,7 +187,7 @@
 </section>
 
 <section class="chapter" id="masken">
-  <h2>4 · Masken zwischen Keyframes führen <span class="neu">Nächste Version</span></h2>
+  <h2>4 · Masken zwischen Keyframes führen</h2>
   <p>Masken wirken nur auf einen Teil des Bildes – etwa ein Verlauf, der die Milchstraße hervorhebt, oder ein Kreis um den Mond. Der Himmel dreht sich aber während der Serie. Purelapse kann eine Maske deshalb von Keyframe zu Keyframe <b>mitwandern</b> lassen, statt sie in der Mitte zwischen zwei Keyframes springen zu lassen.</p>
   <h3>Gerade oder im Bogen</h3>
   <div class="zwei">
@@ -265,7 +264,7 @@
     <dt>⚡ Schnellvorschau</dt><dd>Ein grobes Video in Minuten aus den eingebetteten Kamerabildern, mit der Glättung aus dem Diagramm und dem gewählten Ausschnitt. Ideal, um Deflicker-Stärke und Lichtverlauf zu prüfen, bevor die Engine stundenlang rechnet.</dd>
     <dt>Vorschau (5 Bilder)</dt><dd>Entwickelt fünf über die Serie verteilte Bilder mit allen Einstellungen – zeigt Farben und Keyframes in echter Qualität.</dd>
     <dt>Rohfassung</dt><dd>Der Zeitraffer ganz ohne Bearbeitung, als Referenz.</dd>
-    <dt>Vergleichsvideo</dt><dd>Zwei fertige Videos nebeneinander, als geteiltes Bild oder mit <b>wandernder Grenze</b> <span class="neu">Nächste Version</span>: links bzw. oben Video A (meist die Rohfassung), rechts bzw. unten Video B (Purelapse). Die Grenze fährt links ↔ rechts, oben ↔ unten, diagonal oder kreist um die Bildmitte; Dauer einer Runde und Beschriftung beider Seiten sind einstellbar.</dd>
+    <dt>Vergleichsvideo</dt><dd>Zwei fertige Videos nebeneinander, als geteiltes Bild oder mit <b>wandernder Grenze</b>: links bzw. oben Video A (meist die Rohfassung), rechts bzw. unten Video B (Purelapse). Die Grenze fährt links ↔ rechts, oben ↔ unten, diagonal oder kreist um die Bildmitte; Dauer einer Runde und Beschriftung beider Seiten sind einstellbar.</dd>
   </dl>
   <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Bild folgt</span><code>15_vergleich_dialog_de.png</code></div><figcaption>Vergleichsvideo mit wandernder Grenze: Bewegung, Dauer, Beschriftung.</figcaption></figure>
   <figure class="shot-ph"><div class="ph-box"><span class="ph-label">Bild folgt</span><code>16_vergleich_bild.png</code></div><figcaption>Ein Bild aus dem Vergleichsvideo: links Rohfassung, rechts Purelapse.</figcaption></figure>

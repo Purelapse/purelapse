@@ -111,5 +111,48 @@ sp.schliessen()
 sieben, _, _ = einlesen()
 pruef(len(sieben) == 23, "nach einer kaputten Datei wird nicht neu gelesen")
 
+print("=== Aufraeumen nur im Hauptfaden ===")
+# Qt-Bedienelemente duerfen nur im Hauptfaden sterben. Pythons zyklischer
+# Mülleinsammler springt aber dort an, wo gerade viel erzeugt wird - auch
+# im Hintergrundlauf der Bildleiste. Loest er dort einen Ring mit einem
+# Dialog auf, steht danach in Qts Widget-Liste ein Zeiger ins Leere, und
+# das naechste Anwenden des Stilblatts stuerzt ohne Meldung ab.
+quelle = open(pm.__file__, encoding='utf-8').read()
+pruef("\nimport gc\n" in quelle, "gc ist eingebunden")
+teil = quelle.split("    def _muell_einsammeln")[1].split("\n    def ")[0]
+pruef("gc.disable()" in teil, "automatisches Einsammeln ist aus")
+pruef("self._muell_takt" in teil and "timeout.connect(gc.collect)" in teil
+      and ".start(" in teil, "ein Zeitgeber raeumt stattdessen im Hauptfaden auf")
+fenster = quelle.split("class MainWindow")[1]
+pruef("\n        self._muell_einsammeln()" in fenster,
+      "wird beim Aufbau des Fensters eingeschaltet - und zwar nicht in einem "
+      "try, das den Aufruf verschlucken koennte (dann waere es eingerueckt)")
+pruef("STAND = 2" in quelle, "der Aufbau des Zwischenspeichers hat eine neue Kennziffer")
+pruef('os.environ.get("PURELAPSE_OHNE_ZWISCHENSPEICHER")' in quelle,
+      "der Notausgang ohne Zwischenspeicher ist da")
+pruef("PURELAPSE_OHNE_NACHLADEN" not in quelle, "der Messschalter ist wieder draussen")
+# Was aus dem Zwischenspeicher kommt, geht geprueft an Qt
+pruef(quelle.count("kachel_gueltig(") >= 4, "jedes Bild wird vor dem QImage geprueft")
+pruef(pm.kachel_gueltig(np.zeros((4, 5, 3), np.uint8)) is True, "gutes Bild")
+pruef(pm.kachel_gueltig(np.zeros((4, 5), np.uint8)) is False, "zweidimensional: nein")
+pruef(pm.kachel_gueltig(np.zeros((4, 5, 4), np.uint8)) is False, "vier Kanaele: nein")
+pruef(pm.kachel_gueltig(np.zeros((4, 5, 3), np.float32)) is False, "falscher Typ: nein")
+pruef(pm.kachel_gueltig(np.zeros((0, 5, 3), np.uint8)) is False, "leer: nein")
+pruef(pm.kachel_gueltig(None) is False and pm.kachel_gueltig("x") is False,
+      "nichts und Unsinn: nein")
+pruef(pm.kachel_gueltig(np.zeros((4, 10, 3), np.uint8)[:, ::2]) is False,
+      "nicht zusammenhaengend: nein")
+
+print("=== Kacheln werden nicht verschachtelt gebaut ===")
+fertig = quelle.split("    def _on_image_ready")[1].split("\n    def ")[0]
+pruef("self._kachel_warte.append(" in fertig and "_kachel_bauen" not in fertig,
+      "das Signal reiht nur ein, es baut nicht")
+ab = quelle.split("    def _kacheln_abarbeiten")[1].split("\n    def ")[0]
+pruef("_kachel_bauen" in ab and "_thema_laeuft" in ab,
+      "gebaut wird aus dem Zeitgeber, und nicht waehrend das Stilblatt laeuft")
+thema = quelle.split("    def _apply_theme")[1].split("\n    def ")[0]
+pruef("self._thema_laeuft = True" in thema and "finally:" in thema,
+      "die Markierung wird gesetzt und sicher wieder geloescht")
+
 print(f"\n{OK} Pruefungen bestanden, {FEHL} fehlgeschlagen")
 sys.exit(1 if FEHL else 0)

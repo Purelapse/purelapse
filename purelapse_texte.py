@@ -140,6 +140,7 @@ TRANSLATIONS = {
     "Restflackern": "Residual flicker",
     "Diagnose-Modus (Protokolldateien schreiben)": "Diagnostic mode (write log files)",
     "16-Bit-Zwischenbilder (TIFF)": "16-bit intermediate images (TIFF)",
+    "Zusätzlich fürs Telefon (1080p, 30 fps)": "Also a version for the phone (1080p, 30 fps)",
     "JPG (Direkt-Workflow)": "JPG (direct workflow)",
     "NEF / RAW (RAW-Workflow)": "NEF / RAW (RAW workflow)",
     " Durchsuchen…": " Browse…",
@@ -319,6 +320,14 @@ TRANSLATIONS = {
                "purelapse_arp_check.log und purelapse_art.log.\n\n"
                "Nur fuer die Fehlersuche gedacht. Im Normalbetrieb aus lassen -\n"
                "Warnungen erscheinen ohnehin im Log-Fenster.",
+    "TT_TELEFON": "Legt neben das fertige Video eine zweite, kleine Fassung mit\n"
+                  "\"_Telefon\" im Namen - gleiche Laenge, gleicher Bildausschnitt,\n"
+                  "aber hoechstens 1080p, 30 Bilder je Sekunde und H.264.\n\n"
+                  "Das spielt jedes Telefon ab, und Dienste wie WhatsApp rechnen\n"
+                  "am wenigsten daran herum. Aus 1,3 GB werden so meist 80 bis\n"
+                  "200 MB.\n\n"
+                  "Das Hauptvideo bleibt unveraendert; die Umwandlung laeuft erst,\n"
+                  "wenn es fertig ist, und dauert ein paar Minuten.",
     "TT_TIFF16": "Die Engine entwickelt in Pass 2 nach 16-Bit-TIFF statt nach JPG, und\n"
                  "das Video wird durchgehend in 16 Bit gerechnet. Feine Verlaeufe im\n"
                  "Himmel bleiben dadurch frei von Stufen - vor allem zusammen mit\n"
@@ -481,6 +490,13 @@ TRANSLATIONS_TT_EN = {
                "purelapse_arp_check.log and purelapse_art.log.\n\n"
                "Meant for troubleshooting only. Leave it off in normal use -\n"
                "warnings appear in the log window anyway.",
+    "TT_TELEFON": "Puts a second, small version next to the finished video, with\n"
+                  "\"_Telefon\" in its name - same length, same framing, but at most\n"
+                  "1080p, 30 frames per second and H.264.\n\n"
+                  "Every phone plays that, and services such as WhatsApp recompress\n"
+                  "it the least. 1.3 GB usually becomes 80 to 200 MB.\n\n"
+                  "The main video stays as it is; the conversion starts once it is\n"
+                  "done and takes a few minutes.",
     "TT_TIFF16": "In pass 2 the engine develops to 16-bit TIFF instead of JPG, and the\n"
                  "video is computed in 16 bit throughout. Fine gradients in the sky\n"
                  "stay free of banding - especially together with HEVC 10 bit or ProRes.\n\n"
