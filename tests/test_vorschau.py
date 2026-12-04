@@ -125,7 +125,7 @@ pruef("getattr(QtCore, 'PRUEFSTAND', False)" in teil,
       "im Pruefstand bleibt es an - dort laeuft keine Ereignisschleife, die aufraeumt")
 import gc as _gc
 pruef(_gc.isenabled(), "und genau das gilt hier gerade")
-pruef("self._muell_takt" in teil and "timeout.connect(gc.collect)" in teil
+pruef("self._muell_takt" in teil and "timeout.connect(self._muell_runde_laufen)" in teil
       and ".start(" in teil, "ein Zeitgeber raeumt stattdessen im Hauptfaden auf")
 fenster = quelle.split("class MainWindow")[1]
 pruef("\n        self._muell_einsammeln()" in fenster,

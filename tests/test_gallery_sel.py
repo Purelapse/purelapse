@@ -204,8 +204,24 @@ pruef(bau.index("zeile = len(self.tiles)") < bau.index("self.tiles.append("),
 print("=== 4. Sichtbare Auswahl ===")
 st = schnitt(src, "    def _style_tile", "    def _markiere_auswahl")
 pruef("ausgewaehlt=False" in st, "_style_tile kennt keinen Auswahlzustand")
-pruef("t['sel']" in st, "die Auswahl bekommt keinen eigenen Hintergrund")
-pruef("t['accent']" in st, "die Auswahl bekommt keinen eigenen Rahmen")
+# Die Farben stehen im Stilblatt der Anwendung, die Kachel traegt nur zwei
+# Eigenschaften - tausend eigene Stilblaetter machten jeden Schrittwechsel zaeh.
+pruef("setProperty('kf'" in st and "setProperty('sel'" in st,
+      "_style_tile setzt die beiden Eigenschaften")
+pruef("setStyleSheet" not in st, "eine Kachel bekommt kein eigenes Stilblatt mehr")
+pruef("unpolish" in st and "polish" in st, "die eine Kachel wird neu eingefaerbt")
+import importlib.util as _iu
+_sp = _iu.spec_from_file_location("_pd", f"{BASIS}/purelapse_design.py")
+_pd = _iu.module_from_spec(_sp); _sp.loader.exec_module(_pd)
+blatt = _pd.build_stylesheet(_pd.thema_mit_schritt("dark", "load"))
+t_dark = _pd.thema_mit_schritt("dark", "load")
+pruef('QWidget#tile[sel="true"]' in blatt and t_dark['sel'] in blatt,
+      "die Auswahl bekommt keinen eigenen Hintergrund")
+pruef(t_dark['accent'] in blatt.split('QWidget#tile[sel="true"]')[1][:120],
+      "die Auswahl bekommt keinen eigenen Rahmen")
+pruef('QWidget#tile[kf="true"]' in blatt
+      and t_dark['curves']['kf'] in blatt.split('QWidget#tile[kf="true"]')[1][:80],
+      "Keyframes bekommen keinen farbigen Rahmen")
 ma = schnitt(src, "    def _markiere_auswahl", "    def _row_of_widget")
 pruef("{vorher, row}" in ma,
       "es werden nicht genau die beiden betroffenen Kacheln umgefaerbt")

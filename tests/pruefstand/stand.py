@@ -29,7 +29,23 @@ os.environ["LOCALAPPDATA"] = os.path.join(HEIM, "AppData")
 # Basisprofile frueherer Laeufe weg: sie stammen von der nachgebauten
 # Engine, wie sie DAMALS war. Kennt die heutige ein Werkzeug mehr, fehlte
 # es sonst im Profil, und die Pruefung liefe gegen einen alten Stand.
-import glob as _glob, json as _json
+import glob as _glob, json as _json, io
+# Gemerkte Start- und Endbilder weg: Purelapse haelt sie je Ordner in der
+# Konfiguration fest. Setzt eine Pruefung einen Bereich, fand ihn der
+# naechste Lauf im selben Pruefordner wieder vor und arbeitete nur noch
+# mit einem Teil der Bilder - der Lauf war nicht wiederholbar.
+for _konf in (os.path.join(HEIM, ".config", "purelapse", "purelapse.json"),
+              os.path.join(HEIM, "AppData", "Purelapse", "purelapse.json")):
+    try:
+        _d = _json.load(io.open(_konf, encoding="utf-8")) if os.path.exists(_konf) else None
+    except Exception:
+        _d = None
+    if isinstance(_d, dict) and _d.pop("bereiche", None) is not None:
+        try:
+            io.open(_konf, "w", encoding="utf-8").write(_json.dumps(_d, indent=1))
+        except Exception:
+            pass
+
 for _alt in _glob.glob(os.path.join(HEIM, ".local", "share", "purelapse", "basis_*")):
     try:
         os.remove(_alt)

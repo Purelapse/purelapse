@@ -165,7 +165,7 @@ pe.set_engine('art')
 e = lauf(parameter(ol, dl, raw_mode='pass1', make_video=False, art_cli_path=ART_CLI, engine='art', diag=True))
 pruef(e.ok(), f"ART Pass 1: {meld(e)[:100]}")
 d = pe.read_arp_dict(pe.sidecar(dl[25])); d.setdefault('General', {})['Rank'] = '5'
-pruef(len(pe.quick_available(d)[0]) == len(pe.QUICK_CONTROLS) and pe.hl_verfuegbar(d),
+pruef(len(pe.quick_available(d)[0]) == len(pe.quick_defs('art')) and pe.hl_verfuegbar(d),
       f"ART-Profil: Regler fehlen: {[x['id'] for x in pe.quick_available(d)[1]]}")
 pe.quick_apply(d, {'saturation': 18, 'wb_temp': 6200}); pe.hl_schreiben(d, "Color")
 pe.write_arp_dict(pe.sidecar(dl[25]), d)
@@ -238,7 +238,7 @@ pruef(any("freiwillig" in x for a, t, x in _basis.PROTOKOLL[n0:]), "Abschlussmel
 f._set_folder(os_); f.list_widget.setCurrentRow(20)
 pruef(f.btn_kf_edit.isEnabled(), "'Keyframe einstellen' ist gesperrt")
 def bedienen(dlg):
-    pruef(len(dlg.regler) == len(pe.QUICK_CONTROLS) and dlg.cmb_hl is not None,
+    pruef(len(dlg.regler) == len(pe.quick_defs()) and dlg.cmb_hl is not None,
           f"Dialog unvollstaendig: {sorted(dlg.regler)}")
     for kid, wert in (('saturation', 22), ('wb_temp', 6400)):
         chk, sl, lbl, d = dlg.regler[kid]; chk.setChecked(True); sl.setValue(wert)
@@ -304,15 +304,25 @@ app = QtWidgets.QApplication.instance()
 f.rb_raw.setChecked(True)
 for thema in ('dark', 'light'):
     f._apply_theme(thema)
+    vorher_stil = app._style
     gesehen = []
     for key in pm.MainWindow.STEPS:
         f._go_step(key)
         t = f._farben()
         gesehen.append(t['accent'])
         pruef(t['accent'] == pm.THEMES[thema]['steps'][key], f"{thema}/{key}: falsche Farbe")
-        pruef(f"QPushButton#primary {{ background: {t['accent']}" in app._style,
-              f"{thema}/{key}: der Hauptknopf traegt die Schrittfarbe nicht")
-        pruef(f"QFrame#stepline {{ background: {t['accent']}" in app._style, f"{thema}/{key}: Streifen")
+        # Die Bedienelemente bleiben neutral: Das Stilblatt der Anwendung
+        # neu zu setzen faerbt jedes Element neu ein und machte den
+        # Schrittwechsel bei tausend Kacheln zaeh. Die Schrittfarbe tragen
+        # die Registerkarten oben und die Farbspur links - beide gezeichnet.
+        pruef(f"QPushButton#primary {{ background: {pm.THEMES[thema]['accent']}" in app._style,
+              f"{thema}/{key}: der Hauptknopf ist nicht neutral")
+        pruef(app._style == vorher_stil,
+              f"{thema}/{key}: das Stilblatt wurde beim Schrittwechsel neu gesetzt")
+        pruef(any(s[0] == key and s[2] > 1.0 for s in f.farbspur.segmente),
+              f"{thema}/{key}: die Farbspur hebt den Schritt nicht hervor")
+        pruef(f.schritt_karten.aktiv == key,
+              f"{thema}/{key}: die Registerkarte steht nicht auf dem Schritt")
         pruef(pm.kontrast(t['accent'], t['accent_text']) >= 4.5,
               f"{thema}/{key}: Knopfschrift zu kontrastarm ({pm.kontrast(t['accent'], t['accent_text']):.1f})")
         pruef(pm.kontrast(t['accent'], t['panel']) >= 4.0,
@@ -455,6 +465,39 @@ w.__dict__.pop('_mess_merker', None)
 r4 = w._measure_and_correct(jp, db, apply_correction=False)
 pruef(r3[0] == r4[0], f"mit Merker {r3[0]!r}, ohne {r4[0]!r} - das muss gleich sein")
 print(f"   Messungen: {n1} / {n2} / {n3}")
+
+print("\n=== Engine nach einem Auftrag ===")
+# Die Engine gilt modulweit. Stellt der Arbeitsfaden sie auf die seines
+# Auftrags um und legt sie nicht zurueck, sucht die Oberflaeche danach die
+# Profile der falschen Engine: Bei RapidRAW stehen die Keyframe-Sterne in
+# der .rrdata, mit ART wird daneben eine .arp erwartet - die Keyframes
+# verschwinden aus der Bildleiste und oben rechts steht die falsche Engine.
+pe.set_engine('rr')
+wq = pm.Worker({'engine': 'art'})
+wq._run = lambda: None
+wq.run()
+pruef(pe.engine_key() == 'rr', f"Auftrag laesst die Engine auf {pe.engine_key()!r} stehen")
+# Ein Auftrag ohne Engine-Angabe darf nicht auf ART zurueckfallen
+pe.set_engine('rr')
+wq2 = pm.Worker({})
+gesehen = []
+def _merk():
+    gesehen.append(pe.engine_key())
+wq2._run = _merk
+wq2.run()
+pruef(gesehen == ['rr'], f"Auftrag ohne Angabe arbeitet mit {gesehen!r} statt 'rr'")
+pruef(pe.engine_key() == 'rr', "Engine nach dem Auftrag ohne Angabe verbogen")
+# Und auch ein Absturz im Auftrag darf sie nicht stehen lassen
+pe.set_engine('rr')
+wq3 = pm.Worker({'engine': 'dt'})
+def _kracht():
+    raise RuntimeError("Abbruch")
+wq3._run = _kracht
+try:
+    wq3.run()
+except RuntimeError:
+    pass
+pruef(pe.engine_key() == 'rr', "nach einem Fehler im Auftrag bleibt die Engine verbogen")
 
 print(f"\n{'='*52}\n{ok_n} Pruefungen bestanden, {fail_n} fehlgeschlagen")
 sys.exit(1 if fail_n else 0)

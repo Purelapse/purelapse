@@ -636,6 +636,15 @@ def build_stylesheet(t):
        unten im Streifen, beim aktiven mitten in der Karte. */
     /* Der Text beginnt hinter dem Schwung der Lasche - in jedem Zustand
        an derselben Stelle, damit er beim Wechsel nicht springt. */
+    /* Kacheln der Bildleiste: ueber Eigenschaften statt ueber ein eigenes
+       Stilblatt je Kachel. Tausend eigene Stilblaetter muss Qt bei jeder
+       Aenderung einzeln neu aufbauen - das ist der Grund, warum ein
+       Schrittwechsel bei langen Serien zaeh wurde. */
+    QWidget#tile {{ border: 2px solid transparent; border-radius: 6px; }}
+    QWidget#tile[kf="true"] {{ border-color: {t['curves']['kf']}; }}
+    QWidget#tile[sel="true"] {{ border-color: {t['accent']}; background: {t['sel']}; }}
+    QWidget#tile[kf="true"][sel="true"] {{ border-color: {t['curves']['kf']};
+                                           background: {t['sel']}; }}
     QPushButton#step {{ background: transparent; color: {t['dim']};
                         border: none; text-align: left;
                         padding: 8px 12px 8px {KARTE_TEXT}px; }}
@@ -701,6 +710,9 @@ def build_stylesheet(t):
     QFrame#statuscard {{ background: {t['panel']}; border: 1px solid {t['border']};
                          border-radius: 4px; }}
     QWidget#ladeschirm {{ background: rgba(0, 0, 0, 150); }}
+    QLabel#ergebnis {{ font-size: 16px; color: {t['text']}; }}
+    QLabel#ergebnisneben {{ font-size: 13px; color: {t['dim']}; }}
+    QLabel#ergebnisdetail {{ font-size: 11px; color: {t['faint']}; }}
     QLabel#statustitel {{ font-size: 14px; font-weight: bold; color: {t['text']}; }}
     QLabel#statuszeit {{ color: {t['dim']}; }}
     QLabel#prozent {{ font-weight: bold; color: {t['text']}; }}
@@ -738,6 +750,20 @@ def build_stylesheet(t):
     QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
     QScrollArea {{ background: transparent; border: none; }}
     QSplitter::handle {{ background: {t['border']}; }}
+    /* Der waagerechte Griff zwischen Arbeitsflaeche und unterem Block
+       muss als Griff zu erkennen sein: eine Linie, die unter dem Zeiger
+       die Akzentfarbe annimmt. */
+    QSplitter#hochteiler::handle:vertical {{ background: {t['border2']};
+                                             height: 2px; margin: 3px 60px;
+                                             border-radius: 1px; }}
+    QSplitter#hochteiler::handle:vertical:hover {{ background: {t['accent']}; }}
+    /* Zweitrangig, aber wichtig: Rahmen und Schrift in der Akzentfarbe,
+       ohne Fuellung - der Hauptknopf bleibt der einzige volle Farbfleck. */
+    QPushButton#zweitrang {{ background: transparent; color: {t['accent']};
+                             border: 1px solid {t['accent']}; }}
+    QPushButton#zweitrang:hover {{ background: {t['hover']}; }}
+    QPushButton#zweitrang:disabled {{ color: {t['faint']};
+                                      border-color: {t['border2']}; }}
     QToolTip {{ background: {t['panel2']}; color: {t['text']};
                 border: 1px solid {t['border2']}; padding: 5px; }}
     QDialog {{ background: {t['bg']}; }}

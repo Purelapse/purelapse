@@ -273,7 +273,8 @@ pruef("os.path.exists(sc)" in src, "Keyframes ohne Profil landen in der Liste")
 print("=== 11. Keyframe-Marken im Diagramm ===")
 pruef("def _kf_linie" in src, "keine eigene Methode fuer die Marke")
 kl = schnitt(src, "    def _kf_linie", "    def _setze_symbole")
-pruef("stift(farbe, 2" in kl, "die Marke ist weiterhin nur ein Pixel breit")
+pruef("stift(blass(farbe, 0.32), 2)" in kl,
+      "die Marke ist weiterhin nur ein Pixel breit oder nicht mehr durchscheinend")
 pruef('label="★"' in kl, "kein Stern am oberen Rand")
 pruef("'position': 0.96" in kl, "der Stern sitzt nicht oben")
 pruef("setDefaultPadding(0.02)" in src,

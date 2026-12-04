@@ -240,4 +240,133 @@ g._apply_language('en'); g.rb_raw.setChecked(True); g.cmb_engine.setCurrentIndex
 pruef("Darktable" in g.btn_engine.text() and ("missing" in g.btn_engine.text() or g.btn_engine.text().startswith("Engine:")),
       f"englisch/darktable: {g.btn_engine.text()}")
 g._apply_language('de')
+print("=== Das Schild zeigt die eingestellte Engine ===")
+# Es wurde bisher nur nebenbei beim Einfaerben der Oberflaeche nachgezogen.
+# Seit der Schrittwechsel die Oberflaeche nicht mehr neu einfaerbt, blieb
+# dort sonst die alte Engine stehen.
+f_eng = pm.MainWindow()
+f_eng.rb_raw.setChecked(True)
+for key in ('rt', 'art', 'dt'):
+    f_eng.cmb_engine.setCurrentIndex(pm.ENGINE_REIHE.index(key))
+    pruef(pm.engine_key() == key, f"Engine steht nicht auf {key}")
+    schild = f_eng.btn_engine.text()
+    pruef(pm.ENGINES[key]['label'] in schild,
+          f"Schild zeigt '{schild}' statt {pm.ENGINES[key]['label']}")
+wechsel = open(pm.__file__, encoding='utf-8').read().split(
+    "    def _on_engine_changed")[1].split("\n    def ")[0]
+pruef("self._engine_anzeigen()" in wechsel,
+      "der Engine-Wechsel zieht das Schild nicht nach")
+
+print("=== Aktionsleiste, Teiler und Kurvenstil ===")
+fa = pm.MainWindow()
+# Der untere Block haengt in einem senkrechten Teiler: Arbeitsflaeche oben,
+# Aktionen, Status und Protokoll unten. Ohne den liess sich die Hoehe des
+# Protokolls nicht aendern - es bekam immer genau die Hoehe der
+# Statuskarte daneben.
+pruef(fa.teiler_hoch.count() == 2, f"Teiler hat {fa.teiler_hoch.count()} statt zwei Teile")
+pruef(fa.splitter.parentWidget() is not None, "der waagerechte Teiler haengt nicht im senkrechten")
+pruef(fa.box_actions.parentWidget() is fa.unten_w,
+      "die Aktionsleiste liegt nicht im unteren Teil")
+pruef(fa.txt_log.parentWidget() is not None, "das Protokoll haengt nicht im Layout")
+# Ziehen lohnt nur bei offenem Protokoll - sonst bliebe eine leere Flaeche.
+fa.btn_log.setChecked(False); fa._on_log_toggled(False)
+zu = fa.unten_w.maximumHeight()
+fa.btn_log.setChecked(True); fa._on_log_toggled(True)
+pruef(fa.unten_w.maximumHeight() > zu,
+      f"bei offenem Protokoll bleibt die Hoehe gedeckelt ({zu} -> {fa.unten_w.maximumHeight()})")
+# Nach unten ist die Hoehe festgenagelt: Sonst drueckt der Teiler den Block
+# zusammen, die Zeilen brechen um und die Knopfreihe klebt an der Unterkante.
+zieh = open(pm.__file__, encoding='utf-8').read().split(
+    "    def _unten_ziehbar")[1].split("\n    def ")[0]
+pruef("setMinimumHeight(noetig)" in zieh,
+      "der untere Block darf zusammengedrueckt werden")
+pruef(fa.unten_w.minimumHeight() >= 1, "es ist gar keine Mindesthoehe gesetzt")
+# Die Untergrenze muss an den Karten selbst haengen: Haengt sie nur am
+# Block darum, gibt der Teiler nach unten weiter, bis die Phasenkaesten
+# zu einem blauen Streifen zusammenfallen.
+pruef("for karte in (self.box_actions, self.status_card):" in zieh,
+      "Aktionsleiste und Statuskarte haben keine eigene Untergrenze")
+pruef(zieh.count("setMinimumHeight(0)") >= 2,
+      "die Untergrenze wird vor dem Messen nicht zurueckgesetzt und waechst dann immer weiter")
+zeig = open(pm.__file__, encoding='utf-8').read().split(
+    "    def _ablauf_zeigen")[1].split("\n    def ")[0]
+pruef("self._unten_ziehbar()" in zeig,
+      "mit den Phasenkaesten waechst die Statuskarte, die Untergrenze aber nicht")
+pruef(hasattr(fa, '_unten_einpassen'), "niemand passt den Block beim Start ein")
+setz = open(pm.__file__, encoding='utf-8').read().split(
+    "    def _summary_setzen")[1].split("\n    def ")[0]
+pruef("self._unten_ziehbar()" in setz,
+      "nach neuem Text wird die noetige Hoehe nicht nachgemessen")
+# Die Ueberschrift legt sich in die Breite, statt mitten im Fenster
+# umzubrechen - Qt schaetzt die Zeilenbreite sonst viel zu knapp.
+bau = open(pm.__file__, encoding='utf-8').read()
+kopf = bau.split('self.lbl_summary.setObjectName("ergebnis")')[1][:600]
+pruef("setWordWrap(False)" in kopf, "die Ueberschrift bricht weiterhin um")
+# Drei Zeilen statt einer Textwand
+fa._summary_setzen("1007 Bilder → 34 s Video", "1080p  ·  30 fps", "H.264  ·  Ziel: x")
+pruef(fa.lbl_summary.text().endswith("Video") and fa.lbl_summary_neben.isVisible()
+      and fa.lbl_details.isVisible(), "die drei Zeilen der Zusammenfassung fehlen")
+pruef("1080p" in fa.zusammenfassung() and "H.264" in fa.zusammenfassung(),
+      f"zusammenfassung() liefert nicht alles: {fa.zusammenfassung()}")
+fa._summary_setzen("Noch keine Bilder geladen.", "", "")
+pruef(not fa.lbl_details.isVisible() and not fa.lbl_summary_neben.isVisible(),
+      "leere Zeilen bleiben stehen und schieben die Knopfreihe hin und her")
+# Der Ordner-Knopf ist hervorgehoben, Abbrechen zeigt sich nur im Lauf,
+# die Warteschlange zum Oeffnen sitzt im Menue.
+pruef(fa.btn_open_dir.objectName() == "zweitrang", "der Ordner-Knopf ist nicht hervorgehoben")
+qss = pm.build_stylesheet(pm.THEMES['dark'])
+pruef("QPushButton#zweitrang" in qss and pm.THEMES['dark']['accent'] in qss,
+      "das Stilblatt kennt den hervorgehobenen Knopf nicht")
+pruef("QSplitter#hochteiler::handle" in qss, "der Griff des Teilers ist nicht gestaltet")
+pruef(not fa.btn_cancel.isVisible(), "Abbrechen steht herum, obwohl nichts laeuft")
+pruef(getattr(fa.btn_queue_open, 'text', None) is not None
+      and not isinstance(fa.btn_queue_open, pm.QtWidgets.QPushButton),
+      "Warteschlange… ist noch ein Knopf in der Reihe")
+# Kurvenstil: Band unter der Messkurve, Schein unter der Zielkurve
+pruef(hasattr(fa, 'plot_band') and hasattr(fa, 'plot_schein'),
+      "Band und Schein fehlen im Diagramm")
+quelle = open(pm.__file__, encoding='utf-8').read()
+pruef(quelle.index("self.plot_band = ") < quelle.index("self.plot_raw = ")
+      and quelle.index("self.plot_schein = ") < quelle.index("self.plot_smooth = "),
+      "Band und Schein werden ueber ihren Kurven gezeichnet")
+pruef("blass(" in quelle.split("def _apply_theme")[1][:4000],
+      "das Farbschema setzt die durchscheinenden Stifte nicht")
+
+print("=== Fenster merkt sich seinen Stand ===")
+# Beim Beenden wird festgehalten, wie das Fenster stand; beim naechsten
+# Start kommt es genauso wieder. Gemerkt wird die Groesse im nicht
+# maximierten Zustand - ein maximiertes Fenster meldet die Masse des
+# Bildschirms, und beim Verkleinern waere es wieder bildschirmgross.
+fw = pm.MainWindow()
+fw.closeEvent(type('Zu', (), {'accept': lambda s: None})())
+stand = pe.konfig_lesen('fenster', standard=None)
+pruef(isinstance(stand, dict), f"nichts gemerkt: {stand!r}")
+for schluessel in ('breite', 'hoehe', 'x', 'y', 'voll', 'teiler_quer',
+                   'teiler_hoch', 'protokoll'):
+    pruef(schluessel in stand, f"'{schluessel}' wird nicht gemerkt")
+merk = open(pm.__file__, encoding='utf-8').read().split(
+    "    def _fenster_merken")[1].split("\n    def ")[0]
+pruef("self.normalGeometry()" in merk and "isMaximized()" in merk,
+      "die Groesse wird im maximierten Zustand gemerkt")
+# Wiederherstellen: nur, was gross genug und auf einem Bildschirm ist
+pe.konfig_setzen('fenster', {'x': 40, 'y': 30, 'breite': 1280, 'hoehe': 720,
+                             'voll': False, 'protokoll': True,
+                             'teiler_quer': [300, 900], 'teiler_hoch': [600, 220]})
+fw2 = pm.MainWindow()
+pruef((fw2.width(), fw2.height()) == (1280, 720),
+      f"gemerkte Groesse nicht uebernommen: {fw2.width()}x{fw2.height()}")
+pruef(fw2.txt_log.isVisible(), "das Protokoll kommt nicht so wieder, wie es war")
+herst = open(pm.__file__, encoding='utf-8').read().split(
+    "    def _fenster_herstellen")[1].split("\n    def ")[0]
+pruef("availableGeometry" in herst,
+      "ein Fenster vom abgezogenen zweiten Monitor landet unerreichbar im Nichts")
+pruef("breite >= 900 and hoehe >= 560" in herst,
+      "eine unsinnig kleine gemerkte Groesse wird uebernommen")
+pruef("self._fenster_stand" in open(pm.__file__, encoding='utf-8').read().split(
+      "    def _unten_einpassen")[1].split("\n    def ")[0],
+      "das Einpassen beim Start ueberschreibt die gemerkte Aufteilung")
+pe.konfig_setzen('fenster', {'breite': 10, 'hoehe': 10})
+fw3 = pm.MainWindow()
+pruef(fw3.width() >= 900, f"winzige gemerkte Groesse uebernommen: {fw3.width()}")
+
 print(f"{OK} Pruefungen bestanden, {FEHL} fehlgeschlagen")

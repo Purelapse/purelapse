@@ -995,6 +995,18 @@ QUICK_CONTROLS = [
          einheit=" K",  dezimal=0, ui_min=2000,  ui_max=12000, schritt=50),
     dict(id='wb_green',   de="Gruenabgleich",   en="Green balance",
          einheit="",    dezimal=3, ui_min=0.6,   ui_max=1.8,   schritt=0.005),
+    # RapidRAW regelt den Weissabgleich relativ zum Wert der Kamera, nicht
+    # in Kelvin: eine Einheit sind 1,5 Mired (src/utils/whiteBalance.ts,
+    # MIRED_PER_RELATIVE_UNIT), die Toenung 1,5 Einheiten. Die absolute
+    # Kelvin-Angabe liegt dort in einem eigenen Feld, das RapidRAW nur in
+    # seiner Kelvin-Ansicht fuellt - sie haengt also an einer Einstellung
+    # des Programms und laesst sich zwischen zwei Keyframes nicht
+    # ueberblenden. Diese beiden Regler wirken immer.
+    dict(id='wb_rel',     de="Farbtemperatur (relativ)",
+         en="Colour temperature (relative)",
+         einheit="",    dezimal=0, ui_min=-100,  ui_max=100,   schritt=1),
+    dict(id='wb_tint',   de="Toenung Gruen/Magenta", en="Tint green/magenta",
+         einheit="",    dezimal=0, ui_min=-100,  ui_max=100,   schritt=1),
     dict(id='brightness', de="Helligkeit",      en="Brightness",
          einheit="",    dezimal=0, ui_min=-100,  ui_max=100,   schritt=1),
     dict(id='contrast',   de="Kontrast",        en="Contrast",
@@ -1093,9 +1105,12 @@ QUICK_KEYS = {
     },
     # RapidRAW: Regler unter "adjustments" (src/utils/defaultAdjustments.json,
     # Bereiche aus src/components/adjustments/*.tsx). Lichter: 0..100
-    # abdunkeln = highlights 0..-100. Farbtemperatur (dort ein relativer
-    # Regler, keine Kelvin), Helligkeit und Schaerfe (andere Skalen) fehlen.
+    # abdunkeln = highlights 0..-100. Der Weissabgleich laeuft relativ
+    # (wb_rel/wb_tint statt Kelvin), Helligkeit und Schaerfe (andere
+    # Skalen) fehlen.
     'rr': {
+        'wb_rel':     ('rr', 'temperature',         -100, 100, 0),
+        'wb_tint':    ('rr', 'tint',                -100, 100, 0),
         'contrast':   ('rr', 'contrast',            -100, 100, 0),
         'highlights': ('rr', 'highlights',          0,    100, 0, -1.0),
         'shadows':    ('rr', 'shadows',             0,    100, 0),
@@ -1756,11 +1771,64 @@ def bootstrap_arp_template_ini(art_cli_path, sample_image):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# Gemerkte Antworten von check_is_keyframe, nach Datei und ihrem Stand.
+# Die Frage "ist das ein Keyframe?" wird sehr oft gestellt - bei jedem Klick
+# auf einen Stern einmal je Bild der Serie. Ohne Gedaechtnis waeren das
+# tausende Dateien lesen und auswerten, und die Oberflaeche steht so lange.
+# Gemerkt wird mit dem Stand der beteiligten Dateien (Zeit und Groesse):
+# aendert eine sich - auch von aussen, etwa durch die Engine -, wird neu
+# gelesen.
+_KF_SPEICHER = {}
+_KF_GRENZE = 200000
+
+
+def _kf_dateien(arp_path):
+    """Die Dateien, aus denen check_is_keyframe seine Antwort nimmt."""
+    img_path = arp_path
+    for _cfg in ENGINES.values():
+        if _cfg['ext'] != '.xmp' and arp_path.lower().endswith(_cfg['ext']):
+            img_path = arp_path[:-len(_cfg['ext'])]
+            break
+    base_path = os.path.splitext(img_path)[0]
+    return (arp_path, f"{img_path}.xmp", f"{img_path}.XMP",
+            f"{base_path}.xmp", f"{base_path}.XMP")
+
+
+def _kf_stand(arp_path):
+    """Stand dieser Dateien - Zeit und Groesse, oder None, wo es sie nicht
+    gibt. Ein stat je Datei ist um ein Vielfaches billiger als lesen."""
+    stand = []
+    for p in _kf_dateien(arp_path):
+        try:
+            s = os.stat(p)
+            stand.append((s.st_mtime_ns, s.st_size))
+        except OSError:
+            stand.append(None)
+    return tuple(stand)
+
+
 def check_is_keyframe(arp_path):
     """
     Ein Bild gilt als Keyframe, wenn es 5 Sterne (Rating) traegt.
     Funktioniert unveraendert fuer alle drei Engines.
+
+    Die Antwort wird gemerkt, solange die beteiligten Dateien unveraendert
+    sind (siehe _KF_SPEICHER).
     """
+    schluessel = (ENGINE, arp_path)
+    stand = _kf_stand(arp_path)
+    gemerkt = _KF_SPEICHER.get(schluessel)
+    if gemerkt is not None and gemerkt[0] == stand:
+        return gemerkt[1]
+    antwort = _check_is_keyframe(arp_path)
+    if len(_KF_SPEICHER) > _KF_GRENZE:
+        _KF_SPEICHER.clear()
+    _KF_SPEICHER[schluessel] = (stand, antwort)
+    return antwort
+
+
+def _check_is_keyframe(arp_path):
+    """Die eigentliche Arbeit - siehe check_is_keyframe."""
     # Die Endung JEDER Engine abschneiden, nicht nur .arp - sonst wird bei
     # RawTherapee nach "BILD.NEF.pp3.xmp" gesucht.
     if ENGINE == 'rr':

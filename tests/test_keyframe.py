@@ -126,9 +126,9 @@ pruef("'CustomTemp' if force_custom" not in eng_src,
       "fest verdrahtetes CustomTemp noch in der Interpolation")
 pruef("eng('wb_custom')" in eng_src, "Interpolation fragt die Engine nicht")
 
-pruef(len(pe.QUICK_CONTROLS) == 11, "elf Regler erwartet")
+pruef(len(pe.QUICK_CONTROLS) == 13, f"dreizehn Regler erwartet, {len(pe.QUICK_CONTROLS)} vorhanden")
 ids = [c['id'] for c in pe.QUICK_CONTROLS]
-pruef(len(set(ids)) == 11, "Regler-Kennungen nicht eindeutig")
+pruef(len(set(ids)) == len(ids), "Regler-Kennungen nicht eindeutig")
 for gewuenscht in ('wb_temp', 'brightness', 'saturation', 'sharpen',
                    'denoise_l', 'contrast'):
     pruef(gewuenscht in ids, f"Regler {gewuenscht} fehlt")

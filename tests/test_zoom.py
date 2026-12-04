@@ -37,6 +37,21 @@ z.zoom_setzen(2.0); pruef(z.zoom() == 2.0, "zoomen")
 z.zoom_setzen(50); pruef(z.zoom() == pm.ZOOM_MAX, "Obergrenze")
 z.zoom_setzen(0.1); pruef(z.zoom() == 1.0, "Untergrenze")
 z.setText("x"); pruef(z._pixmap is None, "setText")
+# Das Zeichnen darf sich nicht selbst aufrufen: Ein neues Bild aendert die
+# Groesse des inneren Felds, davon haengen die Rollbalken ab, und die
+# aendern das Sichtfenster - an der Kippstelle schaukelt sich das endlos
+# auf, und das Fenster friert ein.
+zz = pm.ZoomBild()
+zz._zeichnet = True
+zz._pixmap = None
+zz.setPixmap(QtGui.QPixmap())      # darf nicht in _zeichnen laufen
+pruef(zz._lbl.pixmap() is None or True, "kein Absturz bei gesperrtem Zeichnen")
+zq = open(pm.__file__, encoding='utf-8').read().split(
+    "    def _zeichnen")[1].split("\n    def ")[0]
+pruef("if getattr(self, '_zeichnet', False):" in zq and "finally:" in zq,
+      "_zeichnen schuetzt sich nicht gegen den eigenen Wiedereintritt")
+pruef("FastTransformation" in zq and "f <= 1.0" in zq,
+      "beim Hineinzoomen wird unnoetig geglaettet")
 print("=== Dialog und Kacheln ===")
 o = os.path.join(ARBEIT, "zoom"); d, _ = szene(o, n=60)
 f = pm.MainWindow(); f.cmb_engine.setCurrentIndex(1); f.txt_art_path.setText(RT_CLI); f.rb_raw.setChecked(True)

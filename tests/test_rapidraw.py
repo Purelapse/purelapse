@@ -28,6 +28,7 @@ def laden(pfad):
 KURVE = [{"x": 0, "y": 0}, {"x": 128, "y": 120}, {"x": 255, "y": 255}]
 def look(kontrast=10, ev=0.0, maske=False, wb=None, hue=0):
     adj = {"exposure": ev, "contrast": kontrast, "highlights": -20, "shadows": 15,
+           "temperature": 0, "tint": 0,
            "saturation": 5, "toneMapper": "agx", "baselineExposure": True,
            "activeTools": {"basic": True, "curves": True},
            "hsl": {"reds": {"hue": hue, "saturation": 0, "luminance": 0}},
@@ -107,6 +108,59 @@ rrdata(pe.sidecar(k), look(), sterne=5)
 pe.write_arp_dict(pe.sidecar(k), pe.strip_rank(pe.read_arp_dict(pe.sidecar(k))))
 pruef(pe.check_is_keyframe(pe.sidecar(k)), "Schreiben des Profils behaelt den Stern")
 
+print("=== Weissabgleich ===")
+# RapidRAW regelt den Weissabgleich relativ zur Kamera (temperature/tint,
+# je Einheit 1,5 Mired). Beides sind einfache Zahlen in der .rrdata und
+# muessen daher zwischen zwei Keyframes ueberblendet werden - anders als
+# das Kelvin-Feld "whiteBalance", das RapidRAW nur in seiner
+# Kelvin-Ansicht fuellt.
+ids = [d['id'] for d in pe.quick_defs('rr')]
+pruef(ids[:2] == ['wb_rel', 'wb_tint'], f"Weissabgleich fehlt in den Reglern: {ids[:3]}")
+pruef('wb_temp' not in ids, "Kelvin-Regler darf bei RapidRAW nicht erscheinen")
+rrdata(pe.sidecar(k), look(), sterne=5)
+prof = pe.read_arp_dict(pe.sidecar(k))
+vorh, fehlt = pe.quick_available(prof, 'rr')
+pruef('wb_rel' in [d['id'] for d in vorh], "Weissabgleich-Regler gesperrt")
+pe.quick_apply(prof, {'wb_rel': 24, 'wb_tint': -8}, 'rr')
+pe.write_arp_dict(pe.sidecar(k), prof)
+a2 = laden(pe.sidecar(k))['adjustments']
+pruef(a2['temperature'] == 24 and a2['tint'] == -8,
+      f"geschrieben: temperature {a2.get('temperature')!r}, tint {a2.get('tint')!r}")
+pruef(isinstance(a2['temperature'], int) and isinstance(a2['tint'], int),
+      f"ganze Zahlen bleiben ganz: {a2['temperature']!r}/{a2['tint']!r}")
+gelesen = pe.quick_read(pe.read_arp_dict(pe.sidecar(k)), 'rr')
+pruef(gelesen['wb_rel'] == 24 and gelesen['wb_tint'] == -8,
+      f"zurueckgelesen: {gelesen.get('wb_rel')!r}/{gelesen.get('wb_tint')!r}")
+# und zwischen zwei Keyframes weich
+rrdata(pe.sidecar(k), look(), sterne=5)
+W1 = pe.read_arp_dict(pe.sidecar(k)); pe.quick_apply(W1, {'wb_rel': 0, 'wb_tint': 0}, 'rr')
+W2 = pe.read_arp_dict(pe.sidecar(k)); pe.quick_apply(W2, {'wb_rel': 40, 'wb_tint': -20}, 'rr')
+pe.set_exposure(W1, 0.0); pe.set_exposure(W2, 1.0)
+wm = pe.interpolate_arp_dicts(W1, W2, 0.5)
+pruef(wm['rr']['temperature'] == '20' and wm['rr']['tint'] == '-10',
+      f"Mitte: {wm['rr'].get('temperature')!r}/{wm['rr'].get('tint')!r}")
+pruef(all(h not in ('temperature', 'tint') for _s, h in pe.nicht_ueberblendbar(W1, W2)),
+      "relativer Weissabgleich gilt als nicht ueberblendbar")
+
+# Die Vorschau im Dialog muss auf die relativen Regler reagieren:
+# positiv waermer (mehr Rot), Toenung positiv magenta (weniger Gruen).
+import numpy as _np
+_b = _np.full((4, 4, 3), 0.5, dtype=_np.float32)
+_neutral = pm.vorschau_rechnen(_b, 5500.0, 1.0, {})
+_warm = pm.vorschau_rechnen(_b, 5500.0, 1.0, {'wb_rel': 40})
+_kalt = pm.vorschau_rechnen(_b, 5500.0, 1.0, {'wb_rel': -40})
+_rot = lambda a: float(_np.mean(a[..., 0]) / max(1e-9, _np.mean(a[..., 2])))
+pruef(_rot(_warm) > _rot(_neutral) > _rot(_kalt),
+      f"Farbtemperatur wirkt nicht: warm {_rot(_warm):.3f}, neutral {_rot(_neutral):.3f}, kalt {_rot(_kalt):.3f}")
+_mag = pm.vorschau_rechnen(_b, 5500.0, 1.0, {'wb_tint': 60})
+_gru = pm.vorschau_rechnen(_b, 5500.0, 1.0, {'wb_tint': -60})
+_gn = lambda a: float(_np.mean(a[..., 1]) / max(1e-9, _np.mean(a[..., 0]) + _np.mean(a[..., 2])))
+pruef(_gn(_gru) > _gn(_neutral) > _gn(_mag),
+      f"Toenung wirkt nicht: gruen {_gn(_gru):.3f}, neutral {_gn(_neutral):.3f}, magenta {_gn(_mag):.3f}")
+pruef(_np.array_equal(pm.vorschau_rechnen(_b, 5500.0, 1.0, {'wb_rel': 0, 'wb_tint': 0}),
+                      pm.vorschau_rechnen(_b, 5500.0, 1.0, {})),
+      "unbewegte Regler veraendern das Bild")
+
 print("=== Ueberblenden ===")
 A = pe.read_arp_dict(pe.sidecar(k))
 rrdata(pe.sidecar(k), look(kontrast=30, hue=20, maske=True,
@@ -153,7 +207,8 @@ pruef(pe.interpolate_arp_dicts(A, C, 0.4)['rr']['orientationSteps'] == '0'
 print("=== Schnelleinstellungen, Lichter, Pruefung ===")
 q = pe.read_arp_dict(pe.sidecar(k))
 vorh, fehl = pe.quick_available(q, 'rr')
-pruef({d_['id'] for d_ in vorh} == {'contrast', 'highlights', 'shadows', 'vibrance',
+pruef({d_['id'] for d_ in vorh} == {'wb_rel', 'wb_tint', 'contrast', 'highlights',
+                                     'shadows', 'vibrance',
                                      'saturation', 'denoise_l', 'denoise_c'} and not fehl,
       f"Regler: {[d_['id'] for d_ in vorh]}")
 w = pe.quick_read(q, 'rr')

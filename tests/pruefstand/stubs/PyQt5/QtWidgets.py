@@ -12,6 +12,16 @@ SIGNALE = {'clicked', 'toggled', 'valueChanged', 'currentIndexChanged',
 ALLE = []      # jedes erzeugte Bedienelement, fuer findChildren
 
 
+class _Stil:
+    """Was QWidget.style() im Nachbau liefert: Die Oberflaeche ruft darauf
+    unpolish/polish, um eine einzelne Kachel neu einzufaerben."""
+    def unpolish(self, w): pass
+    def polish(self, w): pass
+
+
+_STIL = _Stil()
+
+
 class QWidget(metaclass=_MarkenMeta):
     def __init__(self, *a, **k):
         self._enabled = True
@@ -66,15 +76,28 @@ class QWidget(metaclass=_MarkenMeta):
     def title(self): return self._title
     def setToolTip(self, t): self._tip = str(t)
     def toolTip(self): return self._tip
+    def setObjectName(self, n): self._objname = str(n)
+    def objectName(self): return getattr(self, '_objname', "")
+    def setMaximumHeight(self, h): self._maxh = int(h)
+    def maximumHeight(self): return getattr(self, '_maxh', 16777215)
+    def setMinimumHeight(self, h): self._minh = int(h)
+    def minimumHeight(self): return getattr(self, '_minh', 0)
     def setStyleSheet(self, s): self._style = str(s)
     def styleSheet(self): return self._style
     def setProperty(self, k, v): self._props[k] = v
+    def style(self): return _STIL
     def property(self, k): return self._props.get(k)
     def parentWidget(self): return self._parent if self._parent is not None else _ELTERN
     def parent(self): return self._parent
     def findChildren(self, *a): return list(ALLE)
-    def width(self): return 900
-    def height(self): return 600
+    def resize(self, *a):
+        if len(a) == 2:
+            self._groesse = (int(a[0]), int(a[1]))
+    def move(self, *a):
+        if len(a) == 2:
+            self._platz = (int(a[0]), int(a[1]))
+    def width(self): return self._groesse[0] if getattr(self, '_groesse', None) else 900
+    def height(self): return self._groesse[1] if getattr(self, '_groesse', None) else 600
     def setCheckable(self, b): self._checkable = bool(b)
     def isChecked(self): return self._checked
     def setChecked(self, b):
@@ -400,6 +423,61 @@ class QFileDialog(QWidget):
     def getOpenFileName(*a, **k): return (ANTWORTEN.get('datei', ""), "")
     @staticmethod
     def getSaveFileName(*a, **k): return (ANTWORTEN.get('speichern', ""), "")
+
+
+class _Layout(QWidget):
+    """
+    Ein Layout, das sich merkt, was hineingelegt wird.
+
+    Es gibt die Elternschaft weiter wie Qt: Was in das Layout eines
+    Fensters kommt, haengt danach an diesem Fenster. Ohne das liess sich
+    nicht pruefen, in welchem Teil der Oberflaeche ein Element sitzt.
+    """
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self._kinder = []
+
+    def addWidget(self, w, *a, **k):
+        self._kinder.append(w)
+        if self._parent is not None:
+            try:
+                w._parent = self._parent
+            except AttributeError:
+                pass
+
+    def addLayout(self, l, *a, **k):
+        self._kinder.append(l)
+        if self._parent is not None and getattr(l, '_parent', None) is None:
+            try:
+                l._parent = self._parent
+            except AttributeError:
+                pass
+
+
+class QVBoxLayout(_Layout):
+    pass
+
+
+class QHBoxLayout(_Layout):
+    pass
+
+
+class QSplitter(QWidget):
+    """Zaehlt seine Teile und nimmt sie als Kinder an."""
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self._teile = []
+    def addWidget(self, w):
+        self._teile.append(w)
+        try:
+            w._parent = self
+        except AttributeError:
+            pass
+    def count(self): return len(self._teile)
+    def widget(self, i):
+        return self._teile[i] if 0 <= i < len(self._teile) else None
+    def sizes(self): return [100] * len(self._teile)
+    def setSizes(self, s): pass
 
 
 def __getattr__(name):

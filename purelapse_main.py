@@ -976,6 +976,20 @@ def vorschau_rechnen(basis_linear, basis_temp, basis_gruen, werte):
         bild = lichter_ausbleichen(bild, hl)
     temp = werte.get('wb_temp', basis_temp)
     gruen = werte.get('wb_green', basis_gruen)
+    # RapidRAW regelt den Weissabgleich relativ zum Wert der Kamera: eine
+    # Einheit sind 1,5 Mired, bei der Toenung 1,5 Einheiten entlang der
+    # Isotherme (siehe QUICK_CONTROLS). Die Vorschau rechnet daraus eine
+    # Temperatur und einen Gruenwert; in die Datei geht weiterhin
+    # RapidRAWs eigener Wert, unveraendert.
+    rel = float(werte.get('wb_rel', 0.0) or 0.0)
+    if rel:
+        temp = 1.0e6 / max(20.0, 1.0e6 / max(1.0, temp) - rel * 1.5)
+    toenung = float(werte.get('wb_tint', 0.0) or 0.0)
+    if toenung:
+        # Positiv ist Magenta, negativ Gruen - wie in RapidRAW. Der Faktor
+        # ist fuer die Vorschau geschaetzt - eine genaue Umrechnung
+        # braeuchte RapidRAWs Farbort-Modell.
+        gruen = gruen * math.exp(-toenung * 0.0025)
     if temp != basis_temp or gruen != basis_gruen:
         faktor = (wb_faktoren(temp, gruen) / wb_faktoren(basis_temp, basis_gruen))
         bild = bild * faktor.astype(np.float32).reshape(1, 1, 3)
@@ -1572,6 +1586,19 @@ def auto_optimieren(basis_linear, iso=100, erlaubt=None, lang='de'):
 # Darueber liegen die Punkte dichter als ein Pixel und machen aus der
 # Kurve ein breites Band.
 SYMBOL_GRENZE = 150
+
+
+def blass(farbe, anteil):
+    """
+    Dieselbe Farbe, nur durchscheinend (anteil 0..1).
+
+    Damit liegen Band und Schein als Wolke unter den Kurven, ohne eine
+    zweite Farbe in das Diagramm zu bringen: Was darunter liegt - Nacht,
+    Gitter, die andere Kurve - bleibt sichtbar.
+    """
+    f = QtGui.QColor(farbe)
+    f.setAlpha(max(0, min(255, int(round(255 * anteil)))))
+    return f
 
 
 def stift(farbe, breite=2, style=None):
@@ -5406,15 +5433,40 @@ class ZoomBild(QtWidgets.QScrollArea):
                    max(1, vp.height()) / float(pm.height()))
 
     def _zeichnen(self):
+        """
+        Zeichnet das Bild in der aktuellen Vergroesserung.
+
+        Zwei Vorkehrungen:
+
+        Erstens laeuft das nie verschachtelt. Das neu gesetzte Bild
+        aendert die Groesse des inneren Felds, davon haengt ab, ob
+        Rollbalken erscheinen, und deren Erscheinen aendert wiederum die
+        Groesse des Sichtfensters - also die Grundlage dieser Rechnung.
+        An einer Stelle, an der ein Rollbalken gerade eben passt, schaukelt
+        sich das endlos auf, und das Fenster steht.
+
+        Zweitens wird nur beim Verkleinern geglaettet. Beim Hineinzoomen
+        kostet das Glaetten ein Vielfaches - bei einem 1100 Pixel breiten
+        Vorschaubild und achtfacher Vergroesserung sind das 20 Millionen
+        Bildpunkte je Zoomschritt - und es verwischt genau das, was man
+        sehen will: die einzelnen Bildpunkte.
+        """
+        if getattr(self, '_zeichnet', False):
+            return
         pm = self._pixmap
         if pm is None or pm.isNull():
             return
-        f = self._passend() * self._zoom
-        b = max(1, int(round(pm.width() * f)))
-        h = max(1, int(round(pm.height() * f)))
-        self._lbl.setPixmap(pm.scaled(b, h, QtCore.Qt.KeepAspectRatio,
-                                      QtCore.Qt.SmoothTransformation))
-        self._lbl.resize(b, h)
+        self._zeichnet = True
+        try:
+            f = self._passend() * self._zoom
+            b = max(1, int(round(pm.width() * f)))
+            h = max(1, int(round(pm.height() * f)))
+            art = (QtCore.Qt.SmoothTransformation if f <= 1.0
+                   else QtCore.Qt.FastTransformation)
+            self._lbl.setPixmap(pm.scaled(b, h, QtCore.Qt.KeepAspectRatio, art))
+            self._lbl.resize(b, h)
+        finally:
+            self._zeichnet = False
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -6368,6 +6420,11 @@ class QuickLookDialog(QtWidgets.QDialog):
         # Differenz dazu, nicht einen absoluten Zustand.
         self._basis_temp = werte.get('wb_temp', 5500.0)
         self._basis_gruen = werte.get('wb_green', 1.0)
+        if 'wb_rel' in werte:
+            # RapidRAW schreibt keine Kelvin ins Profil. Damit der relative
+            # Regler in der Vorschau richtig anpackt, ist der Ausgangswert
+            # die Temperatur, die die Kamera eingestellt hatte.
+            self._basis_temp = float(kamera_temperatur(self.bild_pfad) or 5500.0)
         if self.bild_pfad and os.path.exists(self.bild_pfad):
             self._lader = VorschauLader(self.bild_pfad)
             self._lader.fertig.connect(self._vorschau_geladen)
@@ -8305,14 +8362,29 @@ class Worker(QtCore.QThread):
         return clean_img
 
     def run(self):
-        # Massen-Schreiben der Profile ohne Warten auf die Platte je Datei
-        # (siehe ohne_fsync) - nur in diesem Faden
-        with ohne_fsync():
-            self._run()
+        # Die Engine gilt modulweit (ENGINE in purelapse_engines). Dieser
+        # Faden stellt sie auf die des Auftrags - und muss sie danach
+        # zuruecklegen. Sonst arbeitet die Oberflaeche mit der Engine des
+        # letzten Auftrags weiter: Sie sucht dann .arp-Profile neben
+        # RapidRAW-Bildern, findet dort keine Keyframes mehr (die Sterne
+        # stehen bei RapidRAW in der .rrdata) und zeigt oben rechts die
+        # falsche Engine an.
+        vorher = engine_key()
+        try:
+            # Massen-Schreiben der Profile ohne Warten auf die Platte je Datei
+            # (siehe ohne_fsync) - nur in diesem Faden
+            with ohne_fsync():
+                self._run()
+        finally:
+            if engine_key() != vorher:
+                set_engine(vorher)
 
     def _run(self):
         try:
-            set_engine(self.p.get('engine', 'art'))
+            # Kein Rueckfall auf 'art': Ein Auftrag ohne Engine-Angabe
+            # (etwa ein alter Eintrag der Warteschlange) hat sonst die
+            # ganze Oberflaeche auf ART umgestellt.
+            set_engine(self.p.get('engine') or engine_key())
             # Kennungen beziehen sich auf den gewaehlten Ordner, sobald
             # Unterordner einbezogen werden (siehe datei_stamm)
             stamm_wurzel_setzen(self.p['target_dir'] if self.p.get('unterordner') else None)
@@ -12261,7 +12333,9 @@ class MainWindow(QtWidgets.QWidget):
         right_layout = QtWidgets.QVBoxLayout(right_container)
         right_layout.setContentsMargins(0, 0, 0, 0)
         self.graph = pg.PlotWidget(title='<span style="color: #ffaa00;">Live-Deflicker-Graph ● (Warte auf Ordner)</span>')
-        self.graph.showGrid(x=True, y=True, alpha=0.3)
+        # Das Gitter ordnet, es soll nicht mitreden: deutlich blasser
+        # als die Kurven, die darueber liegen.
+        self.graph.showGrid(x=True, y=True, alpha=0.18)
         # Ohne Rand liegt eine Marke bei Bild 0 genau auf der Achse und
         # wird von ihr verdeckt.
         try:
@@ -12270,11 +12344,19 @@ class MainWindow(QtWidgets.QWidget):
             pass
         self.graph.setMaximumHeight(190)
         self.graph.setMinimumHeight(100)
-        self.plot_raw = self.graph.plot(pen=stift('#555', 2), symbol='o',
-                                        symbolSize=6, symbolBrush='#777',
+        # Vier Linien statt zwei, und die Reihenfolge ist die Tiefe:
+        # Unter der duennen Messkurve liegt dieselbe Kurve noch einmal,
+        # breit und durchscheinend - das Flackern wird so zur Wolke, deren
+        # Dicke man auf einen Blick sieht. Unter der Zielkurve liegt
+        # derselbe Verlauf als weicher Schein, damit sie sich aus der
+        # Wolke heraushebt, ohne dicker gezeichnet zu sein.
+        self.plot_band = self.graph.plot(pen=stift(blass('#a8b0bb', 0.16), 11))
+        self.plot_raw = self.graph.plot(pen=stift('#555', 1), symbol='o',
+                                        symbolSize=4, symbolBrush='#777',
                                         name="Original")
         self.plot_raw.sigPointsClicked.connect(self._on_graph_clicked)
-        self.plot_smooth = self.graph.plot(pen=stift('#ffaa00', 3),
+        self.plot_schein = self.graph.plot(pen=stift(blass('#ffaa00', 0.13), 7))
+        self.plot_smooth = self.graph.plot(pen=stift('#ffaa00', 2),
                                            name="Zielkurve")
         # Bei langen Sequenzen nur noch jeden sichtbaren Pixel zeichnen.
         # 'peak' behaelt dabei die Ausschlaege - ein einzelner Ausreisser
@@ -12737,7 +12819,28 @@ class MainWindow(QtWidgets.QWidget):
         right_layout.addWidget(self.pages)
         self.splitter.addWidget(right_container)
         self.splitter.setSizes([250, 900])
-        main_layout.addWidget(self.splitter)
+        # Der waagerechte Teiler (Bildleiste | Seiten) steckt in einem
+        # senkrechten: Darunter liegen Aktionen, Status und Protokoll als
+        # ein Block, dessen Hoehe man am Griff ziehen kann. Vorher nahm
+        # das Protokoll genau die Hoehe der Statuskarte daneben - fuer
+        # eine lange Fehlermeldung zu wenig, und mehr ging nicht.
+        self.teiler_hoch = QtWidgets.QSplitter(QtCore.Qt.Vertical)
+        self.teiler_hoch.setObjectName("hochteiler")
+        self.teiler_hoch.setChildrenCollapsible(False)
+        self.teiler_hoch.setHandleWidth(8)
+        oben_w = QtWidgets.QWidget()
+        l_oben = QtWidgets.QVBoxLayout(oben_w)
+        l_oben.setContentsMargins(0, 0, 0, 0)
+        l_oben.addWidget(self.splitter)
+        self.teiler_hoch.addWidget(oben_w)
+        self.unten_w = QtWidgets.QWidget()
+        self.l_unten = QtWidgets.QVBoxLayout(self.unten_w)
+        self.l_unten.setContentsMargins(0, 0, 0, 0)
+        self.l_unten.setSpacing(6)
+        self.teiler_hoch.addWidget(self.unten_w)
+        self.teiler_hoch.setStretchFactor(0, 1)
+        self.teiler_hoch.setStretchFactor(1, 0)
+        main_layout.addWidget(self.teiler_hoch)
 
         # --------------------------------------------------------------
         # Einstellungen (eigenes Fenster): Darstellung, Engine und Leistung
@@ -12906,12 +13009,35 @@ class MainWindow(QtWidgets.QWidget):
         # --------------------------------------------------------------
         box_actions = QtWidgets.QFrame()
         box_actions.setObjectName("statuscard")
+        self.box_actions = box_actions
         vact = QtWidgets.QVBoxLayout(box_actions)
         vact.setContentsMargins(10, 8, 10, 8)
         vact.setSpacing(6)
+        # Kopfzeile: das Ergebnis in einem Satz, daneben die drei Angaben,
+        # die man vor dem Start wirklich prueft. Alles Weitere steht eine
+        # Zeile tiefer und gedaempft. Bisher standen zehn gleich laute
+        # Angaben in zwei Zeilen hintereinander - das las niemand zu Ende,
+        # und das Wichtigste (wie lang wird das Video?) ging darin unter.
+        row_kopf = QtWidgets.QHBoxLayout()
+        row_kopf.setSpacing(10)
         self.lbl_summary = QtWidgets.QLabel("Noch nicht gestartet.")
-        self.lbl_summary.setWordWrap(True)
-        vact.addWidget(self.lbl_summary)
+        self.lbl_summary.setObjectName("ergebnis")
+        # Kein Umbruch: Die Ueberschrift soll sich in die Breite legen.
+        # Mit Umbruch schaetzt Qt die Breite einer Zeile und brach den
+        # Satz mitten im Fenster um, obwohl rechts die halbe Leiste frei
+        # war. Die laengste Ueberschrift ist der Satz zu Pass 1.
+        self.lbl_summary.setWordWrap(False)
+        row_kopf.addWidget(self.lbl_summary)
+        self.lbl_summary_neben = QtWidgets.QLabel("")
+        self.lbl_summary_neben.setObjectName("ergebnisneben")
+        self.lbl_summary_neben.setWordWrap(False)
+        row_kopf.addWidget(self.lbl_summary_neben)
+        row_kopf.addStretch()
+        vact.addLayout(row_kopf)
+        self.lbl_details = QtWidgets.QLabel("")
+        self.lbl_details.setObjectName("ergebnisdetail")
+        self.lbl_details.setWordWrap(True)
+        vact.addWidget(self.lbl_details)
         row_btn = QtWidgets.QHBoxLayout()
         self.btn_start = QtWidgets.QPushButton(" Start")
         self.btn_start.setObjectName("primary")
@@ -12926,29 +13052,37 @@ class MainWindow(QtWidgets.QWidget):
         self.btn_q_add = QtWidgets.QPushButton(" Zur Warteschlange")
         self.btn_q_add.clicked.connect(self._queue_add)
         row_btn.addWidget(self.btn_q_add, stretch=1)
-        self.btn_queue_open = QtWidgets.QPushButton(" Warteschlange…")
-        self.btn_queue_open.clicked.connect(self._open_queue)
-        row_btn.addWidget(self.btn_queue_open, stretch=1)
+        # Der Ordner mit dem Ergebnis wird oft gebraucht und ging in der
+        # Reihe gleich aussehender Knoepfe unter: Er traegt jetzt die
+        # Akzentfarbe als Rahmen und Schrift - sichtbar, ohne dem
+        # Hauptknopf Konkurrenz zu machen.
+        self.btn_open_dir = QtWidgets.QPushButton(" Ordner öffnen")
+        self.btn_open_dir.setObjectName("zweitrang")
+        self.btn_open_dir.clicked.connect(self._open_output_dir)
+        row_btn.addWidget(self.btn_open_dir, stretch=1)
         # Seltener gebrauchte Werkzeuge liegen im Menue "Weitere". Die Namen
-        # btn_plain / btn_compare bleiben, es sind jetzt aber Menue-Eintraege.
+        # btn_plain / btn_compare / btn_queue_open bleiben, es sind jetzt
+        # aber Menue-Eintraege.
         self.btn_more = QtWidgets.QPushButton(" Weitere")
         self.menu_more = QtWidgets.QMenu(self.btn_more)
         self.menu_more.setToolTipsVisible(True)
+        self.btn_queue_open = self.menu_more.addAction(" Warteschlange…")
+        self.btn_queue_open.triggered.connect(lambda _=False: self._open_queue())
         self.btn_plain = self.menu_more.addAction(" Rohfassung")
         self.btn_plain.triggered.connect(lambda _=False: self._start_plain())
         self.btn_compare = self.menu_more.addAction(" Vergleich…")
         self.btn_compare.triggered.connect(lambda _=False: self._open_compare_dialog())
         self.btn_more.setMenu(self.menu_more)
-        row_btn.addWidget(self.btn_more, stretch=1)
-        self.btn_open_dir = QtWidgets.QPushButton(" Ordner öffnen")
-        self.btn_open_dir.clicked.connect(self._open_output_dir)
-        row_btn.addWidget(self.btn_open_dir, stretch=1)
+        row_btn.addWidget(self.btn_more)
+        # Abbrechen gibt es nur, solange etwas laeuft. Ein dauerhaft
+        # ausgegrauter Knopf nimmt Platz und sagt nichts.
         self.btn_cancel = QtWidgets.QPushButton(" Abbrechen")
         self.btn_cancel.setEnabled(False)
+        self.btn_cancel.setVisible(False)
         self.btn_cancel.clicked.connect(self._cancel)
         row_btn.addWidget(self.btn_cancel, stretch=1)
         vact.addLayout(row_btn)
-        main_layout.addWidget(box_actions)
+        self.l_unten.addWidget(box_actions)
 
         # --------------------------------------------------------------
         # Status: was laeuft gerade, was ist erledigt, was kommt noch
@@ -13002,7 +13136,11 @@ class MainWindow(QtWidgets.QWidget):
         self.row_unten = QtWidgets.QHBoxLayout()
         self.row_unten.setSpacing(6)
         self.row_unten.addWidget(self.status_card, 1)
-        main_layout.addLayout(self.row_unten)
+        # Die Statuskarte behaelt ihre Hoehe, wenn der Bereich waechst -
+        # der gewonnene Platz gehoert dem Protokoll daneben.
+        self.row_unten.setAlignment(self.status_card, QtCore.Qt.AlignTop)
+        self.l_unten.addLayout(self.row_unten)
+        self.l_unten.setStretchFactor(self.row_unten, 1)
         self._ablauf = None
         self._ablauf_timer = QtCore.QTimer(self)
         self._ablauf_timer.setInterval(1000)
@@ -13022,7 +13160,7 @@ class MainWindow(QtWidgets.QWidget):
                                 "btn_preview", "cmb_fade", "lbl_gaps", "lbl_clip",
                                 "list_queue", "btn_q_add", "btn_q_run", "btn_open_dir",
                                 "pages", "lbl_summary", "cmb_engine", "box_effects",
-                                "cmb_theme", "btn_settings", "btn_queue_open", "btn_log",
+                                "cmb_theme", "btn_settings", "btn_log",
                                 "chk_hotpix", "chk_diag", "cmb_calib", "progress",
                                 "txt_log", "lbl_status", "list_widget", "graph",
                                 "btn_kf_filter", "btn_kf_edit", "lbl_clip",
@@ -13032,8 +13170,9 @@ class MainWindow(QtWidgets.QWidget):
                     and getattr(self, n).parentWidget() is None]
         if verwaist:
             print(f"WARNUNG: nicht im Layout verankert: {', '.join(verwaist)}")
-        main_layout.setStretchFactor(self.splitter, 1)
-        main_layout.setStretchFactor(self.row_unten, 0)
+        main_layout.setStretchFactor(self.teiler_hoch, 1)
+        self._unten_ziehbar()
+        QtCore.QTimer.singleShot(0, self._unten_einpassen)
         # Zusammenfassung folgt jeder Aenderung an den Ausgabe-Einstellungen
         for w in (self.cmb_fps, self.cmb_res, self.cmb_codec, self.cmb_quality,
                   self.cmb_blur, self.cmb_fade, self.cmb_export_dir, self.cmb_engine):
@@ -13053,6 +13192,8 @@ class MainWindow(QtWidgets.QWidget):
         self.cmb_lang.blockSignals(False)
         self._apply_language(self.lang)
         self._go_step('load')
+        # Zuletzt: Das Fenster stellt sich dorthin, wo es beendet wurde.
+        self._fenster_herstellen()
         self.btn_start.setFocus()
 
     # ------------------------------------------------------------------
@@ -13085,12 +13226,12 @@ class MainWindow(QtWidgets.QWidget):
         self.pages.setCurrentIndex(self.STEPS.index(key))
         self.step_buttons[key].setChecked(True)
         self._update_visibility()
-        # Die Oberflaeche in die Farbe des Schritts tauchen - aber nur,
-        # wenn sich der Schritt wirklich geaendert hat; das Neusetzen des
-        # Stils ist die teuerste Operation der Oberflaeche.
-        if (getattr(self, '_thema_bereit', False)
-                and getattr(self, '_schritt_gefaerbt', None) != key):
-            self._apply_theme(self.theme)
+        # Die Farbe des Schritts tragen die Registerkarten oben und die
+        # Farbspur links - beide zeichnet Purelapse selbst, ein Neuzeichnen
+        # kostet nichts. Die Bedienelemente bleiben neutral: Das Stilblatt
+        # der Anwendung neu zu setzen faerbt jedes einzelne Element neu ein,
+        # bei tausend Kacheln dauert das Sekunden. Genau das war der Grund,
+        # warum der Wechsel zwischen den Schritten zaeh war.
         self._schritt_marken()
 
     def _schritt_marken(self):
@@ -13448,11 +13589,15 @@ class MainWindow(QtWidgets.QWidget):
             except ValueError:
                 dauer = 0.0
             _, res_name = self.res_map[self.cmb_res.currentIndex()]
-            teile = [self._t(f"{n_video} Bilder", f"{n_video} images")
-                     + f" → {res_name} @ {self.cmb_fps.currentText()} fps ({dauer:.0f} s)",
-                     self.cmb_codec.currentText(), self.cmb_quality.currentText()]
+            # Die Kopfzeile beantwortet die eine Frage, die man vor dem
+            # Start hat: Was kommt heraus? Daneben stehen Format und
+            # Engine, der technische Rest eine Zeile tiefer.
+            kopf = (self._t(f"{n_video} Bilder", f"{n_video} images")
+                    + self._t(f" → {dauer:.0f} s Video", f" → {dauer:.0f} s video"))
+            neben = f"{res_name}  ·  {self.cmb_fps.currentText()} fps"
             if is_raw:
-                teile.append(f"Engine: {engine}")
+                neben += f"  ·  {engine}"
+            teile = [self.cmb_codec.currentText(), self.cmb_quality.currentText()]
             zeile2 = [self._t("Schnitt: eigene 16:9-Kamerafahrt", "Crop: custom 16:9 camera move")
                       if self.cam_keyframes else self._t("Schnitt: 16:9 Mitte", "Crop: 16:9 centre")]
             if self.cmb_blur.currentIndex() > 0:
@@ -13473,9 +13618,31 @@ class MainWindow(QtWidgets.QWidget):
                 zeile2.append(self._t(f"Nacht entfernt ({n - n_video} Bilder)",
                                       f"night removed ({n - n_video} frames)"))
             zeile2.append(self._t("Ziel: ", "To: ") + (self._current_target_label()))
-            text = "  ·  ".join(teile) + "\n" + "  ·  ".join(zeile2)
-        self.lbl_summary.setText(text)
-        self.lbl_summary.setStyleSheet(f"color: {THEMES[self.theme]['dim']};")
+            self._summary_setzen(kopf, neben, "  ·  ".join(teile + zeile2))
+            return
+        self._summary_setzen(text, "", "")
+
+    def _summary_setzen(self, kopf, neben, details):
+        """
+        Die drei Zeilen ueber den Knoepfen: Ergebnis, Format, Einzelheiten.
+
+        Die Einzelheiten blenden sich aus, wo es keine gibt - sonst
+        bliebe eine leere Zeile stehen und die Knopfreihe rutschte
+        je nach Arbeitsschritt auf und ab.
+        """
+        self.lbl_summary.setText(kopf)
+        self.lbl_summary.setStyleSheet("")
+        self.lbl_summary_neben.setText(neben)
+        self.lbl_summary_neben.setVisible(bool(neben))
+        self.lbl_details.setText(details)
+        self.lbl_details.setVisible(bool(details))
+        self._unten_ziehbar()
+
+    def zusammenfassung(self):
+        """Alle drei Zeilen als ein Text - fuer Pruefungen und Protokoll."""
+        return "  ·  ".join(x for x in (self.lbl_summary.text(),
+                                        self.lbl_summary_neben.text(),
+                                        self.lbl_details.text()) if x)
 
     def _current_target_label(self):
         idx = self.cmb_export_dir.currentIndex()
@@ -13500,9 +13667,58 @@ class MainWindow(QtWidgets.QWidget):
         self.txt_log.setVisible(offen)
         self.btn_log.setText(self._t(" Protokoll ausblenden", " Hide log") if offen
                              else self._t(" Protokoll anzeigen", " Show log"))
+        self._unten_ziehbar()
         if offen:
             sb = self.txt_log.verticalScrollBar()
             sb.setValue(sb.maximum())
+
+    def _unten_ziehbar(self):
+        """
+        Haelt den unteren Block auf seiner gebundenen Hoehe - und laesst
+        ihn nur bei offenem Protokoll darueber hinaus wachsen.
+
+        Nach unten ist die Hoehe festgenagelt, sonst drueckt der Teiler
+        den Block zusammen: Die Zeilen haben umgebrochen und die
+        Knopfreihe klebte an der Unterkante, bis man von Hand hochzog.
+        Nach oben ist nur frei, was den Platz auch fuellen kann - bei
+        geschlossenem Protokoll hinterliesse der Griff eine leere
+        Flaeche, also ist die Hoehe dann in beide Richtungen fest.
+        """
+        try:
+            # Die Untergrenze gehoert an die Karten selbst, nicht nur an
+            # den Block darum: Sonst gibt der Teiler nach unten weiter,
+            # bis die Phasenkaesten zu einem blauen Streifen werden.
+            # Erst auf null zuruecksetzen, dann messen - sonst waechst
+            # die Grenze mit jedem Aufruf und faellt nie wieder.
+            for karte in (self.box_actions, self.status_card):
+                karte.setMinimumHeight(0)
+                karte.setMinimumHeight(max(1, karte.sizeHint().height()))
+            self.unten_w.setMinimumHeight(0)
+            noetig = max(1, self.unten_w.sizeHint().height())
+            self.unten_w.setMinimumHeight(noetig)
+            self.unten_w.setMaximumHeight(
+                16777215 if self.txt_log.isVisible() else noetig)
+        except (AttributeError, TypeError, RuntimeError):
+            pass
+
+    def _unten_einpassen(self):
+        """
+        Gibt dem unteren Block beim Start genau seine Hoehe.
+
+        Ein Teiler verteilt den Platz nach eigenem Gutduenken, wenn man
+        ihm nichts sagt - und begann unten zu knapp.
+        """
+        try:
+            self._unten_ziehbar()
+            if isinstance(getattr(self, '_fenster_stand', None), dict) and \
+                    self._fenster_stand.get('teiler_hoch'):
+                return      # die gemerkte Aufteilung hat Vorrang
+            noetig = self.unten_w.sizeHint().height()
+            gesamt = self.teiler_hoch.height()
+            if noetig and gesamt and gesamt > noetig + 120:
+                self.teiler_hoch.setSizes([gesamt - noetig, noetig])
+        except (AttributeError, TypeError, RuntimeError):
+            pass
 
     def _on_filter_keyframes(self, an):
         """
@@ -13773,9 +13989,18 @@ class MainWindow(QtWidgets.QWidget):
         return thema_mit_schritt(self.theme, getattr(self, 'step', 'load'))
 
     def _apply_theme(self, name):
+        """
+        Das Farbschema auf die ganze Oberflaeche anwenden.
+
+        Neutral, ohne die Farbe des Arbeitsschritts: Diese Arbeit faerbt
+        jedes Bedienelement neu ein - bei tausend Kacheln dauert sie
+        Sekunden und darf deshalb nur beim Wechsel des Farbschemas
+        anfallen, nicht bei jedem Schrittwechsel. Die Schrittfarbe tragen
+        die Registerkarten oben und die Farbspur links, beide selbst
+        gezeichnet.
+        """
         self.theme = name if name in THEMES else 'dark'
-        t = self._farben()
-        self._schritt_gefaerbt = getattr(self, 'step', 'load')
+        t = THEMES.get(self.theme, THEMES['dark'])
         self._thema_bereit = True
         app = QtWidgets.QApplication.instance()
         if app:
@@ -13787,18 +14012,26 @@ class MainWindow(QtWidgets.QWidget):
                 # Waehrend Qt das Stilblatt auf alle Bedienelemente anwendet,
                 # darf keine Kachel gebaut werden - siehe _on_image_ready.
                 self._thema_laeuft = True
+                self.list_widget.setUpdatesEnabled(False)
                 try:
                     app.setStyleSheet(qss)
                 finally:
+                    self.list_widget.setUpdatesEnabled(True)
                     self._thema_laeuft = False
                 self._qss_gesetzt = qss
         if getattr(self, 'abdunkler', None) is not None:
             self.abdunkler.farbe_setzen(THEMES[self.theme].get('schleier', (0, 0, 0, 140)))
         self._schritt_marken()
-        self.list_widget.setStyleSheet(
+        # Ein Stilblatt auf der Liste faerbt auch jede Kachel darin neu ein.
+        # Es haengt nicht am Schritt - also nur setzen, wenn es sich wirklich
+        # geaendert hat (Farbschema), nicht bei jedem Schrittwechsel.
+        qss_liste = (
             f"QListWidget {{ background: {t['gallery']}; border: 1px solid {t['border']};"
             f" border-radius: 8px; }}"
             f"QListWidget::item:selected {{ background: {t['sel']}; border-radius: 6px; }}")
+        if qss_liste != getattr(self, '_qss_liste', None):
+            self.list_widget.setStyleSheet(qss_liste)
+            self._qss_liste = qss_liste
         self.list_queue.setStyleSheet(
             f"QListWidget {{ background: {t['gallery']}; border: 1px solid {t['border']};"
             f" border-radius: 6px; }}")
@@ -13819,7 +14052,7 @@ class MainWindow(QtWidgets.QWidget):
         self.lbl_size_est.setStyleSheet(f"color: {t['dim']}; font-style: italic;")
         self._style_gaps()
         if not self._is_busy():
-            self.lbl_summary.setStyleSheet(f"color: {t['dim']};")
+            self.lbl_summary.setStyleSheet("")
         try:
             self.graph.setBackground(t['graph_bg'])
             for achse in ('left', 'bottom', 'right'):
@@ -13827,13 +14060,15 @@ class MainWindow(QtWidgets.QWidget):
                 ax.setPen(pg.mkPen(t['border']))
                 ax.setTextPen(pg.mkPen(t['dim']))
             c = t['curves']
-            self.plot_raw.setPen(stift(c['raw'], 2))
-            self.plot_raw.setSymbolBrush(c['raw'])
-            self.plot_smooth.setPen(stift(c['target'], 3))
+            self.plot_band.setPen(stift(blass(c['raw'], 0.16), 11))
+            self.plot_raw.setPen(stift(blass(c['raw'], 0.55), 1))
+            self.plot_raw.setSymbolBrush(blass(c['raw'], 0.65))
+            self.plot_schein.setPen(stift(blass(c['target'], 0.13), 7))
+            self.plot_smooth.setPen(stift(c['target'], 2))
             for name, kurve in (self.extra_plots or {}).items():
                 kurve.setPen(stift(c.get(name, c['raw']), 2))
             for m in self.kf_marker:
-                m.setPen(stift(c['kf'], 2, QtCore.Qt.DashLine))
+                m.setPen(stift(blass(c['kf'], 0.32), 2))
                 try:
                     m.label.setColor(c['kf'])
                 except (AttributeError, TypeError):
@@ -14114,6 +14349,12 @@ class MainWindow(QtWidgets.QWidget):
             if getattr(self, 'tiles', None):
                 self._kamerabilder_zurueck()
                 self._entwickelte_zeigen()
+        # Das Schild rechts in der Infozeile zeigt die Engine an - es muss
+        # hier nachgezogen werden. Bisher geschah das nur nebenbei beim
+        # Einfaerben der Oberflaeche; seit die Oberflaeche beim Schritt-
+        # wechsel nicht mehr neu eingefaerbt wird, stand dort sonst noch
+        # tagelang die alte Engine.
+        self._engine_anzeigen()
         if hasattr(self, 'btn_start'):
             self._update_steps()
             self._update_summary()
@@ -14519,16 +14760,17 @@ class MainWindow(QtWidgets.QWidget):
         waere die Auswahl unsichtbar, weil das Kachel-Widget ueber dem
         Listeneintrag liegt und dessen Markierung verdeckt.
         """
-        t = THEMES[self.theme]
-        if is_keyframe:
-            farbe = t['curves']['kf']
-        elif ausgewaehlt:
-            farbe = t['accent']
-        else:
-            farbe = 'transparent'
-        hintergrund = f" background: {t['sel']};" if ausgewaehlt else ""
-        widget.setStyleSheet(f"#tile {{ border: 2px solid {farbe};"
-                             f" border-radius: 6px;{hintergrund} }}")
+        # Nur zwei Eigenschaften setzen; die Farben (t['curves']['kf'] fuer
+        # Keyframes, t['accent'] und t['sel'] fuer die Auswahl) stehen im
+        # Stilblatt der Anwendung. Ein eigenes Stilblatt je Kachel muesste
+        # Qt bei jeder Aenderung einzeln neu aufbauen - bei tausend Kacheln
+        # dauert ein Schrittwechsel dann Sekunden.
+        widget.setProperty('kf', 'true' if is_keyframe else 'false')
+        widget.setProperty('sel', 'true' if ausgewaehlt else 'false')
+        stil = widget.style()
+        if stil is not None:
+            stil.unpolish(widget)
+            stil.polish(widget)
 
     def _markiere_auswahl(self, row):
         """
@@ -15044,7 +15286,16 @@ class MainWindow(QtWidgets.QWidget):
     # Zwischenspeicher nachgeladen, sobald er in Sicht kommt.
     KACHEL_FENSTER = 150
 
-    def _resize_tile(self, eintrag, breite):
+    def _resize_tile(self, eintrag, breite, bild=True):
+        """
+        Bringt eine Kachel auf die neue Breite.
+
+        bild=False setzt nur die Masse und laesst das Vorschaubild, wie es
+        ist: Das Skalieren eines Bildes kostet ein Vielfaches davon, und
+        bei tausend Kacheln sieht man ohnehin nur ein Dutzend. Die
+        uebrigen holen es nach, sobald sie ins Fenster rollen
+        (_kachel_fenster).
+        """
         qimg = eintrag['qimg']
         bild_b = max(16, breite - 12)
         if qimg is None:
@@ -15057,10 +15308,11 @@ class MainWindow(QtWidgets.QWidget):
             bild_h = int(bild_b * qimg.height() / qimg.width())
         else:
             bild_h = bild_b
-        if qimg is not None:
+        if qimg is not None and bild:
             eintrag['img'].setPixmap(QtGui.QPixmap.fromImage(qimg).scaled(
                 bild_b, bild_h, QtCore.Qt.KeepAspectRatio,
                 QtCore.Qt.SmoothTransformation))
+        eintrag['breite'] = breite if (bild or qimg is None) else None
         gesamt = bild_h + 48
         eintrag['widget'].setFixedSize(breite, gesamt)
         eintrag['item'].setSizeHint(QtCore.QSize(breite, gesamt))
@@ -15131,25 +15383,60 @@ class MainWindow(QtWidgets.QWidget):
         """
         if not getattr(QtCore, 'PRUEFSTAND', False):
             gc.disable()
+        self._muell_runde = 0
         self._muell_takt = QtCore.QTimer(self)
-        self._muell_takt.timeout.connect(gc.collect)
+        self._muell_takt.timeout.connect(self._muell_runde_laufen)
         self._muell_takt.start(2000)
 
-    def _kachel_fenster(self):
+    def _muell_runde_laufen(self):
         """
-        Haelt die Bilder der sichtbaren Kacheln im Speicher und gibt die
-        weit entfernten frei. So bleibt die Bildleiste auch bei 40.000
-        Bildern im Rahmen - und fuehlt sich beim Rollen gleich an.
+        Alle zwei Sekunden die juengsten Objekte, einmal je Minute alles.
+
+        Ein vollstaendiger Durchgang geht durch jedes Objekt im Programm.
+        Bei einer langen Serie sind das Millionen, und er dauert dann
+        hunderte Millisekunden - alle zwei Sekunden waere das ein
+        regelmaessiges Stocken der Oberflaeche. Die juengste Generation
+        kostet dagegen fast nichts und holt das meiste weg, auch die Ringe
+        gerade geschlossener Dialoge.
         """
-        if not self.tiles or not self._kachel_nachladbar(self.tiles[0]):
-            return
+        self._muell_runde += 1
+        if self._muell_runde % 30 == 0:
+            gc.collect()
+        else:
+            gc.collect(0)
+
+    def _fenster_bereich(self):
+        """Von welcher bis zu welcher Kachel reicht das Sichtfenster samt
+        Rand? (None, None), wenn es keine Kacheln gibt."""
+        if not self.tiles:
+            return None, None
         a, b = self._sichtbare_zeilen()
         if a is None:
             a, b = 0, min(len(self.tiles) - 1, 60)
         if b is None or b < a:
             b = min(len(self.tiles) - 1, a + 60)
         rand = max(20, self.KACHEL_FENSTER // 3)
-        von, bis = max(0, a - rand), min(len(self.tiles) - 1, b + rand)
+        return max(0, a - rand), min(len(self.tiles) - 1, b + rand)
+
+    def _kachel_fenster(self):
+        """
+        Haelt die Bilder der sichtbaren Kacheln im Speicher und gibt die
+        weit entfernten frei. So bleibt die Bildleiste auch bei 40.000
+        Bildern im Rahmen - und fuehlt sich beim Rollen gleich an.
+
+        Hier wird auch nachgeholt, was eine Breitenaenderung an den nicht
+        sichtbaren Kacheln ausgelassen hat.
+        """
+        if not self.tiles:
+            return
+        von, bis = self._fenster_bereich()
+        breite = getattr(self, '_tile_last', 0)
+        if breite:
+            for i in range(von, bis + 1):
+                if self.tiles[i].get('breite') != breite:
+                    self._resize_tile(self.tiles[i], breite)
+        if not self._kachel_nachladbar(self.tiles[0]):
+            return
         for i in range(von, bis + 1):
             self._kachel_laden(self.tiles[i])
         weite = self.KACHEL_FENSTER
@@ -15165,8 +15452,15 @@ class MainWindow(QtWidgets.QWidget):
         if breite == getattr(self, '_tile_last', 0):
             return
         self._tile_last = breite
-        for eintrag in self.tiles:
-            self._resize_tile(eintrag, breite)
+        # Nur was man sieht, bekommt gleich ein neu skaliertes Bild; der
+        # Rest nur die Masse. Das Nachziehen uebernimmt _kachel_fenster.
+        von, bis = self._fenster_bereich()
+        self.list_widget.setUpdatesEnabled(False)
+        try:
+            for i, eintrag in enumerate(self.tiles):
+                self._resize_tile(eintrag, breite, bild=(von <= i <= bis))
+        finally:
+            self.list_widget.setUpdatesEnabled(True)
         self._kachel_fenster()
         self.list_widget.doItemsLayout()
         self._band_timer.start()
@@ -15519,7 +15813,8 @@ class MainWindow(QtWidgets.QWidget):
     def _kamerabilder_zurueck(self, behalten=()):
         """Kacheln, deren Engine-Bild nicht mehr gilt, zeigen wieder das
         Kamerabild (behalten: Namen, die ein aktuelles Engine-Bild haben)."""
-        for eintrag in self.tiles:
+        von, bis = self._fenster_bereich()
+        for nr, eintrag in enumerate(self.tiles):
             if eintrag.get('name') in behalten:
                 continue
             if eintrag.get('quelle') != 'engine':
@@ -15529,7 +15824,8 @@ class MainWindow(QtWidgets.QWidget):
             eintrag['qimg'] = eintrag.get('qimg_kamera')
             if eintrag['qimg'] is None:
                 self._kachel_laden(eintrag)
-            self._resize_tile(eintrag, self._tile_width())
+            self._resize_tile(eintrag, self._tile_width(),
+                              bild=(von is not None and von <= nr <= bis))
             eintrag['img'].setToolTip("")
 
     def _on_entwickelt_bild(self, name, qimg, quelle):
@@ -15746,12 +16042,14 @@ class MainWindow(QtWidgets.QWidget):
         # die Punkte liegen dann ohnehin dichter als ein Pixel.
         self._setze_symbole(len(self.luma_history) <= SYMBOL_GRENZE)
         self.plot_raw.setData(self.frames_x, self.luma_history)
+        self.plot_band.setData(self.frames_x, self.luma_history)
         scene_int = self.cmb_scene.currentIndex() + 1
         smooth_val = self.slider_smooth.value()
         ev_val = self.slider_ev.value() / 10.0
         smoothed = two_pass_smooth(np.array(self.luma_history), is_sunset_sunrise_mode=scene_int, smooth_amount=smooth_val)
         smoothed = smoothed * (2 ** ev_val)
         self.plot_smooth.setData(self.frames_x, smoothed)
+        self.plot_schein.setData(self.frames_x, smoothed)
         self._draw_extra_curves()
         self._nacht_aktualisieren()
 
@@ -15765,9 +16063,9 @@ class MainWindow(QtWidgets.QWidget):
         """
         farbe = THEMES[self.theme]['curves']['kf']
         return pg.InfiniteLine(
-            pos=index, angle=90, pen=stift(farbe, 2, QtCore.Qt.DashLine),
+            pos=index, angle=90, pen=stift(blass(farbe, 0.32), 2),
             label="★", labelOpts={'position': 0.96, 'color': farbe,
-                                  'fill': (0, 0, 0, 0), 'movable': False})
+                                  'fill': blass(farbe, 0.18), 'movable': False})
 
     def _setze_symbole(self, an):
         """Punktsymbole der Messkurve ein- oder ausschalten."""
@@ -15778,8 +16076,8 @@ class MainWindow(QtWidgets.QWidget):
         try:
             if an:
                 self.plot_raw.setSymbol('o')
-                self.plot_raw.setSymbolSize(6)
-                self.plot_raw.setSymbolBrush(farbe)
+                self.plot_raw.setSymbolSize(4)
+                self.plot_raw.setSymbolBrush(blass(farbe, 0.65))
             else:
                 self.plot_raw.setSymbol(None)
         except (AttributeError, TypeError):
@@ -16233,6 +16531,7 @@ class MainWindow(QtWidgets.QWidget):
         self.btn_kf_edit.setEnabled(False)
         self._apply_action_state()
         self.btn_cancel.setEnabled(True)
+        self.btn_cancel.setVisible(True)
         self._on_log(f"purelapse@engine:~$ {banner} (v{VERSION})")
         params['lang'] = self.lang
         try:
@@ -16253,6 +16552,7 @@ class MainWindow(QtWidgets.QWidget):
             self._ablauf_ende(False)
             self._enable_buttons()
             self.btn_cancel.setEnabled(False)
+            self.btn_cancel.setVisible(False)
             self.lbl_status.setText(self._t("Start fehlgeschlagen", "Start failed"))
             self._on_log(f"[FEHLER] {type(e).__name__}: {e}")
             QtWidgets.QMessageBox.critical(
@@ -16592,6 +16892,7 @@ class MainWindow(QtWidgets.QWidget):
             self.worker.cancel()
             self._on_log("\npurelapse@engine:~$ ABBRUCH DURCH BENUTZER ANGEFORDERT...")
             self.btn_cancel.setEnabled(False)
+            self.btn_cancel.setVisible(False)
 
     def _on_log(self, msg):
         """Nimmt eine Meldung ins Protokoll, mit Datum und Uhrzeit."""
@@ -16644,8 +16945,22 @@ class MainWindow(QtWidgets.QWidget):
         ablauf = getattr(self, '_ablauf', None)
         self.ablauf_leiste.zeige(ablauf, self.lang)
         self.lbl_lauf.setText(ablauf_kopf(ablauf, self.lang))
+        # Mit den Phasenkaesten waechst die Statuskarte - ihre Untergrenze
+        # muss mitwachsen, sonst sind sie das Erste, was der Teiler
+        # zusammendrueckt.
+        self._unten_ziehbar()
 
     def _ablauf_ende(self, erfolg):
+        # Nach jedem Auftrag wieder die Engine aus dem Menue - der
+        # Arbeitsfaden kann eine andere eingestellt haben (siehe Worker.run).
+        try:
+            schluessel = engine_aus_index(self.cmb_engine.currentIndex())
+            if engine_key() != schluessel:
+                set_engine(schluessel)
+                self._engine_anzeigen()
+                self._sterne_abgleichen()
+        except Exception:
+            pass
         self._ablauf_timer.stop()
         if getattr(self, '_ablauf', None) is not None:
             self._ablauf.abschliessen(erfolg)
@@ -16677,6 +16992,7 @@ class MainWindow(QtWidgets.QWidget):
             self._on_log("> " + self._t("Schnellvorschau: ", "Quick preview: ") + pfad)
             self._enable_buttons()
             self.btn_cancel.setEnabled(False)
+            self.btn_cancel.setVisible(False)
             try:
                 QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(pfad))
             except Exception:
@@ -16691,6 +17007,7 @@ class MainWindow(QtWidgets.QWidget):
             self.lbl_status.setText(self._t("Vorschau bereit", "Preview ready"))
             self._enable_buttons()
             self.btn_cancel.setEnabled(False)
+            self.btn_cancel.setVisible(False)
             if entries:
                 PreviewDialog(entries, self.lang, self).exec_()
             return
@@ -16698,6 +17015,7 @@ class MainWindow(QtWidgets.QWidget):
         self._on_log("\n" + msg)
         self._enable_buttons()
         self.btn_cancel.setEnabled(False)
+        self.btn_cancel.setVisible(False)
         self._entwickelte_zeigen()      # nach Pass 2: die entwickelten Bilder
         if self.batch_running:
             self._queue_finish('done')
@@ -16718,6 +17036,7 @@ class MainWindow(QtWidgets.QWidget):
         self.btn_log.setChecked(True)     # bei Fehlern das Protokoll zeigen
         self._enable_buttons()
         self.btn_cancel.setEnabled(False)
+        self.btn_cancel.setVisible(False)
         if self.batch_running:
             abgebrochen = "abgebrochen" in msg.lower() or "cancel" in msg.lower()
             if 0 <= self.batch_index < len(self.queue):
@@ -16893,6 +17212,81 @@ class MainWindow(QtWidgets.QWidget):
             'log_open': self.btn_log,
         }
 
+    def _fenster_merken(self):
+        """
+        Haelt fest, wie das Fenster beim Beenden stand.
+
+        Gemerkt wird die Groesse im nicht maximierten Zustand: Ein
+        maximiertes Fenster meldet die Masse des Bildschirms, und beim
+        naechsten Verkleinern waere es wieder bildschirmgross. Ob es
+        maximiert war, steht als eigener Schalter daneben.
+        """
+        try:
+            g = self.normalGeometry()
+            konfig_setzen('fenster', {
+                'x': int(g.x()), 'y': int(g.y()),
+                'breite': int(g.width()), 'hoehe': int(g.height()),
+                'voll': bool(self.isMaximized()),
+                'teiler_quer': [int(x) for x in self.splitter.sizes()],
+                'teiler_hoch': [int(x) for x in self.teiler_hoch.sizes()],
+                'protokoll': bool(self.txt_log.isVisible()),
+            })
+        except Exception:
+            pass
+
+    def _fenster_herstellen(self):
+        """
+        Stellt Groesse, Platz und Aufteilung des letzten Mals wieder her.
+
+        Angenommen wird nur, was auf einen angeschlossenen Bildschirm
+        passt. Sonst stuende das Fenster nach dem Abziehen des zweiten
+        Monitors irgendwo im Nichts - sichtbar waere es nicht und mit
+        der Maus nicht mehr zu holen. Die Aufteilung der Teiler wartet,
+        bis das Fenster seine Groesse kennt.
+        """
+        d = konfig_lesen('fenster', standard=None)
+        if not isinstance(d, dict):
+            return
+        try:
+            breite = int(d.get('breite', 0))
+            hoehe = int(d.get('hoehe', 0))
+            x, y = int(d.get('x', 0)), int(d.get('y', 0))
+        except (TypeError, ValueError):
+            return
+        schirme = [s.availableGeometry() for s in QtWidgets.QApplication.screens()]
+        if breite >= 900 and hoehe >= 560:
+            if schirme:
+                breite = min(breite, max(s.width() for s in schirme))
+                hoehe = min(hoehe, max(s.height() for s in schirme))
+            self.resize(breite, hoehe)
+            # Die Titelleiste muss erreichbar bleiben: Es genuegt nicht,
+            # dass irgendeine Ecke auf einem Bildschirm liegt.
+            kopf = QtCore.QRect(x, y, breite, 40)
+            if any(s.intersects(kopf) and s.contains(QtCore.QPoint(x + 60, y + 10))
+                   for s in schirme):
+                self.move(x, y)
+        if d.get('protokoll') is not None:
+            an = bool(d.get('protokoll'))
+            self.btn_log.setChecked(an)
+            self._on_log_toggled(an)
+        self._fenster_stand = d
+        QtCore.QTimer.singleShot(0, self._teiler_herstellen)
+        if d.get('voll'):
+            QtCore.QTimer.singleShot(0, self.showMaximized)
+
+    def _teiler_herstellen(self):
+        """Legt die gemerkte Aufteilung an - erst wenn das Fenster steht."""
+        d = getattr(self, '_fenster_stand', None)
+        if not isinstance(d, dict):
+            return
+        for teiler, schluessel in ((self.splitter, 'teiler_quer'),
+                                   (self.teiler_hoch, 'teiler_hoch')):
+            masse = d.get(schluessel)
+            if (isinstance(masse, list) and len(masse) == teiler.count()
+                    and all(isinstance(m, int) and m >= 0 for m in masse)
+                    and sum(masse) > 0):
+                teiler.setSizes(masse)
+
     def _save_settings(self):
         data = {}
         for key, w in self._settings_widgets().items():
@@ -16946,6 +17340,7 @@ class MainWindow(QtWidgets.QWidget):
 
     def closeEvent(self, event):
         self._save_settings()
+        self._fenster_merken()
         # Abgebrochene Vorschauen, die noch auf ihre Engine warten
         for faden in list(NACHLAUFENDE_FAEDEN):
             faden.wait(3000)
