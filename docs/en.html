@@ -299,12 +299,14 @@
                   <tr><td>Preview (5 frames)</td><td>Develops five frames spread evenly across the sequence with all current settings.</td></tr>
                   <tr><td>Quick preview</td><td>A rough video in minutes from the camera's embedded preview images.</td></tr>
                   <tr><td>Untouched version</td><td>The timelapse without any processing, as a reference.</td></tr>
-                  <tr><td>Comparison video</td><td>Two finished videos side by side or split.</td></tr>
+                  <tr><td>Comparison video</td><td>Two finished videos side by side, split, or with a moving boundary.</td></tr>
                 </tbody>
               </table></div>
               <h4>Folders and formats</h4>
               <ul>
                 <li>A folder holds one sequence – JPG or RAW, not mixed. If both are present, RAW is used.</li>
+                <li>If the timelapse is spread over several camera folders (100, 101, 102 …), the <b>subfolders</b> switch reads them as one sequence. Identical file names are no problem: every frame is addressed by its path from the chosen folder (“100/DSC_0001”), and each subfolder is developed into a folder of its own.</li>
+                <li>Frames are read in folder order, that is by name. If every frame carries its own capture time, Purelapse orders by that instead – otherwise file names such as <code>08-24-45.jpg</code> line several days up by time of day and the video jumps back and forth. If the time is missing from even one frame, or two share the same second, everything stays as it is in the folder.</li>
                 <li>RAW formats: NEF, CR2, CR3, DNG, ARW, RAF, ORF, RW2, PEF, SRW.</li>
                 <li>At start-up Purelapse offers the last workflow and shows its state: number of RAW/JPG files, “pass 1 done”, “frames developed”, number of finished videos and the time of the last change. Only file names are read, so the dialog appears instantly.</li>
               </ul>
@@ -699,7 +701,7 @@
                   <tr><td>Apple ProRes 422 HQ</td><td><code>prores_ks</code></td><td>yuv422p10le</td><td><code>-profile:v 3 -qscale:v 9</code></td><td>.mov</td></tr>
                 </tbody>
               </table></div>
-              <p class="small">Q is the quality level: 16 (visually lossless), 20 (high), 23 (standard) or 28 (low). VAAPI finds the graphics card's render node by itself.</p>
+              <p class="small">Q is the quality level: 16 (visually lossless), 20 (high), 23 (standard) or 28 (low). VAAPI finds the graphics card's render node by itself; QuickSync is bound to the Intel unit with <code>-init_hw_device qsv=hw,child_device=…</code> – needed as soon as there is more than one graphics card in the machine.</p>
               <h4>Self-test and fallback</h4>
               <ul>
                 <li>A hardware codec is tested when selected and before every run: FFmpeg encodes three black test frames into nothing (under a second). A driver that doesn't work is caught before hours of development, not after.</li>
@@ -708,6 +710,7 @@
               </ul>
               <h4>File name and location</h4>
               <ul>
+                <li>A switch puts a small version <b>for the phone</b> next to the finished video: <code>_Telefon</code> in the name, at most 1920 pixels wide, 30 frames per second, H.264 High in <code>yuv420p</code> at <code>-crf 24</code> with <code>+faststart</code>. It converts the finished video rather than the image sequence again; a lower frame rate is kept, and nothing smaller than 1920 is scaled up.</li>
                 <li>Name: <code>&lt;folder&gt;_Purelapse_&lt;resolution&gt;_&lt;fps&gt;fps</code>, for RAW with the engine's code (<code>_AR</code> ART, <code>_RT</code> RawTherapee, <code>_DT</code> darktable, <code>_RR</code> RapidRAW, <code>_LT</code> Lightroom), with versioning <code>_v1</code>, <code>_v2</code> …; alternatively the file is overwritten.</li>
                 <li>Location: the <code>Purelapse</code> folder inside the image folder (default), the parent folder, the program folder or a folder of your choice.</li>
                 <li>The size estimate uses <code>1.25 MB/s × resolution × quality × codec factor × fps/25</code> and also shows the video length.</li>
@@ -724,7 +727,7 @@
                   <tr><td>Preview (5 frames)</td><td>Five evenly spread frames. For RAW the engine develops with the pass 1 profiles and the keyframes (JPG quality 92), so pass 1 must have run; for JPG the smoothing is applied directly. Camera move and fade apply. Saves a complete failed run.</td></tr>
                   <tr><td>Quick preview</td><td>Embedded camera preview images, at most 1280 pixels wide, smoothing as in the chart, crop and camera move apply. Encoded with <code>libx264 -preset ultrafast -crf 23</code>, file name with <code>_Schnellvorschau</code>. No engine, no keyframes, no effects.</td></tr>
                   <tr><td>Untouched version</td><td>Every frame as neutral as possible (RAW with camera white balance, no auto brightness), centred 16:9 crop. Deflicker, keyframes, motion blur, denoising and stabilisation stay off; frame rate, resolution, codec and quality apply.</td></tr>
-                  <tr><td>Comparison video</td><td>Side by side (both scaled to 720 pixels height) or split (left half of video A, right half of video B); <code>libx264 -preset fast -crf 18</code>.</td></tr>
+                  <tr><td>Comparison video</td><td>Side by side (both scaled to 720 pixels height), split (left half of video A, right half of video B) or with a moving boundary: it sweeps left ↔ right, top ↕ bottom, diagonally or rotates around the centre, one round takes 2 to 60 seconds, and both sides can be labelled. <code>libx264 -preset fast -crf 18</code>.</td></tr>
                 </tbody>
               </table></div>
             </div>
@@ -775,7 +778,7 @@
               <h4>Purelapse's own folders</h4>
               <div class="tbl"><table>
                 <tbody>
-                  <tr><td><code>~/.config/purelapse/purelapse.json</code></td><td>The only configuration file (permissions 0600): theme, language, last folder, engine paths and base profiles, all settings, start/end frame per folder, queue, Telegram. Old individual files <code>~/.purelapse_*</code> are migrated on first start and removed.</td></tr>
+                  <tr><td><code>~/.config/purelapse/purelapse.json</code></td><td>The only configuration file (permissions 0600): theme, language, last folder, engine paths and base profiles, all settings, start/end frame per folder, queue, Telegram and the state of the window (size, position on screen, both splitters, log open or closed). Old individual files <code>~/.purelapse_*</code> are migrated on first start and removed.</td></tr>
                   <tr><td><code>~/.local/share/purelapse</code></td><td>Base profiles created by the engine</td></tr>
                   <tr><td><code>~/.cache/purelapse</code></td><td>Configuration folders of the darktable-cli processes, refreshed on every run</td></tr>
                   <tr><td>Windows</td><td>Configuration in <code>%APPDATA%\Purelapse\purelapse.json</code>, base profiles in <code>%LOCALAPPDATA%\Purelapse</code></td></tr>
@@ -785,7 +788,7 @@
               <p>Only the engine's sidecar files sit next to the images – ART, RawTherapee, darktable, RapidRAW and Lightroom expect them there. Everything else Purelapse creates goes into the subfolder <code>Purelapse/</code>. Folders from older versions are tidied up into it once when opened; existing files are never overwritten.</p>
               <div class="tbl"><table>
                 <tbody>
-                  <tr><td><code>*.arp</code> / <code>*.pp3</code> / <code>*.xmp</code></td><td>Engine profiles with correction and keyframe grading – next to the images</td></tr>
+                  <tr><td><code>*.arp</code> / <code>*.pp3</code> / <code>*.xmp</code> / <code>*.rrdata</code></td><td>Engine profiles with correction and keyframe grading – next to the images</td></tr>
                   <tr><td><code>Purelapse/*_Purelapse_*.mp4</code></td><td>The finished videos (default location)</td></tr>
                   <tr><td><code>Purelapse/purelapse_deflicker.json</code></td><td>Pass 1 exposure values per frame</td></tr>
                   <tr><td><code>Purelapse/purelapse_calib.json</code></td><td>Recalibration per frame</td></tr>

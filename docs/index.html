@@ -299,12 +299,14 @@
                   <tr><td>Vorschau (5 Bilder)</td><td>Entwickelt fünf gleichmäßig über die Sequenz verteilte Bilder mit allen aktuellen Einstellungen.</td></tr>
                   <tr><td>Schnellvorschau</td><td>Grobes Video in Minuten aus den eingebetteten Kamera-Vorschaubildern.</td></tr>
                   <tr><td>Rohfassung</td><td>Zeitraffer ganz ohne Bearbeitung, als Referenz.</td></tr>
-                  <tr><td>Vergleichsvideo</td><td>Zwei fertige Videos nebeneinander oder geteilt.</td></tr>
+                  <tr><td>Vergleichsvideo</td><td>Zwei fertige Videos nebeneinander, geteilt oder mit wandernder Grenze.</td></tr>
                 </tbody>
               </table></div>
               <h4>Ordner und Formate</h4>
               <ul>
                 <li>Ein Ordner enthält eine Sequenz – JPG oder RAW, nicht gemischt. Liegen beide vor, gilt RAW.</li>
+                <li>Verteilt sich der Zeitraffer über mehrere Kameraordner (100, 101, 102 …), liest der Schalter <b>Unterordner</b> sie als eine Sequenz. Gleiche Dateinamen sind dabei kein Problem: Jedes Bild wird über den Weg ab dem gewählten Ordner angesprochen („100/DSC_0001“), und jeder Unterordner wird in einen eigenen Ordner entwickelt.</li>
+                <li>Gelesen wird in der Reihenfolge des Ordners, also nach Namen. Trägt jedes Bild eine eigene Aufnahmezeit, ordnet Purelapse danach – sonst reihen Dateinamen wie <code>08-24-45.jpg</code> mehrere Tage nach Tageszeit auf und das Video springt hin und her. Fehlt die Zeit auch nur bei einem Bild, oder teilen sich zwei dieselbe Sekunde, bleibt alles, wie es im Ordner steht.</li>
                 <li>RAW-Formate: NEF, CR2, CR3, DNG, ARW, RAF, ORF, RW2, PEF, SRW.</li>
                 <li>Beim Programmstart bietet Purelapse den letzten Arbeitsgang an und zeigt dessen Stand: Anzahl RAW/JPG, „Pass 1 erledigt“, „Bilder entwickelt“, Anzahl fertiger Videos und den Zeitpunkt der letzten Änderung. Dafür werden nur Dateinamen gelesen, der Dialog erscheint sofort.</li>
               </ul>
@@ -699,7 +701,7 @@
                   <tr><td>Apple ProRes 422 HQ</td><td><code>prores_ks</code></td><td>yuv422p10le</td><td><code>-profile:v 3 -qscale:v 9</code></td><td>.mov</td></tr>
                 </tbody>
               </table></div>
-              <p class="small">Q ist die Qualitätsstufe: 16 (visuell verlustfrei), 20 (hoch), 23 (Standard) oder 28 (niedrig). VAAPI sucht den Render-Knoten der Grafikkarte selbst.</p>
+              <p class="small">Q ist die Qualitätsstufe: 16 (visuell verlustfrei), 20 (hoch), 23 (Standard) oder 28 (niedrig). VAAPI sucht den Render-Knoten der Grafikkarte selbst; QuickSync wird mit <code>-init_hw_device qsv=hw,child_device=…</code> an die Intel-Einheit gebunden – nötig, sobald mehr als eine Grafikkarte im Rechner steckt.</p>
               <h4>Selbsttest und Rückfall</h4>
               <ul>
                 <li>Ein Hardware-Codec wird bei der Auswahl und vor jedem Lauf geprüft: FFmpeg kodiert drei schwarze Testbilder ins Leere (unter einer Sekunde). So fällt ein untauglicher Treiber nicht erst nach Stunden Entwicklung auf.</li>
@@ -708,6 +710,7 @@
               </ul>
               <h4>Dateiname und Speicherort</h4>
               <ul>
+                <li>Ein Schalter legt neben das fertige Video eine kleine Fassung <b>fürs Telefon</b>: <code>_Telefon</code> im Namen, höchstens 1920 Punkte breit, 30 Bilder je Sekunde, H.264 High in <code>yuv420p</code> mit <code>-crf 24</code> und <code>+faststart</code>. Umgewandelt wird das fertige Video, nicht noch einmal die Bilderserie; eine niedrigere Bildrate bleibt, und kleiner als 1920 wird nicht hochgerechnet.</li>
                 <li>Name: <code>&lt;Ordner&gt;_Purelapse_&lt;Auflösung&gt;_&lt;fps&gt;fps</code>, bei RAW mit dem Kürzel der Engine (<code>_AR</code> ART, <code>_RT</code> RawTherapee, <code>_DT</code> darktable, <code>_RR</code> RapidRAW, <code>_LT</code> Lightroom), bei Versionierung mit <code>_v1</code>, <code>_v2</code> …; alternativ wird überschrieben.</li>
                 <li>Speicherort: der Ordner <code>Purelapse</code> im Bilderordner (Standard), der übergeordnete Ordner, der Programmordner oder ein eigener Ordner.</li>
                 <li>Die Größenschätzung rechnet mit <code>1,25 MB/s × Auflösungs- × Qualitäts- × Codec-Faktor × fps/25</code> und zeigt dazu die Videolänge.</li>
@@ -724,7 +727,7 @@
                   <tr><td>Vorschau (5 Bilder)</td><td>Fünf gleichmäßig verteilte Bilder. Bei RAW entwickelt die Engine mit den Pass-1-Profilen und den Keyframes (JPG-Qualität 92), deshalb muss Pass 1 gelaufen sein; bei JPG wird die Glättung direkt angewandt. Kamerafahrt und Blende gelten. Spart einen kompletten Fehldurchlauf.</td></tr>
                   <tr><td>Schnellvorschau</td><td>Eingebettete Kamera-Vorschaubilder, höchstens 1280 Punkte breit, Glättung wie im Diagramm, Ausschnitt und Kamerafahrt gelten. Kodierung mit <code>libx264 -preset ultrafast -crf 23</code>, Dateiname mit <code>_Schnellvorschau</code>. Keine Engine, keine Keyframes, keine Effekte.</td></tr>
                   <tr><td>Rohfassung</td><td>Jedes Bild so neutral wie möglich (RAW mit Kamera-Weißabgleich, ohne Auto-Helligkeit), mittiger 16:9-Ausschnitt. Deflicker, Keyframes, Motion Blur, Entrauschen und Stabilisierung bleiben aus; Bildrate, Auflösung, Codec und Qualität gelten.</td></tr>
-                  <tr><td>Vergleichsvideo</td><td>Nebeneinander (beide auf 720 Punkte Höhe) oder geteilt (linke Hälfte von Video A, rechte von Video B); <code>libx264 -preset fast -crf 18</code>.</td></tr>
+                  <tr><td>Vergleichsvideo</td><td>Nebeneinander (beide auf 720 Punkte Höhe), geteilt (linke Hälfte von Video A, rechte von Video B) oder mit wandernder Grenze: Sie fährt links ↔ rechts, oben ↕ unten, diagonal oder dreht sich um die Mitte, eine Runde dauert 2 bis 60 Sekunden, und beide Seiten lassen sich beschriften. <code>libx264 -preset fast -crf 18</code>.</td></tr>
                 </tbody>
               </table></div>
             </div>
@@ -775,7 +778,7 @@
               <h4>Ordner von Purelapse</h4>
               <div class="tbl"><table>
                 <tbody>
-                  <tr><td><code>~/.config/purelapse/purelapse.json</code></td><td>Die einzige Konfigurationsdatei (Rechte 0600): Design, Sprache, letzter Ordner, Engine-Pfade und Basisprofile, alle Einstellungen, Start-/Endbild je Ordner, Warteschlange, Telegram. Alte Einzeldateien <code>~/.purelapse_*</code> werden beim ersten Start übernommen und entfernt.</td></tr>
+                  <tr><td><code>~/.config/purelapse/purelapse.json</code></td><td>Die einzige Konfigurationsdatei (Rechte 0600): Design, Sprache, letzter Ordner, Engine-Pfade und Basisprofile, alle Einstellungen, Start-/Endbild je Ordner, Warteschlange, Telegram und der Stand des Fensters (Größe, Platz auf dem Bildschirm, beide Teiler, Protokoll offen oder zu). Alte Einzeldateien <code>~/.purelapse_*</code> werden beim ersten Start übernommen und entfernt.</td></tr>
                   <tr><td><code>~/.local/share/purelapse</code></td><td>Von der Engine erzeugte Basisprofile</td></tr>
                   <tr><td><code>~/.cache/purelapse</code></td><td>Konfigurationsordner der darktable-cli-Prozesse, bei jedem Lauf aufgefrischt</td></tr>
                   <tr><td>Windows</td><td>Konfiguration in <code>%APPDATA%\Purelapse\purelapse.json</code>, Basisprofile in <code>%LOCALAPPDATA%\Purelapse</code></td></tr>
@@ -785,7 +788,7 @@
               <p>Neben den Bildern liegen nur die Begleitdateien der Engine – ART, RawTherapee, darktable, RapidRAW und Lightroom erwarten sie dort. Alles andere, was Purelapse anlegt, steht im Unterordner <code>Purelapse/</code>. Ordner aus älteren Versionen räumt Purelapse beim Öffnen einmalig dorthin um; vorhandene Dateien werden dabei nie überschrieben.</p>
               <div class="tbl"><table>
                 <tbody>
-                  <tr><td><code>*.arp</code> / <code>*.pp3</code> / <code>*.xmp</code></td><td>Profile der Engine mit Korrektur und Keyframe-Gestaltung – neben den Bildern</td></tr>
+                  <tr><td><code>*.arp</code> / <code>*.pp3</code> / <code>*.xmp</code> / <code>*.rrdata</code></td><td>Profile der Engine mit Korrektur und Keyframe-Gestaltung – neben den Bildern</td></tr>
                   <tr><td><code>Purelapse/*_Purelapse_*.mp4</code></td><td>Die fertigen Videos (Standard-Speicherort)</td></tr>
                   <tr><td><code>Purelapse/purelapse_deflicker.json</code></td><td>Pass-1-Belichtungswerte je Bild</td></tr>
                   <tr><td><code>Purelapse/purelapse_calib.json</code></td><td>Nachkalibrierung je Bild</td></tr>
