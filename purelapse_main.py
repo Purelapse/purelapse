@@ -2314,9 +2314,15 @@ def find_dri_device(art="vaapi", knoten=None):
     """
     liste = dri_knoten() if knoten is None else list(knoten)
     for wunsch in (('intel',) if art == 'qsv' else ('amd', 'intel')):
-        for pfad, hersteller in liste:
-            if hersteller == wunsch:
-                return pfad
+        # Erst ein Knoten, den dieser Prozess auch oeffnen darf. Fehlt dem
+        # Benutzer die Gruppe "render", ist die Geraetedatei zwar da, aber
+        # FFmpeg bekommt sie nicht auf. Gibt es keinen zugaenglichen,
+        # bleibt es beim ersten passenden - dann sagt der Selbsttest, was
+        # los ist, statt dass die Geraeteangabe stillschweigend wegfaellt.
+        for nur_nutzbare in (True, False):
+            for pfad, hersteller in liste:
+                if hersteller == wunsch and (not nur_nutzbare or dri_nutzbar(pfad)):
+                    return pfad
     if art == 'qsv':
         return None
     # Unbekannter Hersteller (etwa eine virtuelle Karte): der erste Knoten,
@@ -2325,6 +2331,33 @@ def find_dri_device(art="vaapi", knoten=None):
         if hersteller != 'nvidia':
             return pfad
     return "/dev/dri/renderD128"
+
+
+def dri_nutzbar(pfad):
+    """
+    Darf dieser Prozess den Render-Knoten oeffnen?
+
+    Auf einem frisch eingerichteten Rechner fehlt dem Benutzer haeufig die
+    Gruppe "render" (auf aelteren Systemen "video"). Die Geraetedatei
+    liegt dann da und wird gefunden, aufbekommen tut FFmpeg sie aber
+    nicht - und meldet dasselbe nichtssagende "Device creation failed"
+    wie bei einer fehlenden Laufzeit.
+    """
+    try:
+        return os.access(pfad, os.R_OK | os.W_OK)
+    except OSError:
+        return False
+
+
+def dri_rechte_fehlen(art="vaapi", knoten=None):
+    """
+    Gibt es zwar eine passende Karte, aber keinen Knoten dazu, den dieser
+    Prozess oeffnen darf? Dann liegt es an den Rechten, nicht am Treiber.
+    """
+    liste = dri_knoten() if knoten is None else list(knoten)
+    wunsch = ('intel',) if art == 'qsv' else ('amd', 'intel')
+    passend = [p for p, h in liste if h in wunsch]
+    return bool(passend) and not any(dri_nutzbar(p) for p in passend)
 
 
 def dri_knoten(sys_wurzel="/sys/class/drm", dev_wurzel="/dev/dri"):
@@ -2340,7 +2373,11 @@ def dri_knoten(sys_wurzel="/sys/class/drm", dev_wurzel="/dev/dri"):
                   '0x10de': 'nvidia', '0x1af4': 'virtio'}
     aus = []
     try:
-        namen = sorted(n for n in os.listdir(sys_wurzel) if n.startswith("renderD"))
+        # Nach der Nummer, nicht nach dem Namen: renderD128 und renderD1280
+        # stuenden alphabetisch nebeneinander, obwohl 1280 weit hinten liegt.
+        namen = sorted((n for n in os.listdir(sys_wurzel) if n.startswith("renderD")),
+                       key=lambda n: ((0, int(n[7:]), "") if n[7:].isdigit()
+                                      else (1, 0, n)))
     except OSError:
         return aus
     for name in namen:
@@ -2355,6 +2392,157 @@ def dri_knoten(sys_wurzel="/sys/class/drm", dev_wurzel="/dev/dri"):
             kennung = ""
         aus.append((pfad, hersteller.get(kennung, "")))
     return aus
+
+
+# ==========================================================================
+#  WELCHER TEIL FEHLT?
+#
+#  Scheitert ein Hardware-Codec, meldet FFmpeg meist nur "Device creation
+#  failed" - und das heisst alles Moegliche. Die Stuecke, auf die es
+#  ankommt, liegen aber als Dateien auf der Platte und lassen sich
+#  nachsehen, ohne irgendetwas zu starten:
+#    - der VA-API-Treiber zur gefundenen Karte (iHD, i965, radeonsi ...)
+#    - die Laufzeit, die QuickSync zusaetzlich braucht (oneVPL bzw. MFX)
+#  Fehlt eines davon, nennt Purelapse das Paket beim Namen, statt den
+#  Nutzer raten zu lassen. Der Kerneltreiber (i915, amdgpu) ist etwas
+#  anderes und fast immer da - er steht in /sys und wird mitgelesen.
+# ==========================================================================
+VAAPI_TREIBER = {'intel': ("iHD_drv_video.so", "i965_drv_video.so"),
+                 'amd': ("radeonsi_drv_video.so", "r600_drv_video.so"),
+                 'nvidia': ("nvidia_drv_video.so",),
+                 'virtio': ("virtio_gpu_drv_video.so",)}
+# Die Laufzeit hinter QuickSync. libmfx-gen ist die neue (oneVPL),
+# libmfx die alte - eine von beiden muss da sein.
+QSV_LAUFZEIT = ("libmfx-gen.so.1.2", "libmfx-gen.so", "libvpl.so.2",
+                "libmfx.so.1", "libmfx.so")
+# Paketnamen nur dort, wo sie sicher stimmen. Sonst beschreibt Purelapse,
+# was fehlt, und nennt keinen Namen - ein falscher Name ist schlimmer als
+# gar keiner.
+PAKETE = {
+    'debian': {'intel': "intel-media-va-driver-non-free", 'amd': "mesa-va-drivers",
+               'qsv': "libmfx-gen1.2"},
+    'arch':   {'intel': "intel-media-driver", 'amd': "libva-mesa-driver",
+               'qsv': "vpl-gpu-rt (zusammen mit libvpl)"},
+}
+
+
+def treiber_orte(umgebung=None):
+    """Verzeichnisse, in denen die VA-API-Treiber liegen koennen."""
+    umg = os.environ if umgebung is None else umgebung
+    orte = []
+    eigen = umg.get("LIBVA_DRIVERS_PATH", "")
+    orte.extend(p for p in eigen.split(os.pathsep) if p)
+    orte.extend(["/usr/lib/x86_64-linux-gnu/dri", "/usr/lib64/dri", "/usr/lib/dri",
+                 "/usr/lib/aarch64-linux-gnu/dri", "/usr/local/lib/dri",
+                 "/usr/lib/x86_64-linux-gnu/dri-nonfree"])
+    return orte
+
+
+def bibliotheks_orte():
+    """Verzeichnisse, in denen die Laufzeitbibliotheken liegen koennen."""
+    return ["/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/lib",
+            "/usr/lib/aarch64-linux-gnu", "/usr/local/lib"]
+
+
+def _datei_finden(namen, orte):
+    """Der erste Treffer aus 'namen' in einem der Verzeichnisse - sonst None."""
+    for ort in orte:
+        for name in namen:
+            pfad = os.path.join(ort, name)
+            if os.path.exists(pfad):
+                return pfad
+    return None
+
+
+def vaapi_treiber_fehlt(hersteller, orte=None):
+    """True, wenn zu dieser Kartenart kein VA-API-Treiber auf der Platte liegt."""
+    namen = VAAPI_TREIBER.get(hersteller)
+    if not namen:
+        return False          # unbekannte Karte: nichts behaupten
+    return _datei_finden(namen, treiber_orte() if orte is None else list(orte)) is None
+
+
+def qsv_laufzeit_fehlt(orte=None):
+    """True, wenn die Laufzeit hinter QuickSync nirgends zu finden ist."""
+    return _datei_finden(QSV_LAUFZEIT,
+                         bibliotheks_orte() if orte is None else list(orte)) is None
+
+
+def distribution(pfad="/etc/os-release"):
+    """'debian', 'arch' oder "" - wonach sich die Paketnamen richten."""
+    try:
+        with open(pfad, encoding="utf-8", errors="ignore") as f:
+            text = f.read().lower()
+    except OSError:
+        return ""
+    kennungen = set()
+    for zeile in text.splitlines():
+        if zeile.startswith(("id=", "id_like=")):
+            kennungen.update(zeile.split("=", 1)[1].strip('"\' ').split())
+    for familie in ('debian', 'arch'):
+        if familie in kennungen:
+            return familie
+    if kennungen & {'ubuntu', 'linuxmint', 'pop'}:
+        return 'debian'
+    if kennungen & {'manjaro', 'endeavouros'}:
+        return 'arch'
+    return ""
+
+
+def _paket(was, distro=None):
+    """Der Paketname, wenn er sicher ist - sonst ""."""
+    return PAKETE.get(distribution() if distro is None else distro, {}).get(was, "")
+
+
+HERSTELLER_NAME = {'intel': "Intel", 'amd': "AMD", 'nvidia': "NVIDIA",
+                   'virtio': "virtio"}
+
+
+def treiber_diagnose(hw, knoten=None, distro=None, lang='de'):
+    """
+    Was auf diesem Rechner fehlt, damit dieser Hardware-Codec arbeiten
+    kann - als kurzer Satz, oder "" wenn nichts auffaellt.
+
+    Geprueft wird nur, was sich ohne Start eines Programms feststellen
+    laesst: ob zur gefundenen Karte ueberhaupt ein VA-API-Treiber auf der
+    Platte liegt und ob die Laufzeit hinter QuickSync da ist. Ein leeres
+    Ergebnis heisst deshalb nicht "alles in Ordnung", sondern "daran
+    liegt es jedenfalls nicht".
+    """
+    en = (lang == 'en')
+    if os.name == 'nt' or hw not in ('qsv', 'vaapi'):
+        return ""              # NVENC laeuft nicht ueber VA-API
+    liste = dri_knoten() if knoten is None else list(knoten)
+    wunsch = ('intel',) if hw == 'qsv' else ('amd', 'intel')
+    karten = [h for _, h in liste if h in wunsch]
+    if liste and not karten:
+        if hw == 'qsv':
+            return ("This machine has no graphics chip that can do it - QuickSync "
+                    "only exists from Intel." if en else
+                    "In diesem Rechner steckt keine Grafikeinheit, die das kann - "
+                    "QuickSync gibt es nur von Intel.")
+        return ("This machine has no graphics chip that can do it." if en else
+                "In diesem Rechner steckt keine Grafikeinheit, die das kann.")
+    fehlt = []
+    for hersteller in dict.fromkeys(karten):
+        if vaapi_treiber_fehlt(hersteller):
+            name = HERSTELLER_NAME.get(hersteller, hersteller)
+            paket = _paket(hersteller, distro)
+            fehlt.append((f"the VA-API driver for the {name} chip" if en else
+                          f"der VA-API-Treiber fuer die Grafikeinheit von {name}")
+                         + ((f" (package {paket})" if en else f" (Paket {paket})")
+                            if paket else ""))
+    if hw == 'qsv' and qsv_laufzeit_fehlt():
+        paket = _paket('qsv', distro)
+        fehlt.append(("the QuickSync runtime oneVPL/MFX" if en else
+                      "die QuickSync-Laufzeit oneVPL/MFX")
+                     + ((f" (package {paket})" if en else f" (Paket {paket})")
+                        if paket else ""))
+    if not fehlt:
+        return ""
+    if en:
+        return "This machine is missing " + " and ".join(fehlt) + "."
+    return "Auf diesem Rechner fehlt " + " und ".join(fehlt) + "."
 
 
 # ==========================================================================
@@ -2459,6 +2647,38 @@ def codec_def(idx):
     if isinstance(idx, int) and 0 <= idx < len(VIDEO_CODECS):
         return VIDEO_CODECS[idx]
     return VIDEO_CODECS[0]
+
+
+# Woran man erkennt, dass nicht der Treiber fehlt, sondern die
+# QuickSync-Laufzeit: FFmpeg bekommt die MFX-Sitzung nicht auf.
+MFX_MELDUNG = re.compile(r"mfx session|mfx-sitzung|device creation failed",
+                         re.IGNORECASE)
+
+
+def codec_ausweichkette(idx):
+    """
+    Die Codecs, die der Reihe nach probiert werden, wenn der gewaehlte
+    nicht laeuft.
+
+    Scheitert QuickSync, ist nicht gleich der Prozessor dran: dieselbe
+    Intel-Einheit spricht meist ueber VAAPI an. QuickSync braucht neben
+    dem Grafiktreiber eine eigene Laufzeit (oneVPL bzw. MFX), VAAPI nicht
+    - genau daran scheitert es in den allermeisten Faellen. Das Rendern
+    bleibt damit auf der Grafikeinheit statt auf den Prozessor zu fallen.
+
+    Rueckgabe: Liste von Indizes in VIDEO_CODECS, beste Wahl zuerst.
+    """
+    c = codec_def(idx)
+    kette = []
+    if c.get('hw') == 'qsv':
+        familie = c['enc'].split('_')[0]
+        for i, k in enumerate(VIDEO_CODECS):
+            if (i != idx and k.get('hw') == 'vaapi'
+                    and k['enc'].split('_')[0] == familie):
+                kette.append(i)
+    if c['fb'] != idx and c['fb'] not in kette:
+        kette.append(c['fb'])
+    return kette
 
 
 # Farbraum des Videos. Die JPGs sind sRGB; Player gehen bei HD-Video von
@@ -3455,7 +3675,7 @@ def exif_series(files):
             intervall.append(float('nan'))
     return ev, intervall
 
-def scan_exif(files, bekannt=None, threads=None):
+def scan_exif(files, bekannt=None, threads=None, melden=None):
     """
     Liest die Aufnahmedaten einmal fuer die ganze Sequenz.
 
@@ -3463,6 +3683,15 @@ def scan_exif(files, bekannt=None, threads=None):
     das der Unterschied zwischen einer halben Minute und ein paar
     Sekunden. Was schon im Zwischenspeicher steht ('bekannt', nach
     Dateiname), wird gar nicht erst angefasst.
+
+    melden: wird waehrend des Lesens mit (fertig, gesamt) aufgerufen und
+    darf False zurueckgeben, um abzubrechen. Ohne das stand die
+    Oberflaeche in dieser Phase ohne jede Regung - bei einer grossen
+    Serie lange genug, dass man sich fragt, ob das Programm noch lebt.
+    Gemeldet wird hoechstens fuenfmal je Sekunde; jede Meldung geht ueber
+    die Signalschlange der Oberflaeche, und zehntausend davon kosten mehr
+    Zeit als das Lesen selbst.
+
     Rueckgabe: dict mit 'times', 'ev' und 'interval', jeweils in Dateireihenfolge.
     """
     import datetime
@@ -3470,14 +3699,39 @@ def scan_exif(files, bekannt=None, threads=None):
     fehlen = [f for f in files if f not in bekannt]
     gelesen = {}
     if fehlen:
-        n = max(1, min(int(threads or (multiprocessing.cpu_count() or 2)), 16))
-        if n > 1 and len(fehlen) > 4:
+        gesamt = len(fehlen)
+        zuletzt = [0.0]
+
+        def _melde(fertig, immer=False):
+            if melden is None:
+                return True
+            jetzt = time.monotonic()
+            if not immer and jetzt - zuletzt[0] < 0.2:
+                return True
+            zuletzt[0] = jetzt
+            return melden(fertig, gesamt) is not False
+
+        # Sagt der Aufrufer gleich ab, wird gar nicht erst gelesen.
+        n = 0 if not _melde(0, True) else \
+            max(1, min(int(threads or (multiprocessing.cpu_count() or 2)), 16))
+        if n == 0:
+            pass
+        elif n > 1 and gesamt > 4:
             with concurrent.futures.ThreadPoolExecutor(max_workers=n) as pool:
-                for f, d in zip(fehlen, pool.map(get_exif_data, fehlen)):
+                ergebnisse = pool.map(get_exif_data, fehlen)
+                for i, (f, d) in enumerate(zip(fehlen, ergebnisse), 1):
                     gelesen[f] = d
+                    if not _melde(i):
+                        # map() hat alle Dateien schon eingereiht; ohne das
+                        # Streichen liefe das Lesen im Hintergrund weiter.
+                        pool.shutdown(wait=False, cancel_futures=True)
+                        break
         else:
-            for f in fehlen:
+            for i, f in enumerate(fehlen, 1):
                 gelesen[f] = get_exif_data(f)
+                if not _melde(i):
+                    break
+        _melde(len(gelesen), True)
     times, ev = [], []
     for f in files:
         d = gelesen.get(f) or bekannt.get(f) or {}
@@ -6206,9 +6460,13 @@ class QuickLookDialog(QtWidgets.QDialog):
                 self._t("Lichter rekonstruieren", "Reconstruct highlights"))
             zeile_hl.addWidget(self.chk_hl)
             self.cmb_hl = QtWidgets.QComboBox()
-            for schluessel, name, erklaerung in hl_optionen():
+            for schluessel, name_de, name_en, erkl_de, erkl_en in hl_optionen():
                 if schluessel == "Off":
                     continue
+                name = self._t(name_de, name_en)
+                erklaerung = self._t(erkl_de, erkl_en)
+                if schluessel == hl_empfohlen():
+                    name += self._t(" (empfohlen)", " (recommended)")
                 self.cmb_hl.addItem(name, schluessel)
                 self.cmb_hl.setItemData(self.cmb_hl.count() - 1,
                                         f"{name}: {erklaerung}",
@@ -7874,8 +8132,23 @@ class GalleryWorker(QtCore.QThread):
         bekannt = speicher.lesen(files)
         # EXIF fuer die Kurven und die Sonnenstands-Berechnung
         exif_neu = {}
+        exif_kopf = ("Reading capture data" if self.lang == 'en'
+                     else "Lese Aufnahmedaten")
+        exif_start = time.time()
+
+        def exif_melden(fertig, gesamt):
+            # False heisst abbrechen - beim Schliessen des Fensters soll
+            # das Lesen nicht noch Minuten weiterlaufen.
+            if self._abort:
+                return False
+            self.status.emit(fortschritt_text(exif_kopf, fertig, gesamt,
+                                              exif_start, lang=self.lang))
+            self.progress.emit(fertig, gesamt)
+            return True
+
         try:
-            exif = scan_exif(files, bekannt={f: e['exif'] for f, e in bekannt.items()})
+            exif = scan_exif(files, bekannt={f: e['exif'] for f, e in bekannt.items()},
+                             melden=exif_melden)
             exif_neu = exif.get('daten', {})
             # Reihenfolge der Aufnahme schlaegt Reihenfolge der Namen
             folge = reihenfolge_nach_zeit(exif['times'])
@@ -9482,6 +9755,59 @@ class Worker(QtCore.QThread):
                 "Bilder.",
                 f"> Log tone mapping: automatic switched off in {zaehler['log']} profiles, the entered values now apply to all images."))
 
+    def _wb_entkoppeln(self, kf_idx, arp_files):
+        """
+        Weissabgleich der Keyframes von der Kamera loesen, wenn er wandert.
+
+        Steht er auf "Kamera", nimmt die Engine fuer jedes Bild den Wert,
+        den die Kamera bei genau dieser Aufnahme gemessen hat. Bei fester
+        Einstellung an der Kamera ist das in der ganzen Serie derselbe und
+        alles ist gut. Stand die Kamera dagegen auf Automatik, ist er von
+        Bild zu Bild ein anderer - Flackern, das kein Deflicker auffaengt.
+
+        Fuer die Bilder zwischen zwei Keyframes schreibt Purelapse ihn
+        ohnehin fest: anders liesse er sich nicht ueberblenden. Nur die
+        Keyframes selbst blieben bisher auf "Kamera" - und genau dort fiel
+        die Engine auf den Kamerawert zurueck. Der Weissabgleich machte an
+        jedem Keyframe einen kleinen Satz, und niemand erfuhr, warum.
+
+        Geaendert wird nur die Einstellung, nicht der Wert: Die Temperatur
+        steht bereits im Profil (ART und RawTherapee fuehren sie auch bei
+        "Kamera" mit). Das Bild sieht also gleich aus, es haengt nur nicht
+        mehr an der einzelnen Aufnahme.
+        """
+        if eng('kind') != 'ini' or len(kf_idx) < 2:
+            return
+        profile = {i: read_arp_dict(arp_files[i]) for i in kf_idx}
+        werte = {i: wb_wert(p) for i, p in profile.items()}
+        bekannt = {w for w in werte.values() if w is not None}
+        if len(bekannt) < 2:
+            return          # ueberall derselbe Weissabgleich: nichts zu tun
+        betroffen = []
+        for i in kf_idx:
+            if wb_kamerawert(profile[i]) is None:
+                continue
+            if wb_festschreiben(profile[i]):
+                write_arp_dict(arp_files[i], profile[i])
+                betroffen.append(i)
+        if not betroffen:
+            return
+        temps = sorted(w[0] for i, w in werte.items() if w is not None)
+        spanne = f"{temps[0]:.0f}" if temps[0] == temps[-1] else f"{temps[0]:.0f} bis {temps[-1]:.0f}"
+        self.log.emit(self._t(
+            f"> Weissabgleich: In {len(betroffen)} Keyframes stand er auf "
+            f"\u201eKamera\u201c, und die Werte gehen auseinander ({spanne} K). "
+            f"{eng('label')} haette dort den Wert der einzelnen Aufnahme genommen, "
+            "zwischen den Keyframes dagegen den ueberblendeten - der Weissabgleich "
+            "waere an jedem Keyframe gesprungen. Er ist jetzt auch in den "
+            "Keyframes festgeschrieben; die eingetragene Temperatur bleibt, wie "
+            "sie war.",
+            f"> White balance: in {len(betroffen)} keyframes it was set to "
+            f"\u201ccamera\u201d and the values differ ({spanne} K). {eng('label')} "
+            "would have used each shot's own value there, but the blended one in "
+            "between - the white balance would have jumped at every keyframe. It is "
+            "now fixed in the keyframes as well; the stored temperature is unchanged."))
+
     def _prepare_keyframe_profiles(self, files):
         """Verteilt die im RAW-Programm bearbeiteten Keyframe-Profile auf alle Bilder."""
         arp_files = [sidecar(f) for f in files]
@@ -9528,6 +9854,7 @@ class Worker(QtCore.QThread):
                 f"> NOTE: No pass 1 base values found ({DEFLICKER_DB}). For exact transitions please run pass 1 again."))
         self.log.emit(self._t(f"> {len(kf_idx)} Keyframes gefunden. Berechne weiche Übergänge...",
                 f"> {len(kf_idx)} keyframes found. Computing smooth transitions..."))
+        self._wb_entkoppeln(kf_idx, arp_files)
         first, last = kf_idx[0], kf_idx[-1]
         # Fortschritt zeigen - vorher stand hier die Oberflaeche bei vielen
         # Bildern eine Weile scheinbar still
@@ -12448,6 +12775,8 @@ class MainWindow(QtWidgets.QWidget):
             self._fenster_timer.timeout.connect(self._kachel_fenster)
             self.list_widget.verticalScrollBar().valueChanged.connect(
                 lambda _v=0: self._fenster_timer.start())
+            self.list_widget.horizontalScrollBar().valueChanged.connect(
+                lambda _v=0: self._fenster_timer.start())
         except Exception:
             pass
         # Muss laufen, darf also nicht in einem try stecken.
@@ -12700,7 +13029,7 @@ class MainWindow(QtWidgets.QWidget):
         gv.addWidget(self.cmb_codec, 3, 1)
         gv.addWidget(QtWidgets.QLabel("Render-Qualität:"), 4, 0)
         self.cmb_quality = QtWidgets.QComboBox()
-        self.cmb_quality.addItems(["Visuell Verlustfrei (CRF 16)", "Hoch (CRF 20)", "Standard (CRF 23)", "Niedrig (CRF 28)"])
+        self.cmb_quality.addItems(["Visuell Verlustfrei (CRF 16)", "Hoch (CRF 20) (empfohlen)", "Standard (CRF 23)", "Niedrig (CRF 28)"])
         self.cmb_quality.setCurrentIndex(1)
         self.cmb_quality.currentIndexChanged.connect(self._update_filesize_estimate)
         gv.addWidget(self.cmb_quality, 4, 1)
@@ -12803,7 +13132,7 @@ class MainWindow(QtWidgets.QWidget):
         gexp.addWidget(self.btn_custom_dir, 0, 2)
         gexp.addWidget(QtWidgets.QLabel("Wenn Datei existiert:"), 1, 0)
         self.cmb_versioning = QtWidgets.QComboBox()
-        self.cmb_versioning.addItems(["Neue Version anlegen (_v1, _v2)", "Datei überschreiben"])
+        self.cmb_versioning.addItems(["Neue Version anlegen (_v1, _v2) (empfohlen)", "Datei überschreiben"])
         gexp.addWidget(self.cmb_versioning, 1, 1, 1, 2)
         gexp.setColumnMinimumWidth(0, 130)
         gexp.setColumnStretch(1, 1)
@@ -12906,9 +13235,9 @@ class MainWindow(QtWidgets.QWidget):
         gperf.addWidget(self.lbl_dt_note, 2, 0, 1, 3)
         gperf.addWidget(QtWidgets.QLabel("Nachkalibrierung:"), 3, 0)
         self.cmb_calib = QtWidgets.QComboBox()
-        self.cmb_calib.addItems(["Aus (1 Lauf)", "1 Durchgang (2 Läufe)",
+        self.cmb_calib.addItems(["Aus (1 Lauf)", "1 Durchgang (2 Läufe) (empfohlen)",
                                  "2 Durchgänge (3 Läufe)", "3 Durchgänge (4 Läufe)"])
-        self.cmb_calib.setCurrentIndex(2)
+        self.cmb_calib.setCurrentIndex(1)
         self.cmb_calib.setToolTip(
             "Purelapse misst nach dem Entwickeln das Ergebnis und schreibt die\n"
             "verbleibende Abweichung in die Sidecars zurück, dann wird erneut entwickelt.\n"
@@ -12924,7 +13253,7 @@ class MainWindow(QtWidgets.QWidget):
         gperf.addWidget(self.cmb_cores, 4, 1, 1, 2)
         gperf.addWidget(QtWidgets.QLabel("Parallele Prozesse:"), 5, 0)
         self.cmb_procs = QtWidgets.QComboBox()
-        self.cmb_procs.addItems(["Automatisch", "1 (seriell)", "2", "3",
+        self.cmb_procs.addItems(["Automatisch (empfohlen)", "1 (seriell)", "2", "3",
                                  "4", "6", "8"])
         gperf.addWidget(self.cmb_procs, 5, 1, 1, 2)
         self.chk_diag = QtWidgets.QCheckBox("Diagnose-Modus (Protokolldateien schreiben)")
@@ -15317,6 +15646,17 @@ class MainWindow(QtWidgets.QWidget):
         eintrag['widget'].setFixedSize(breite, gesamt)
         eintrag['item'].setSizeHint(QtCore.QSize(breite, gesamt))
 
+    @staticmethod
+    def _kachel_zeigt_nichts(eintrag):
+        """Ist die Bildflaeche dieser Kachel gerade leer?"""
+        try:
+            pm = eintrag['img'].pixmap()
+        except (KeyError, AttributeError, RuntimeError):
+            return False
+        if pm is None:
+            return True
+        return bool(getattr(pm, 'isNull', bool)())
+
     def _kachel_freigeben(self, eintrag):
         """Gibt das Bild einer Kachel frei - es kommt bei Bedarf aus dem
         Zwischenspeicher zurueck (_kachel_laden). Engine-Bilder bleiben:
@@ -15328,6 +15668,10 @@ class MainWindow(QtWidgets.QWidget):
         eintrag['qimg'] = None
         eintrag['qimg_kamera'] = None
         eintrag['img'].setPixmap(QtGui.QPixmap())
+        # Die Kachel zeigt jetzt nichts mehr - das muss auch dort stehen,
+        # wo nachgehalten wird, was schon gezeichnet ist. Sonst meldet sie
+        # beim Zurueckrollen "fertig in dieser Breite" und bleibt leer.
+        eintrag['breite'] = None
 
     def _kachel_nachladbar(self, eintrag):
         """Laesst sich das Kamerabild dieser Kachel wiederbeschaffen?"""
@@ -15433,8 +15777,16 @@ class MainWindow(QtWidgets.QWidget):
         breite = getattr(self, '_tile_last', 0)
         if breite:
             for i in range(von, bis + 1):
-                if self.tiles[i].get('breite') != breite:
-                    self._resize_tile(self.tiles[i], breite)
+                eintrag = self.tiles[i]
+                # Nachgezeichnet wird, was die falsche Breite hat - und was
+                # ein Bild hat, aber keines zeigt. Der zweite Fall liess
+                # sich frueher nur durch eine Breitenaenderung loesen: Die
+                # Buchfuehrung sagte "fertig", die Kachel war leer, und
+                # Hoch- und Runterrollen aenderte daran nichts.
+                if (eintrag.get('breite') != breite
+                        or (eintrag['qimg'] is not None
+                            and self._kachel_zeigt_nichts(eintrag))):
+                    self._resize_tile(eintrag, breite)
         if not self._kachel_nachladbar(self.tiles[0]):
             return
         for i in range(von, bis + 1):
@@ -15461,8 +15813,11 @@ class MainWindow(QtWidgets.QWidget):
                 self._resize_tile(eintrag, breite, bild=(von <= i <= bis))
         finally:
             self.list_widget.setUpdatesEnabled(True)
-        self._kachel_fenster()
+        # Erst anordnen, dann nach dem Sichtfenster fragen: Vorher stehen
+        # die Kacheln noch an ihren alten Plaetzen, und bei geaenderter
+        # Spaltenzahl waeren es die falschen, die ein Bild bekommen.
         self.list_widget.doItemsLayout()
+        self._kachel_fenster()
         self._band_timer.start()
 
     def _zeilen_abstand(self):
@@ -16215,27 +16570,78 @@ class MainWindow(QtWidgets.QWidget):
         self._codec_probe[idx] = (ok, grund)
         return ok, grund
 
-    def _codec_fallback_text(self, idx, grund):
+    def _codec_ausweich(self, idx):
+        """
+        Der beste Codec, der statt des gescheiterten wirklich laeuft.
+
+        Jeder Kandidat wird vorher geprueft - sonst wuerde das Fenster
+        einen Ausweg anbieten, der genauso wenig funktioniert. Antwortet
+        keiner, bleibt der eingetragene Rueckfall auf den Prozessor.
+        """
+        for kandidat in codec_ausweichkette(idx):
+            if not codec_def(kandidat)['hw']:
+                return kandidat          # Prozessor laeuft immer
+            if self._codec_available(kandidat)[0]:
+                return kandidat
+        return codec_def(idx)['fb']
+
+    def _codec_fallback_text(self, idx, grund, fb_idx=None):
         """Meldung, die den Fehlschlag erklaert, ohne FFmpeg zu zitieren."""
         grund = probe_grund_text(grund, self.lang)
         c = codec_def(idx)
-        fb = codec_def(c['fb'])
+        fb = codec_def(c['fb'] if fb_idx is None else fb_idx)
         art = {'nvenc': self._t("die NVIDIA-Grafikkarte", "the NVIDIA graphics card"),
                'qsv': self._t("Intel QuickSync", "Intel QuickSync"),
                'vaapi': self._t("die Grafikkarte (VAAPI)", "the graphics card (VAAPI)")}
         wer = art.get(c['hw'], self._t("die Grafikkarte", "the graphics card"))
+        ursache = self._t("Haeufigste Ursache ist ein Grafiktreiber, der nicht zur "
+                          "FFmpeg-Fassung passt.",
+                          "The usual cause is a graphics driver that does not match "
+                          "this FFmpeg build.")
+        gefunden = treiber_diagnose(c['hw'], lang=self.lang)
+        if gefunden:
+            # Konkret nachgesehen schlaegt jede Vermutung.
+            ursache = gefunden
+        elif dri_rechte_fehlen(c['hw']):
+            # Die Karte ist da, die Geraetedatei auch - nur aufmachen darf
+            # dieser Benutzer sie nicht. Das sieht in FFmpegs Meldung
+            # genauso aus wie eine fehlende Laufzeit.
+            ursache = self._t(
+                "Die Grafikeinheit ist vorhanden, aber dieser Benutzer darf ihre "
+                "Geraetedatei unter /dev/dri nicht oeffnen. Dafuer braucht es die "
+                "Gruppe \u201erender\u201c (auf aelteren Systemen \u201evideo\u201c); "
+                "nach dem Eintragen ist eine neue Anmeldung noetig.",
+                "The graphics chip is there, but this user is not allowed to open its "
+                "device file under /dev/dri. That needs the \u201crender\u201d group "
+                "(\u201cvideo\u201d on older systems); log out and in again afterwards.")
+        elif c['hw'] == 'qsv' and MFX_MELDUNG.search(grund or ""):
+            # "Error creating a MFX session" heisst nicht Treiber: QuickSync
+            # braucht ueber den Grafiktreiber hinaus eine eigene Laufzeit.
+            ursache = self._t(
+                "QuickSync braucht neben dem Grafiktreiber eine eigene Laufzeit, "
+                "und genau die fehlt hier. Sie steckt in einem eigenen Paket: "
+                "libvpl zusammen mit vpl-gpu-rt (Intel Tiger Lake und neuer) "
+                "bzw. intel-media-sdk/libmfx fuer aeltere Intel-Einheiten. "
+                "Unter Debian und Ubuntu heisst das Paket libmfx-gen1.2.",
+                "Beyond the graphics driver, QuickSync needs a runtime of its own, "
+                "and that is what is missing here. It comes in a separate package: "
+                "libvpl together with vpl-gpu-rt (Intel Tiger Lake and newer), or "
+                "intel-media-sdk/libmfx for older Intel chips. On Debian and Ubuntu "
+                "the package is called libmfx-gen1.2.")
+        if fb['hw']:
+            folge = self._t("Das Rendern bleibt damit auf der Grafikeinheit.",
+                            "Rendering then stays on the graphics chip.")
+        else:
+            folge = self._t("Das Ergebnis ist gleichwertig, das Rendern dauert laenger.",
+                            "The result is equivalent, encoding just takes longer.")
         return (self._t(f"Der Codec \u201e{c['label']}\u201c laeuft auf diesem Rechner nicht.\n\n"
-                        f"FFmpeg kann {wer} nicht ansprechen. Haeufigste Ursache ist ein "
-                        "Grafiktreiber, der nicht zur FFmpeg-Fassung passt.\n\n"
+                        f"FFmpeg kann {wer} nicht ansprechen. {ursache}\n\n"
                         f"Meldung von FFmpeg:\n{grund}\n\n"
-                        f"Soll stattdessen \u201e{fb['label']}\u201c verwendet werden? "
-                        "Das Ergebnis ist gleichwertig, das Rendern dauert laenger.",
+                        f"Soll stattdessen \u201e{fb['label']}\u201c verwendet werden? {folge}",
                         f"The codec \u201c{c['label']}\u201d does not work on this machine.\n\n"
-                        f"FFmpeg cannot reach {wer}. The usual cause is a graphics driver "
-                        "that does not match this FFmpeg build.\n\n"
+                        f"FFmpeg cannot reach {wer}. {ursache}\n\n"
                         f"FFmpeg says:\n{grund}\n\n"
-                        f"Use \u201c{fb['label']}\u201d instead? The result is equivalent, "
-                        "encoding just takes longer."))
+                        f"Use \u201c{fb['label']}\u201d instead? {folge}"))
 
     def _on_codec_changed(self, idx):
         """Prueft einen Hardware-Codec sofort bei der Auswahl."""
@@ -16245,13 +16651,14 @@ class MainWindow(QtWidgets.QWidget):
         ok, grund = self._codec_available(idx)
         if ok:
             return
+        ausweich = self._codec_ausweich(idx)
         antwort = QtWidgets.QMessageBox.question(
             self, self._t("Codec nicht verfuegbar", "Codec not available"),
-            self._codec_fallback_text(idx, grund),
+            self._codec_fallback_text(idx, grund, ausweich),
             QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
             QtWidgets.QMessageBox.Yes)
         if antwort == QtWidgets.QMessageBox.Yes:
-            self.cmb_codec.setCurrentIndex(c['fb'])
+            self.cmb_codec.setCurrentIndex(ausweich)
 
     def _preflight_codec(self, params):
         """
@@ -16276,11 +16683,12 @@ class MainWindow(QtWidgets.QWidget):
         ok, grund = self._codec_available(idx)
         if ok:
             return True
-        fb = codec_def(c['fb'])
+        ausweich = self._codec_ausweich(idx)
+        fb = codec_def(ausweich)
         # Im Stapelbetrieb steht niemand vor dem Rechner: umstellen und
         # protokollieren, statt auf eine Antwort zu warten.
         if self.batch_running:
-            params['codec_idx'] = c['fb']
+            params['codec_idx'] = ausweich
             erst = probe_grund_text(grund, self.lang).splitlines()[0] if grund else '?'
             self._on_log(self._t(f"> ACHTUNG: {c['label']} laeuft hier nicht ({erst})",
                                  f"> WARNING: {c['label']} does not work here ({erst})"))
@@ -16289,14 +16697,14 @@ class MainWindow(QtWidgets.QWidget):
             return True
         antwort = QtWidgets.QMessageBox.question(
             self, self._t("Codec nicht verfuegbar", "Codec not available"),
-            self._codec_fallback_text(idx, grund),
+            self._codec_fallback_text(idx, grund, ausweich),
             QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
             QtWidgets.QMessageBox.Yes)
         if antwort != QtWidgets.QMessageBox.Yes:
             return False
-        params['codec_idx'] = c['fb']
+        params['codec_idx'] = ausweich
         self.cmb_codec.blockSignals(True)
-        self.cmb_codec.setCurrentIndex(c['fb'])
+        self.cmb_codec.setCurrentIndex(ausweich)
         self.cmb_codec.blockSignals(False)
         self._update_filesize_estimate()
         return True

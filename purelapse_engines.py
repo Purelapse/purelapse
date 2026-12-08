@@ -892,6 +892,62 @@ def ordered_union(first, second):
     return out
 
 
+def schalter_verschieden(s_dict, e_dict):
+    """
+    Ist dasselbe Werkzeug im einen Keyframe eingeschaltet und im anderen
+    nicht?
+
+    Dann sind die Zahlen des ausgeschalteten Altlasten - irgendein Wert,
+    den der Regler zuletzt hatte. Darauf hin zu rechnen ergaebe einen
+    Verlauf, den niemand eingestellt hat. Fuehrt nur eines der beiden
+    Profile die Sektion ueberhaupt, zaehlt das nicht hierher.
+    """
+    a, b = s_dict.get('Enabled'), e_dict.get('Enabled')
+    if a is None or b is None:
+        return False
+    return _ist_wahr(a) != _ist_wahr(b)
+
+
+def sektion_springt(sec, s_dict, e_dict, engine=None):
+    """
+    Springt dieses Werkzeug zwischen zwei Keyframes nachweislich?
+
+    Nur dann, wenn es im einen Keyframe an und im anderen aus ist UND im
+    ausgeschalteten ein Wert steht, der nicht die Nullstellung ist.
+
+    Steht dort die Nullstellung, heisst "aus" dasselbe wie "wirkungslos":
+    die Ueberblendung laeuft sauber darauf zu, im Keyframe selbst
+    schaltet sich nur noch ein Werkzeug ab, das ohnehin nichts tut. Genau
+    so sieht ein Keyframe aus, in dem der Nutzer die Saettigung
+    angehoben hat und der naechste sie gar nicht anfasst.
+
+    Steht dort dagegen eine Altlast - 900 Schaerfe in einem Keyframe, in
+    dem die Schaerfe ausgeschaltet ist -, dann rechnet die Interpolation
+    auf einen Wert zu, den niemand eingestellt hat, und im Keyframe ist
+    er schlagartig weg. Solche Sektionen kommen ganz vom naeheren
+    Keyframe und werden gemeldet.
+
+    Was Purelapse von der Sektion nicht kennt, zaehlt nicht als Nachweis:
+    lieber keine Meldung als eine falsche.
+    """
+    if not schalter_verschieden(s_dict, e_dict):
+        return False
+    aus = e_dict if _ist_wahr(s_dict.get('Enabled')) else s_dict
+    for d in quick_defs(engine):
+        if d['sec'] != sec:
+            continue
+        for key, faktor in ((d['key'], d.get('faktor', 1.0)),) + tuple(d.get('mehr', ())):
+            if key not in aus:
+                continue
+            try:
+                ist = float(str(aus[key]).split(';')[0].strip())
+            except (TypeError, ValueError):
+                continue
+            if abs(ist - float(d['neutral']) * float(faktor)) > 1e-6:
+                return True
+    return False
+
+
 # ==========================================================================
 #  TEIL A: ART / RAWTHERAPEE  (INI-Format)
 # ==========================================================================
@@ -904,6 +960,12 @@ def read_arp_dict_ini(arp_path):
         with open(arp_path, "r", encoding="utf-8", errors="ignore") as f:
             for line in f:
                 line = line.strip()
+                if line.startswith('#') or line.startswith(';'):
+                    # Kommentar. ART und RawTherapee schreiben keine, aber
+                    # von Hand nachbearbeitete Profile haben welche - und
+                    # "# Hinweis: Wert = 3" wuerde sonst als Schluessel
+                    # "# Hinweis: Wert" gelesen und spaeter zurueckgeschrieben.
+                    continue
                 if line.startswith('[') and line.endswith(']'):
                     sec_name = line
                     if '][' in sec_name:
@@ -1151,22 +1213,35 @@ QUICK_DT = {'brightness': 0.01, 'contrast': 0.01, 'saturation': 0.01,
 #                  = Luminance|CIELab|Blend|Color|Coloropp
 #                  (rtengine/procparams.cc, ToneCurveParams)
 # ==========================================================================
+#  Je Verfahren: (Schluessel, Name deutsch, Name englisch,
+#                 Erklaerung deutsch, Erklaerung englisch). Die Namen gehen
+#  unuebersetzt in die Auswahlliste des Keyframe-Fensters; dort gibt es
+#  keine Tabelle, die sie nachtraeglich umstellt.
 HL_OPTIONEN = {
-    'art': [("Off", "aus", "ausgeschaltet"),
-            ("Blend", "Blend", "mischt die Lichter weich aus - ruhig, "
-                               "verliert etwas Zeichnung"),
-            ("Color", "Farbe", "rechnet den fehlenden Kanal aus den "
-                               "anderen - fuer Sonne und Wolken meist "
-                               "die beste Wahl"),
-            ("Balanced", "Ausgewogen", "wie Farbe, nur zurueckhaltender")],
-    'rt': [("Off", "aus", "ausgeschaltet"),
-           ("Blend", "Blend", "mischt die Lichter weich aus - ruhig, "
-                              "verliert etwas Zeichnung"),
-           ("Color", "Farbe", "rechnet den fehlenden Kanal aus den anderen"),
-           ("Coloropp", "Farbfortsetzung", "setzt die Farbe aus der "
-                                           "Umgebung fort - fuer einen "
-                                           "Sonnenball meist die beste "
-                                           "Wahl")],
+    'art': [("Off", "aus", "off", "ausgeschaltet", "switched off"),
+            ("Blend", "Blend", "Blend",
+             "mischt die Lichter weich aus - ruhig, verliert etwas Zeichnung",
+             "blends the highlights out softly - calm, loses some detail"),
+            ("Color", "Farbe", "Colour",
+             "rechnet den fehlenden Kanal aus den anderen - fuer Sonne und "
+             "Wolken meist die beste Wahl",
+             "reconstructs the missing channel from the others - usually the "
+             "best choice for sun and clouds"),
+            ("Balanced", "Ausgewogen", "Balanced",
+             "wie Farbe, nur zurueckhaltender",
+             "like Colour, only more restrained")],
+    'rt': [("Off", "aus", "off", "ausgeschaltet", "switched off"),
+           ("Blend", "Blend", "Blend",
+            "mischt die Lichter weich aus - ruhig, verliert etwas Zeichnung",
+            "blends the highlights out softly - calm, loses some detail"),
+           ("Color", "Farbe", "Colour",
+            "rechnet den fehlenden Kanal aus den anderen",
+            "reconstructs the missing channel from the others"),
+           ("Coloropp", "Farbfortsetzung", "Colour propagation",
+            "setzt die Farbe aus der Umgebung fort - fuer einen Sonnenball "
+            "meist die beste Wahl",
+            "continues the colour from the surroundings - usually the best "
+            "choice for a solar disc")],
     'dt': [],
     'lr': [],
     'rr': [],
@@ -1317,8 +1392,14 @@ def quick_apply(profile, werte, engine=None):
     e = engine or ENGINE
     geschrieben = []
     wb_beruehrt = False
+    # Dieselbe Entscheidung wie quick_available(): ein Regler, dessen
+    # Sektion das Profil nicht fuehrt, wird in der Oberflaeche gesperrt -
+    # dann darf er hier auch nicht doch noch schreiben. Eine neu angelegte
+    # Sektion haette kein 'Enabled', und ART uebergeht sie stillschweigend;
+    # der Regler saehe aus, als haette er gewirkt.
+    offen = {d['id'] for d in quick_available(profile, e)[0]}
     for d in quick_defs(e):
-        if d['id'] not in werte:
+        if d['id'] not in werte or d['id'] not in offen:
             continue
         try:
             v = float(werte[d['id']])
@@ -1464,6 +1545,59 @@ def automatik_einfrieren(profil, engine=None):
     return gefunden
 
 
+# Weissabgleich-Einstellungen, bei denen die Engine je Bild selbst rechnet
+# statt den eingetragenen Wert zu nehmen.
+WB_AUTOMATIK = ('Camera', 'Auto')
+
+
+def wb_kamerawert(profil):
+    """
+    Temperatur und Gruenabgleich eines Profils, dessen Weissabgleich noch
+    von der Kamera (oder der Automatik) kommt - sonst None.
+
+    ART und RawTherapee tragen in jedes Profil, das in ihrer Oberflaeche
+    war, die tatsaechlich wirksame Temperatur mit ein, auch bei
+    "Kamera": improccoordinator.cc fuehrt temperature und green bei
+    eingeschaltetem Weissabgleich aus dem gerade gueltigen Wert nach.
+    Daran laesst sich ablesen, ob zwei Keyframes denselben Weissabgleich
+    hatten - und genau das entscheidet, ob er wandert.
+    """
+    sek = (profil or {}).get('White Balance') or {}
+    if sek.get('Setting') not in WB_AUTOMATIK:
+        return None
+    try:
+        return (round(float(sek['Temperature']), 1), round(float(sek['Green']), 4))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def wb_wert(profil):
+    """Temperatur und Gruenabgleich, gleich welche Einstellung - oder None."""
+    sek = (profil or {}).get('White Balance') or {}
+    try:
+        return (round(float(sek['Temperature']), 1), round(float(sek['Green']), 4))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def wb_festschreiben(profil, engine=None):
+    """
+    Loest den Weissabgleich eines Keyframes von der Kamera: die ohnehin
+    eingetragene Temperatur gilt ab jetzt ausdruecklich. Das Bild sieht
+    gleich aus - nur haengt es nicht mehr daran, was die Kamera fuer
+    genau diese Aufnahme gemessen hat.
+
+    Rueckgabe: True, wenn etwas geaendert wurde.
+    """
+    if wb_kamerawert(profil) is None:
+        return False
+    name = ENGINES.get(engine or ENGINE, {}).get('wb_custom', "")
+    if not name:
+        return False
+    profil['White Balance']['Setting'] = name
+    return True
+
+
 def nicht_ueberblendbar(start_arp, end_arp):
     """
     Werte, die zwischen zwei Keyframes nicht weich ueberblendet werden
@@ -1490,6 +1624,11 @@ def nicht_ueberblendbar(start_arp, end_arp):
         if rr_ist_sektion(sec):
             _, hart = rr_sektion_mischen(sec, s_dict, e_dict, 0.0)
             harte.extend((sec, h) for h in hart)
+            continue
+        if sec != 'Exposure' and sektion_springt(sec, s_dict, e_dict):
+            # Die ganze Sektion springt - die einzelnen Zahlen darin
+            # aufzuzaehlen waere nur Laerm.
+            harte.append((sec, 'Enabled'))
             continue
         for k in ordered_union(s_dict, e_dict):
             if k in ('Rank', 'Rating', 'Enabled'):
@@ -1615,6 +1754,12 @@ def interpolate_arp_dicts(start_arp, end_arp, ratio):
         if rr_ist_sektion(sec):
             out[sec], _ = rr_sektion_mischen(sec, s_dict, e_dict, ratio)
             continue
+        if sec != 'Exposure' and sektion_springt(sec, s_dict, e_dict):
+            # Nicht ueberblendbar: wie bei Darktable kommt die Sektion
+            # vollstaendig vom naeheren Keyframe. nicht_ueberblendbar()
+            # meldet das vorher, damit es niemanden ueberrascht.
+            out[sec] = dict(s_dict if ratio < 0.5 else e_dict)
+            continue
         force_custom = False
         if sec == 'White Balance':
             force_custom = any(s_dict.get(k) != e_dict.get(k)
@@ -1656,6 +1801,32 @@ def set_raw_hotpixel(arp_data, enabled):
     raw['HotPixelFilter'] = "true" if enabled else "false"
     raw['DeadPixelFilter'] = "true" if enabled else "false"
     raw.setdefault('HotDeadPixelThresh', "100")
+
+
+def _vergleichsart(wert):
+    """
+    Die Art eines Wertes, wie die Profilpruefung sie vergleicht.
+
+    Ganzzahl und Kommazahl gelten dabei als dasselbe. ART und
+    RawTherapee lesen beides ueber dieselbe Funktion, und Purelapse
+    schreibt eine Kommazahl nur dort, wo auch eine hingehoert: Die
+    Interpolation behaelt die Art bei (zwei Ganzzahlen ergeben eine
+    Ganzzahl), und die Schnelleinstellungen schreiben nur den
+    Gruenabgleich mit Nachkommastellen - der ist in beiden Programmen
+    eine Kommazahl. Schreibt ART seinen Gruenabgleich 1,0 als "1", waere
+    "'kommazahl' statt 'ganzzahl'" sonst ein Fehlalarm fuer jedes
+    einzelne Bild der Serie, zusammen mit der Warnung, die Engine
+    verwerfe solche Profile.
+
+    Was wirklich schiefgehen kann, bleibt unterschieden: Text, wo eine
+    Zahl stehen muesste, und Listen mit verschieden vielen Eintraegen.
+    """
+    art = _value_kind(wert)
+    if art in ('ganzzahl', 'kommazahl'):
+        return 'Zahl'
+    if art.startswith('ganzzahl-liste') or art.startswith('komma-liste'):
+        return 'Zahlenliste' + art[art.index('['):]
+    return art
 
 
 def validate_arp(profile, reference, name, lang='de'):
@@ -1704,7 +1875,7 @@ def validate_arp(profile, reference, name, lang='de'):
                 issues.append(f"{name}: [{sec}] {k} missing" if en
                               else f"{name}: [{sec}] {k} fehlt")
                 continue
-            want, got = _value_kind(ref_v), _value_kind(own[k])
+            want, got = _vergleichsart(ref_v), _vergleichsart(own[k])
             if want != got:
                 wert = str(own[k])[:40]
                 issues.append(f"{name}: [{sec}] {k} is '{got}' instead of '{want}' (value '{wert}')"
@@ -2062,6 +2233,7 @@ def _dt_int(text, default=0):
 #  die Anzahl bei Feldern.
 # ==========================================================================
 _DT_LAYOUT_TEXT = {
+    'agx': (7, 'look_lift:f look_slope:f look_brightness:f look_saturation:f look_original_hue_mix_ratio:f range_black_relative_ev:f range_white_relative_ev:f dynamic_range_scaling:f curve_pivot_x:f curve_pivot_y_linear_output:f curve_contrast_around_pivot:f curve_linear_ratio_below_pivot:f curve_linear_ratio_above_pivot:f curve_toe_power:f curve_shoulder_power:f curve_gamma:f auto_gamma:i curve_target_display_black_ratio:f curve_target_display_white_ratio:f base_primaries:i disable_primaries_adjustments:i red_inset:f red_rotation:f green_inset:f green_rotation:f blue_inset:f blue_rotation:f master_outset_ratio:f master_unrotation_ratio:f red_outset:f red_unrotation:f green_outset:f green_unrotation:f blue_outset:f blue_unrotation:f completely_reverse_primaries:i'),
     'ashift': (5, 'rotation:f lensshift_v:f lensshift_h:f shear:f f_length:f crop_factor:f orthocorr:f aspect:f mode:i cropmode:i cl:f cr:f ct:f cb:f last_drawn_lines:f200 last_drawn_lines_count:i last_quad_lines:f8'),
     'atrous': (2, 'octaves:i x:f30 y:f30 mix:f'),
     'basicadj': (2, 'black_point:f exposure:f hlcompr:f hlcomprthresh:f contrast:f preserve_colors:i middle_grey:f brightness:f saturation:f vibrance:f clip:f'),
@@ -2081,6 +2253,7 @@ _DT_LAYOUT_TEXT = {
     'colorchecker': (2, 'source_L:f49 source_a:f49 source_b:f49 target_L:f49 target_a:f49 target_b:f49 num_patches:i'),
     'colorcontrast': (2, 'a_steepness:f a_offset:f b_steepness:f b_offset:f unbound:i'),
     'colorcorrection': (1, 'hia:f hib:f loa:f lob:f saturation:f'),
+    'colorequal': (4, 'threshold:f smoothing_hue:f contrast:f white_level:f chroma_size:f param_size:f use_filter:i sat_red:f sat_orange:f sat_yellow:f sat_green:f sat_cyan:f sat_blue:f sat_lavender:f sat_magenta:f hue_red:f hue_orange:f hue_yellow:f hue_green:f hue_cyan:f hue_blue:f hue_lavender:f hue_magenta:f bright_red:f bright_orange:f bright_yellow:f bright_green:f bright_cyan:f bright_blue:f bright_lavender:f bright_magenta:f hue_shift:f'),
     'colorize': (2, 'hue:f saturation:f source_lightness_mix:f lightness:f version:i'),
     'colorreconstruction': (3, 'threshold:f spatial:f range:f hue:f precedence:i'),
     'crop': (1, 'cx:f cy:f cw:f ch:f ratio_n:i ratio_d:i'),
@@ -2128,6 +2301,7 @@ _DT_LAYOUT_TEXT = {
     'useless': (3, 'checker_scale:i factor:f check:i method:i'),
     'velvia': (2, 'strength:f bias:f'),
     'vibrance': (2, 'amount:f'),
+    'vignette': (4, 'scale:f falloff_scale:f brightness:f saturation:f center:f2 autoratio:i whratio:f shape:f dithering:i unbound:i'),
     'zonesystem': (1, 'size:i zone:f25'),
 }
 
@@ -2154,11 +2328,25 @@ DT_LAYOUTS = _dt_layouts_aufbauen()
 #   temperature 4     + preset (int: -1 unbekannt, 0 wie aufgenommen, ...)
 #   denoiseprofile 12 + compensate_hilite_pres (gboolean)
 #   hazeremoval 3     + compatibility_mode, adaptive (gboolean)
+#
+# Und aus darktable nach 5.6.0 (src/iop/*.c im Entwicklungsstand). Ohne
+# diese Zeilen hoert Purelapse auf, die betroffenen Module zu ueberblenden,
+# sobald jemand sein Darktable aktualisiert - lautlos, denn ein unbekanntes
+# Layout gilt als Schalter und kommt dann hart vom naeheren Keyframe:
+#   temperature 5     + late_correction (gboolean)   <- Weissabgleich!
+#   channelmixerrgb 4 + checker_box_set, checker_box[8]
+#   sigmoid 4         + white_target_from_output (gboolean)
+#   highlights 5      ohne blendL und blendC
 _DT_LAYOUT_NEUER = [
     ('exposure', 7, 'mode:i black:f exposure:f deflicker_percentile:f deflicker_target_level:f compensate_exposure_bias:i compensate_hilite_pres:i'),
     ('temperature', 4, 'red:f green:f blue:f various:f preset:i'),
+    ('temperature', 5, 'red:f green:f blue:f various:f preset:i late_correction:i'),
     ('denoiseprofile', 12, _DT_LAYOUT_TEXT['denoiseprofile'][1] + ' compensate_hilite_pres:i'),
     ('hazeremoval', 3, 'strength:f distance:f compatibility_mode:i adaptive:i'),
+    ('channelmixerrgb', 4, _DT_LAYOUT_TEXT['channelmixerrgb'][1] + ' checker_box_set:i checker_box:f8'),
+    ('sigmoid', 4, _DT_LAYOUT_TEXT['sigmoid'][1] + ' white_target_from_output:i'),
+    ('highlights', 5, 'mode:i strength:f clip:f noise_level:f iterations:i scales:i candidating:f combine:f recovery:i solid_color:f'),
+    ('agx', 8, _DT_LAYOUT_TEXT['agx'][1] + ' target_white_from_output:i hdr_purity:f'),
 ]
 
 
@@ -2220,6 +2408,7 @@ DT_MODULNAMEN = {
     'hotpixels': "Hotpixel", 'cacorrect': "CA-Korrektur",
     'cacorrectrgb': "CA-Korrektur RGB", 'defringe': "Farbsaum",
     'retouch': "Retusche", 'spots': "Flecken entfernen",
+    'colorequal': "Farb-Equalizer", 'agx': "AgX",
 }
 
 DT_SEK = 'dt:'              # Sektionen mit einer Modulinstanz: dt:op#prio
@@ -2730,6 +2919,13 @@ DT_HOCHSTUFEN = {
     ('temperature', 3, 4): {'preset': None},
     ('denoiseprofile', 11, 12): {'compensate_hilite_pres': 0},
     ('hazeremoval', 1, 3): {'compatibility_mode': 1, 'adaptive': 0},
+    # Reine Anhaenge, die darktable beim Laden auf FALSE setzt.
+    ('channelmixerrgb', 3, 4): {'checker_box_set': 0, 'checker_box': 0},
+    ('sigmoid', 3, 4): {'white_target_from_output': 0},
+    ('agx', 7, 8): {'target_white_from_output': 0, 'hdr_purity': 0.5},
+    # Nicht aufgefuehrt, weil die Tabelle es nicht richtig koennte:
+    # temperature 4->5 nummeriert 'preset' um, highlights 4->5 laesst
+    # blendL und blendC weg. Beides bleibt ein gemeldeter harter Wechsel.
 }
 
 

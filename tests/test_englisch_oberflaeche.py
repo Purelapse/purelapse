@@ -4,6 +4,8 @@ Tooltips und Listen ohne deutsche Reste."""
 import os, sys, re
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pruefstand"))
 from stand import *
+import re
+import purelapse_texte as pt
 from PyQt5 import _basis, QtWidgets
 import purelapse_texte as tx
 OK = FEHL = 0
@@ -111,6 +113,23 @@ ref = {'Version': {'AppVersion': '5.9'}, 'Exposure': {'Contrast': '0'}}
 befund = pe.validate_arp({'Exposure': {'Contrast': 'x'}}, ref, "IMG_1.NEF", lang='en')
 pruef(befund and not any(deutsch(b) for b in befund), f"Profilpruefung: {befund}")
 pruef(any("fehlt" in b for b in pe.validate_arp({'Exposure': {}}, ref, "IMG_1.NEF")), "Profilpruefung deutsch")
+
+print("=== 5. Empfehlungen in den Auswahllisten ===")
+# Jede deutsche Zeile mit "(empfohlen)" braucht ihre englische Fassung,
+# sonst steht im englischen Programm ein deutsches Wort in der Liste.
+quelle = open(os.path.join(PROJEKT, "purelapse_main.py"), encoding="utf-8").read()
+# Nur ganze Listeneintraege, nicht der Anhaenger allein (der wird an
+# Ort und Stelle mit _t() uebersetzt).
+empfohlen = sorted(z for z in set(re.findall(r'"([^"]*\(empfohlen\))"', quelle))
+                   if z.strip() != "(empfohlen)")
+pruef(len(empfohlen) >= 5, f"zu wenige Empfehlungen gefunden: {empfohlen}")
+for zeile in empfohlen:
+    en = pt.TRANSLATIONS.get(zeile)
+    pruef(en is not None, f"keine englische Fassung: {zeile!r}")
+    pruef(en is None or "(recommended)" in en, f"englische Fassung ohne Hinweis: {en!r}")
+# Die Empfehlung und die Voreinstellung duerfen sich nicht widersprechen.
+pruef('self.cmb_calib.setCurrentIndex(1)' in quelle,
+      "Nachkalibrierung: Voreinstellung passt nicht zur Empfehlung")
 
 print(f"\n{OK} Pruefungen bestanden, {FEHL} fehlgeschlagen")
 sys.exit(1 if FEHL else 0)

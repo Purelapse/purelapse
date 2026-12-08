@@ -77,8 +77,21 @@ pruef("bild=(von <= i <= bis)" in rl, "beim Verbreitern nur das Sichtfenster")
 pruef("setUpdatesEnabled(False)" in rl and "finally:" in rl,
       "und das Zeichnen ruht so lange")
 kf = src.split("    def _kachel_fenster")[1].split("\n    def ")[0]
-pruef("if self.tiles[i].get('breite') != breite:" in kf,
+pruef("eintrag.get('breite') != breite" in kf,
       "beim Rollen wird das Ausgelassene nachgeholt")
+# Eine Kachel kann ein Bild haben und trotzdem keines zeigen - wenn eine
+# Breitenaenderung sie uebersprungen hat oder ihr Bild freigegeben wurde.
+# Frueher half dagegen nur, die Bildleiste breiter zu ziehen: Hoch- und
+# Runterrollen aenderte nichts, weil in der Buchfuehrung "fertig" stand.
+pruef("_kachel_zeigt_nichts(eintrag)" in kf,
+      "sichtbare Kacheln ohne Bild werden nicht nachgezeichnet")
+frei = src.split("    def _kachel_freigeben")[1].split("\n    def ")[0]
+pruef("eintrag['breite'] = None" in frei,
+      "eine freigegebene Kachel gilt weiterhin als gezeichnet")
+pruef(rl.index("doItemsLayout()") < rl.index("self._kachel_fenster()"),
+      "das Sichtfenster wird gefragt, bevor die Kacheln neu angeordnet sind")
+pruef("horizontalScrollBar().valueChanged" in src,
+      "nur der senkrechte Rollbalken meldet eine Bewegung")
 pruef("_fenster_bereich" in src.split("    def _kamerabilder_zurueck")[1].split("\n    def ")[0],
       "auch die Rueckkehr zum Kamerabild skaliert nur Sichtbares")
 

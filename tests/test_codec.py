@@ -34,6 +34,7 @@ ns = {"os": os, "subprocess": subprocess, "shutil": shutil, "tempfile": tempfile
       "FFMPEG_BIN": shutil.which("ffmpeg") or "ffmpeg",
       "OHNE_FENSTER": ({'creationflags': 0x08000000} if os.name == 'nt' else {})}
 ns["sys"] = sys
+ns["re"] = re
 exec(schnitt("def ffmpeg_kandidaten():", "FFMPEG_BIN = _find_ffmpeg()"), ns)
 exec(schnitt("def find_dri_device(", "def load_preview_image("), ns)
 VC = ns["VIDEO_CODECS"]
@@ -101,6 +102,103 @@ pruef(knoten == [(os.path.join(dw, "renderD128"), "nvidia"),
 os.remove(os.path.join(dw, "renderD129"))
 pruef(len(ns["dri_knoten"](sw, dw)) == 1, "ohne Geraetedatei kein Knoten")
 pruef(ns["dri_knoten"]("/gibt/es/nicht", dw) == [], "ohne /sys (Windows) leere Liste")
+# Nach der Nummer sortieren, nicht nach dem Namen
+sw2 = _tf.mkdtemp(); dw2 = _tf.mkdtemp()
+for name, kennung in (("renderD1280", "0x8086"), ("renderD129", "0x10de"), ("renderD128", "0x1002")):
+    os.makedirs(os.path.join(sw2, name, "device"))
+    open(os.path.join(sw2, name, "device", "vendor"), "w").write(kennung + "\n")
+    open(os.path.join(dw2, name), "w").close()
+pruef([os.path.basename(p) for p, _ in ns["dri_knoten"](sw2, dw2)]
+      == ["renderD128", "renderD129", "renderD1280"],
+      f"Knoten nicht nach Nummer sortiert: {[os.path.basename(p) for p, _ in ns['dri_knoten'](sw2, dw2)]}")
+
+print("\n=== Zugriffsrechte auf den Render-Knoten ===")
+# Eine Geraetedatei, die niemand oeffnen darf: die Karte wird gefunden,
+# FFmpeg bekommt sie trotzdem nicht auf. Purelapse soll dann einen
+# zugaenglichen Knoten derselben Art vorziehen.
+sperr = _tf.mkdtemp()
+offen = os.path.join(sperr, "renderD129"); zu = os.path.join(sperr, "renderD128")
+open(offen, "w").close(); open(zu, "w").close()
+os.chmod(zu, 0o000)
+# Das geht auch als root: eine Datei, die es nicht gibt, ist nie nutzbar
+pruef(not ns["dri_nutzbar"](os.path.join(sperr, "renderD999")),
+      "ein Knoten ohne Geraetedatei gilt als nutzbar")
+pruef(ns["find_dri_device"]('qsv', [(os.path.join(sperr, "renderD999"), "intel"),
+                                    (offen, "intel")]) == offen,
+      "ein Knoten ohne Geraetedatei wird dem vorhandenen vorgezogen")
+if os.geteuid() != 0:          # als root ist alles lesbar, dann faellt die Pruefung aus
+    pruef(not ns["dri_nutzbar"](zu) and ns["dri_nutzbar"](offen),
+          "dri_nutzbar erkennt die fehlenden Rechte nicht")
+    pruef(ns["find_dri_device"]('qsv', [(zu, "intel"), (offen, "intel")]) == offen,
+          "der gesperrte Knoten wird dem zugaenglichen vorgezogen")
+    pruef(ns["dri_rechte_fehlen"]('qsv', [(zu, "intel")]),
+          "fehlende Rechte werden nicht gemeldet")
+    pruef(not ns["dri_rechte_fehlen"]('qsv', [(zu, "intel"), (offen, "intel")]),
+          "mit einem zugaenglichen Knoten gibt es nichts zu melden")
+pruef(ns["find_dri_device"]('qsv', [(zu, "intel")]) == zu,
+      "ohne zugaenglichen Knoten bleibt es beim passenden")
+pruef(not ns["dri_rechte_fehlen"]('qsv', [(offen, "amd")]),
+      "ohne passende Karte sind die Rechte nicht die Ursache")
+os.chmod(zu, 0o644)
+pruef("dri_rechte_fehlen(c['hw'])" in src, "die Meldung fragt die Rechte nicht ab")
+
+print("\n=== Welcher Treiber fehlt? ===")
+# Statt zu raten sieht Purelapse nach, ob der VA-API-Treiber zur gefundenen
+# Karte und die QuickSync-Laufzeit ueberhaupt auf der Platte liegen.
+leer = _tf.mkdtemp()
+voll = _tf.mkdtemp()
+for name in ("iHD_drv_video.so", "radeonsi_drv_video.so"):
+    open(os.path.join(voll, name), "w").close()
+lib = _tf.mkdtemp()
+open(os.path.join(lib, "libmfx-gen.so.1.2"), "w").close()
+pruef(ns["vaapi_treiber_fehlt"]('intel', [leer]), "fehlender Intel-Treiber nicht erkannt")
+pruef(not ns["vaapi_treiber_fehlt"]('intel', [voll]), "vorhandener Intel-Treiber nicht gefunden")
+pruef(not ns["vaapi_treiber_fehlt"]('amd', [voll]), "vorhandener AMD-Treiber nicht gefunden")
+pruef(not ns["vaapi_treiber_fehlt"]('etwas-unbekanntes', [leer]),
+      "ueber eine unbekannte Karte darf nichts behauptet werden")
+pruef(ns["qsv_laufzeit_fehlt"]([leer]), "fehlende QuickSync-Laufzeit nicht erkannt")
+pruef(not ns["qsv_laufzeit_fehlt"]([lib]), "vorhandene QuickSync-Laufzeit nicht gefunden")
+# LIBVA_DRIVERS_PATH geht allem vor
+pruef(ns["treiber_orte"]({"LIBVA_DRIVERS_PATH": "/eigener/ort"})[0] == "/eigener/ort",
+      "LIBVA_DRIVERS_PATH wird nicht zuerst gesucht")
+pruef("/usr/lib/x86_64-linux-gnu/dri" in ns["treiber_orte"]({}), "Standardort fehlt")
+
+# Distribution erkennen
+dist = _tf.mkdtemp()
+for datei, inhalt, erwartet in (
+        ("ubuntu", 'ID=ubuntu\nID_LIKE=debian\n', 'debian'),
+        ("mint", 'ID=linuxmint\nID_LIKE="ubuntu debian"\n', 'debian'),
+        ("arch", 'ID=arch\n', 'arch'),
+        ("manjaro", 'ID=manjaro\nID_LIKE=arch\n', 'arch'),
+        ("fremd", 'ID=plan9\n', '')):
+    pfad = os.path.join(dist, datei)
+    open(pfad, "w").write(inhalt)
+    pruef(ns["distribution"](pfad) == erwartet,
+          f"{datei}: {ns['distribution'](pfad)!r} statt {erwartet!r}")
+pruef(ns["distribution"](os.path.join(dist, "gibtsnicht")) == "",
+      "ohne os-release keine Behauptung")
+
+# Der fertige Satz
+intel_nvidia = [("/dev/dri/renderD128", "intel"), ("/dev/dri/renderD129", "nvidia")]
+nur_nvidia = [("/dev/dri/renderD128", "nvidia")]
+satz = ns["treiber_diagnose"]('qsv', nur_nvidia, 'debian')
+pruef("QuickSync gibt es nur von Intel" in satz, f"ohne Intel: {satz!r}")
+pruef(ns["treiber_diagnose"]('nvenc', intel_nvidia, 'debian') == "",
+      "NVENC laeuft nicht ueber VA-API und darf nichts melden")
+pruef(ns["treiber_diagnose"]('qsv', [], 'debian') == "",
+      "ohne Knotenliste (Windows) keine Behauptung")
+en = ns["treiber_diagnose"]('qsv', nur_nvidia, 'debian', 'en')
+pruef("QuickSync only exists from Intel" in en, f"englisch: {en!r}")
+pruef("treiber_diagnose(c['hw'], lang=self.lang)" in src,
+      "die Meldung sieht nicht selbst nach, was fehlt")
+# Paketnamen nur, wo sie stimmen
+pruef(ns["PAKETE"]['debian']['intel'] == "intel-media-va-driver-non-free"
+      and ns["PAKETE"]['debian']['qsv'] == "libmfx-gen1.2",
+      "Debian-Paketnamen stimmen nicht")
+pruef(ns["PAKETE"]['arch']['intel'] == "intel-media-driver",
+      "Arch-Paketname stimmt nicht")
+pruef(set(ns["PAKETE"]) == {'debian', 'arch'},
+      "fuer eine Distribution ohne gesicherte Namen darf keiner geraten werden")
 
 print("=== 1b. FFmpeg-Auswahl ===")
 kand = ns["ffmpeg_kandidaten"]()
@@ -287,6 +385,42 @@ pruef(src.count('self.cmb_codec.currentIndexChanged.connect(self._on_codec_chang
 pruef("def _on_codec_changed" in src, "_on_codec_changed fehlt")
 pruef("def _preflight_codec" in src, "_preflight_codec fehlt")
 pruef("def _codec_available" in src, "_codec_available fehlt")
+
+print("\n=== Ausweichkette ===")
+# Scheitert QuickSync, soll zuerst dieselbe Intel-Einheit ueber VAAPI
+# probiert werden - der Prozessor ist die letzte Wahl, nicht die erste.
+ausweichkette = ns["codec_ausweichkette"]
+for i, c in enumerate(VC):
+    kette = ausweichkette(i)
+    pruef(i not in kette, f"{c['label']}: weicht auf sich selbst aus")
+    pruef(all(isinstance(k, int) and 0 <= k < len(VC) for k in kette),
+          f"{c['label']}: Kette mit unbekanntem Index {kette}")
+    if not c['hw']:
+        pruef(kette == [], f"{c['label']}: CPU-Codec braucht keinen Ausweg")
+        continue
+    pruef(kette and not VC[kette[-1]]['hw'],
+          f"{c['label']}: am Ende der Kette steht keine CPU-Fassung")
+    if c['hw'] == 'qsv':
+        erster = VC[kette[0]]
+        pruef(erster['hw'] == 'vaapi',
+              f"{c['label']}: erster Ausweg ist {erster['label']}, nicht VAAPI")
+        pruef(erster['enc'].split('_')[0] == c['enc'].split('_')[0],
+              f"{c['label']}: Ausweg wechselt die Codec-Familie ({erster['enc']})")
+pruef("def _codec_ausweich" in src, "_codec_ausweich fehlt")
+pruef(src.count("self._codec_fallback_text(idx, grund, ausweich)") == 2,
+      "die Meldung nennt nicht den geprueften Ausweg")
+pruef(src.count("codec_def(c['fb'])") == 0,
+      "ein Aufrufer nimmt noch den starren Rueckfall")
+
+print("\n=== Fehlende QuickSync-Laufzeit erkennen ===")
+for zeile, erwartet in (
+        ("Error creating a MFX session: -9.", True),
+        ("Device creation failed: -1313558101.", True),
+        ("Error initializing an MFX session: -3.", True),
+        ("No VA display found for device /dev/dri/renderD128.", False),
+        ("Unknown encoder 'h264_qsv'", False)):
+    pruef(bool(ns["MFX_MELDUNG"].search(zeile)) == erwartet,
+          f"MFX-Erkennung bei {zeile!r}")
 
 print(f"\n{'='*52}\n{ok_n} Pruefungen bestanden, {fail_n} fehlgeschlagen")
 sys.exit(1 if fail_n else 0)

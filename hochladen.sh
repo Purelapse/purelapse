@@ -43,6 +43,13 @@ if ! python3 tests/alle.py; then
     exit 1
 fi
 
+# C2PA-Herkunftsnachweise aus den Medien der Internetseite loesen. Die
+# haengt eine Werkzeugkette an, durch die eine Datei auf dem Weg hierher
+# gelaufen ist; sie gehoeren nicht zum Bild und nicht zur Seite.
+if [ -f c2pa_entfernen.py ]; then
+    python3 c2pa_entfernen.py --raeumen docs grafik karte appimage || true
+fi
+
 git add -A
 
 # Grosse Dateien

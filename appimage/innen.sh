@@ -9,9 +9,24 @@ rm -rf /tmp/build /tmp/dist /tmp/AppDir
 mkdir -p /tmp/AppDir/usr/lib
 cp -a /tmp/dist/Purelapse /tmp/AppDir/usr/lib/purelapse
 install -m 755 appimage/AppRun /tmp/AppDir/AppRun
-install -m 644 appimage/purelapse.desktop /tmp/AppDir/purelapse.desktop
+# Die Startdatei heisst nach der Anwendungskennung - so verlangen es die
+# Softwarezentren, und ein kuenftiges Flatpak-Paket braucht denselben
+# Namen. Das Symbol darf weiter purelapse.png heissen; massgeblich ist
+# der Eintrag "Icon=" darin.
+install -m 644 appimage/org.purelapse.Purelapse.desktop \
+    /tmp/AppDir/org.purelapse.Purelapse.desktop
 install -m 644 appimage/purelapse.png /tmp/AppDir/purelapse.png
 ln -sf purelapse.png /tmp/AppDir/.DirIcon
+# Beschreibung fuer die Softwarezentren. appimagetool laeuft weiter mit
+# --no-appstream, weil im Bau-Container kein appstreamcli steckt; die
+# Datei wird trotzdem mitgeliefert und von Werkzeugen gefunden, die ein
+# AppImage auspacken.
+install -Dm 644 org.purelapse.Purelapse.metainfo.xml \
+    /tmp/AppDir/usr/share/metainfo/org.purelapse.Purelapse.metainfo.xml
+install -Dm 644 appimage/org.purelapse.Purelapse.desktop \
+    /tmp/AppDir/usr/share/applications/org.purelapse.Purelapse.desktop
+install -Dm 644 appimage/purelapse.png \
+    /tmp/AppDir/usr/share/icons/hicolor/256x256/apps/purelapse.png
 # Das AppImage startet spaeter unter anderen Benutzern: alles muss fuer
 # alle lesbar sein, Ordner und Programme auch ausfuehrbar. Die Quelldateien
 # koennen strengere Rechte haben (z. B. 0600 nach einem Kopiervorgang).

@@ -83,5 +83,88 @@ pruef(pe.dt_hochstufen('hazeremoval', h, '1') is None, "kein Herabstufen")
 d = pe.dt_hochstufen('denoiseprofile', {'~modversion': '11'}, '12')
 pruef(d is None, "unvollstaendige Sektion")
 
+print("=== darktable nach 5.6: neuere Modulversionen ===")
+# Jede Version, die darktable schreibt und Purelapse nicht kennt, faellt
+# lautlos auf "harter Wechsel" zurueck. Groesse und Reihenfolge stammen
+# aus src/iop/*.c des Entwicklungsstands.
+for op, version, werte in (('temperature', 5, 6), ('channelmixerrgb', 4, 49),
+                           ('sigmoid', 4, 15), ('highlights', 5, 10)):
+    felder = pe.dt_felder_fuer(op, version)
+    pruef(felder is not None, f"{op} v{version}: kein Layout")
+    if felder:
+        pruef(sum(n for _, _, n in felder) == werte,
+              f"{op} v{version}: {sum(n for _, _, n in felder)} statt {werte} Werte")
+
+# Weissabgleich in Version 5 muss weich ueberblenden - sonst springt die
+# Farbe zwischen den Keyframes, sobald jemand sein darktable aktualisiert.
+sek = pe.DT_SEK + "temperature#0"
+a5 = sektion('temperature', 5, struct.pack('<ffffii', 2.0, 1.0, 1.5, 1.0, 2, 0))
+b5 = sektion('temperature', 5, struct.pack('<ffffii', 2.4, 1.0, 1.1, 1.0, 2, 0))
+m5, harte5 = pe.dt_sektion_mischen(sek, a5, b5, 0.5)
+pruef(not harte5, f"temperature v5 springt: {harte5}")
+pruef(m5 and abs(float(m5['red']) - 2.2) < 1e-5 and abs(float(m5['blue']) - 1.3) < 1e-5,
+      f"temperature v5 falsch gemischt: {m5.get('red')}/{m5.get('blue')}")
+pruef(m5 and len(bytes.fromhex(m5['~params'])) == 24, "temperature v5 falsch gepackt")
+
+# late_correction ist ein Schalter: unterschiedlich gesetzt -> harter Wechsel
+c5 = sektion('temperature', 5, struct.pack('<ffffii', 2.4, 1.0, 1.1, 1.0, 2, 1))
+_, harte_lc = pe.dt_sektion_mischen(sek, a5, c5, 0.5)
+pruef('late_correction' in harte_lc, f"late_correction nicht gemeldet: {harte_lc}")
+
+# Reine Anhaenge duerfen hochgestuft werden, umnummerierte Felder nicht.
+def leer(op, v):
+    """Ein Modul dieser Version mit lauter Nullen - die Felder kommen aus
+    dem Layout selbst, damit die Pruefung nicht an einer von Hand
+    getippten struct-Zeile scheitert."""
+    felder = pe.dt_felder_fuer(op, v)
+    form = '<' + ''.join(art[0] * n for _, art, n in felder)
+    return struct.pack(form, *([0] * sum(n for _, _, n in felder)))
+
+s3 = sektion('sigmoid', 3, leer('sigmoid', 3))
+h = pe.dt_hochstufen('sigmoid', s3, '4')
+pruef(h is not None and h['~modversion'] == '4' and h.get('white_target_from_output') == '0',
+      f"sigmoid 3->4: {h.get('white_target_from_output') if h else None}")
+t4 = sektion('temperature', 4, struct.pack('<ffffi', 2.0, 1.0, 1.5, 1.0, 2))
+pruef(pe.dt_hochstufen('temperature', t4, '5') is None,
+      "temperature 4->5 darf nicht hochgestuft werden (preset wird umnummeriert)")
+h4 = sektion('highlights', 4, leer('highlights', 4))
+pruef(pe.dt_hochstufen('highlights', h4, '5') is None,
+      "highlights 4->5 darf nicht hochgestuft werden (blendL/blendC fallen weg)")
+
+print("=== Module, die bisher nur hart wechseln konnten ===")
+# Ohne Layout gilt ein Modul als Schalter und kommt vom naeheren Keyframe.
+# Fuer diese drei lohnt das Ueberblenden: Farb-Equalizer und AgX sind
+# Werkzeuge, an denen man zwischen zwei Keyframes dreht, die Vignette auch.
+for op, version, werte in (('colorequal', 4, 32), ('agx', 7, 36),
+                           ('agx', 8, 38), ('vignette', 4, 11)):
+    felder = pe.dt_felder_fuer(op, version)
+    pruef(felder is not None, f"{op} v{version}: kein Layout")
+    if felder:
+        pruef(sum(n for _, _, n in felder) == werte,
+              f"{op} v{version}: {sum(n for _, _, n in felder)} statt {werte} Werte")
+# center ist dt_iop_vector_2d_t, also ZWEI float - der haeufigste Fehler
+# beim Abschreiben einer solchen Struktur
+vign = {n: (art, anz) for n, art, anz in pe.dt_felder_fuer('vignette', 4)}
+pruef(vign.get('center') == ('f', 2), f"vignette: center ist {vign.get('center')}")
+# und sie muessen wirklich weich ueberblenden
+sek = pe.DT_SEK + "colorequal#0"
+roh_a = leer('colorequal', 4); roh_b = leer('colorequal', 4)
+a = sektion('colorequal', 4, roh_a)
+b = sektion('colorequal', 4, roh_b)
+b['sat_red'] = '2.0'
+b['~params'] = pe._dt_felder_packen('colorequal', b)
+m, harte = pe.dt_sektion_mischen(sek, a, b, 0.5)
+pruef(not harte and m and abs(float(m['sat_red']) - 1.0) < 1e-5,
+      f"colorequal mischt nicht: {harte} {m.get('sat_red') if m else None}")
+# agx 7 -> 8 ist ein reiner Anhang mit festen Werten
+a7 = sektion('agx', 7, leer('agx', 7))
+h8 = pe.dt_hochstufen('agx', a7, '8')
+pruef(h8 is not None and h8.get('target_white_from_output') == '0'
+      and abs(float(h8.get('hdr_purity', 0)) - 0.5) < 1e-6,
+      f"agx 7->8: {h8.get('hdr_purity') if h8 else None}")
+pruef(pe.dt_modulname(pe.DT_SEK + 'colorequal#0', {}) == "Farb-Equalizer"
+      and pe.dt_modulname(pe.DT_SEK + 'agx#0', {}) == "AgX",
+      "die neuen Module haben keinen lesbaren Namen")
+
 print(f"\n{OK} Pruefungen bestanden, {FEHL} fehlgeschlagen")
 sys.exit(1 if FEHL else 0)

@@ -318,6 +318,85 @@ rt_mitte = pe.interpolate_arp_dicts(rt_a, rt_profil, 0.5)
 pruef(rt_mitte['White Balance']['Setting'] == 'Custom',
       f"RT-Interpolation schreibt {rt_mitte['White Balance']['Setting']}")
 
+# Werkzeug im einen Keyframe an, im anderen aus: die Zahlen des
+# ausgeschalteten sind Altlasten. Frueher lief die Interpolation auf sie
+# zu UND liess das Werkzeug eingeschaltet - die Bilder kurz vor dem
+# zweiten Keyframe bekamen so eine Schaerfe, die niemand eingestellt
+# hatte, und im Keyframe selbst war sie schlagartig weg.
+pe.set_engine('art')
+kf_an = {'Version': {'AppVersion': '1'},
+         'Sharpening': {'Enabled': 'true', 'Amount': '200', 'Radius': '0.5'},
+         'Exposure': {'Enabled': 'true', 'Compensation': '0.000'}}
+kf_aus = {'Version': {'AppVersion': '1'},
+          'Sharpening': {'Enabled': 'false', 'Amount': '900', 'Radius': '0.5'},
+          'Exposure': {'Enabled': 'true', 'Compensation': '0.000'}}
+for anteil, erwartet in ((0.0, ('true', '200')), (0.4, ('true', '200')),
+                         (0.5, ('false', '900')), (1.0, ('false', '900'))):
+    s = pe.interpolate_arp_dicts(kf_an, kf_aus, anteil)['Sharpening']
+    pruef((s['Enabled'], s['Amount']) == erwartet,
+          f"Schalter bei {anteil}: {s['Enabled']}/{s['Amount']} statt {erwartet}")
+pruef(('Sharpening', 'Enabled') in pe.nicht_ueberblendbar(kf_an, kf_aus),
+      f"harter Wechsel nicht gemeldet: {pe.nicht_ueberblendbar(kf_an, kf_aus)}")
+pruef(len(pe.nicht_ueberblendbar(kf_an, kf_aus)) == 1,
+      "die Zahlen der gesprungenen Sektion werden zusaetzlich aufgezaehlt")
+# Steht im ausgeschalteten Keyframe die Nullstellung (200 ist ART-Grundwert
+# der Schaerfe), ist "aus" dasselbe wie "wirkungslos" - dann darf weiter
+# weich ueberblendet und nichts gemeldet werden.
+kf_null = {k: dict(v) for k, v in kf_aus.items()}
+kf_null['Sharpening']['Amount'] = '200'
+s = pe.interpolate_arp_dicts(kf_an, kf_null, 0.5)['Sharpening']
+pruef(s['Enabled'] == 'true' and s['Amount'] == '200',
+      f"Nullstellung springt unnoetig: {s}")
+pruef(not pe.nicht_ueberblendbar(kf_an, kf_null),
+      f"Nullstellung wird faelschlich gemeldet: {pe.nicht_ueberblendbar(kf_an, kf_null)}")
+# Eine Sektion, von der Purelapse die Nullstellung nicht kennt, bleibt
+# unangetastet: lieber keine Meldung als eine falsche.
+kf_v1 = dict(kf_an, Vignetting={'Enabled': 'true', 'Strength': '40'})
+kf_v2 = dict(kf_an, Vignetting={'Enabled': 'false', 'Strength': '80'})
+pruef(not [h for h in pe.nicht_ueberblendbar(kf_v1, kf_v2) if h[0] == 'Vignetting'],
+      "unbekannte Sektion wird als Sprung gemeldet")
+# In beiden an: weiter weich, nichts gemeldet
+kf_an2 = {k: dict(v) for k, v in kf_aus.items()}
+kf_an2['Sharpening']['Enabled'] = 'true'
+weich = pe.interpolate_arp_dicts(kf_an, kf_an2, 0.5)['Sharpening']
+pruef(weich['Amount'] == '550' and not pe.nicht_ueberblendbar(kf_an, kf_an2),
+      f"beide eingeschaltet duerfen nicht springen: {weich}")
+# Die Belichtung gehoert dem Deflicker und bleibt aussen vor
+kf_ev = {k: dict(v) for k, v in kf_an.items()}
+kf_ev['Exposure'] = {'Enabled': 'false', 'Compensation': '1.000'}
+pruef(not [h for h in pe.nicht_ueberblendbar(kf_an, kf_ev) if h[0] == 'Exposure'],
+      "die Belichtung darf nicht als harter Wechsel gelten")
+
+# quick_apply haelt sich an dieselbe Entscheidung wie quick_available: ein
+# Regler, dessen Sektion das Profil nicht fuehrt, ist in der Oberflaeche
+# gesperrt und darf hier nicht doch noch schreiben. Eine neu angelegte
+# Sektion haette kein 'Enabled', und ART uebergeht sie stillschweigend -
+# der Regler saehe aus, als haette er gewirkt.
+ohne = {'Version': {'AppVersion': '1'}}
+pruef(pe.quick_apply(ohne, {'shadows': 50}) == [],
+      "quick_apply schreibt in eine Sektion, die das Profil nicht fuehrt")
+pruef('ToneEqualizer' not in ohne, "quick_apply legt eine fremde Sektion an")
+mit = {'Version': {'AppVersion': '1'},
+       'ToneEqualizer': {'Enabled': 'false', 'Band0': '0', 'Band1': '0',
+                         'Band2': '0', 'Band3': '0', 'Band4': '0'}}
+pruef([k for _, k, _ in pe.quick_apply(mit, {'shadows': 50})] == ['Band1', 'Band0', 'Band2'],
+      "mit vorhandener Sektion muss geschrieben werden")
+pruef(mit['ToneEqualizer']['Enabled'] == 'true', "Enabled wird nicht gesetzt")
+offen = [d['id'] for d in pe.quick_available(mit)[0]]
+pruef('shadows' in offen and 'saturation' not in offen,
+      f"quick_available und quick_apply sind sich nicht einig: {offen}")
+
+# Kommentarzeilen in einer von Hand nachbearbeiteten Begleitdatei
+import tempfile as _tf2
+_pfad = os.path.join(_tf2.mkdtemp(), "k.arp")
+io.open(_pfad, "w", encoding="utf-8").write(
+    "[Version]\nAppVersion=1.25\n# Hinweis: Wert = 3\n; und noch einer\n"
+    "[Exposure]\nEnabled=true\nCompensation=0.5\n")
+_gelesen = pe.read_arp_dict_ini(_pfad)
+pruef(_gelesen == {'Version': {'AppVersion': '1.25'},
+                   'Exposure': {'Enabled': 'true', 'Compensation': '0.5'}},
+      f"Kommentarzeilen landen im Profil: {_gelesen}")
+
 # ============================================================== 6. Oberflaeche
 print("=== 6. Oberflaeche ===")
 pruef("class QuickLookDialog" in src, "Dialog fehlt")

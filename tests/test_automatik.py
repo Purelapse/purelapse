@@ -168,4 +168,51 @@ a = src.index("def _open_quick_dialog")
 teil = src[a:src.index("def _on_tile_selected", a)]
 pruef(teil.index("schnell_profil(") < teil.index("write_arp_dict(pfad, profil)"),
       "Schnelleinstellungen frieren nicht vor dem Schreiben ein")
+print("=== 5. Weissabgleich von der Kamera loesen ===")
+# Steht er auf "Kamera", nimmt die Engine je Bild den Wert dieser Aufnahme.
+# Bei fester Einstellung an der Kamera ist das ueberall derselbe - dann gibt
+# es nichts zu tun. Bei Automatik an der Kamera wandert er, und Purelapse
+# schreibt ihn fuer die Bilder zwischen den Keyframes ohnehin fest; dann
+# muessen die Keyframes selbst mitziehen, sonst springt er genau dort.
+for engine, fest in (('art', 'CustomTemp'), ('rt', 'Custom')):
+    pe.set_engine(engine)
+    kamera = {'White Balance': {'Enabled': 'true', 'Setting': 'Camera',
+                                'Temperature': '5200', 'Green': '1.02'}}
+    pruef(pe.wb_kamerawert(kamera) == (5200.0, 1.02), f"{engine}: Kamerawert nicht gelesen")
+    pruef(pe.wb_wert(kamera) == (5200.0, 1.02), f"{engine}: Wert nicht gelesen")
+    pruef(pe.wb_festschreiben(kamera) and kamera['White Balance']['Setting'] == fest,
+          f"{engine}: nicht festgeschrieben ({kamera['White Balance'].get('Setting')})")
+    pruef(kamera['White Balance']['Temperature'] == '5200',
+          f"{engine}: die Temperatur wurde dabei veraendert")
+    pruef(not pe.wb_festschreiben(kamera), f"{engine}: ein zweites Mal festgeschrieben")
+pe.set_engine('art')
+pruef(pe.wb_kamerawert({'White Balance': {'Setting': 'CustomTemp', 'Temperature': '5200',
+                                          'Green': '1.0'}}) is None,
+      "ein schon festgeschriebener Weissabgleich gilt als Kamerawert")
+pruef(pe.wb_kamerawert({'White Balance': {'Setting': 'Auto', 'Temperature': '5200',
+                                          'Green': '1.0'}}) == (5200.0, 1.0),
+      "die Automatik der Engine zaehlt nicht mit")
+pruef(pe.wb_kamerawert({'White Balance': {'Setting': 'Camera'}}) is None,
+      "ohne Temperatur darf nichts behauptet werden")
+pruef(pe.wb_kamerawert({'White Balance': {'Setting': 'Camera', 'Temperature': 'warm',
+                                          'Green': '1.0'}}) is None,
+      "unlesbare Temperatur nicht abgefangen")
+pruef(pe.wb_wert({}) is None and pe.wb_kamerawert({}) is None, "leeres Profil")
+# Darktable und RapidRAW haben keinen solchen Schluessel
+for e in ('dt', 'rr', 'lr'):
+    pe.set_engine(e)
+    k = {'White Balance': {'Setting': 'Camera', 'Temperature': '5200', 'Green': '1.0'}}
+    pruef(not pe.wb_festschreiben(k) or e == 'lr',
+          f"{e}: Weissabgleich faelschlich festgeschrieben")
+pe.set_engine('art')
+# Der Ablauf: nur bei ini-Engines, nur ab zwei Keyframes, und vor der Verteilung
+teil = src[src.index("def _wb_entkoppeln"):src.index("def _prepare_keyframe_profiles")]
+pruef("eng('kind') != 'ini'" in teil and "len(kf_idx) < 2" in teil,
+      "die Bedingungen fehlen")
+pruef("if len(bekannt) < 2:" in teil,
+      "bei ueberall gleichem Weissabgleich darf nichts geschrieben werden")
+pruef(src.index("self._wb_entkoppeln(kf_idx, arp_files)")
+      < src.index("first_arp = strip_rank(read_arp_dict(arp_files[first]))"),
+      "das Loesen steht nicht vor dem Lesen der Keyframe-Profile")
+
 print(f"{OK} Pruefungen bestanden, {FEHL} fehlgeschlagen")

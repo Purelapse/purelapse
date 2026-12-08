@@ -101,7 +101,18 @@ def namen_vor_zuweisung(quelltext):
                     bekannt.add((a.asname or a.name).split('.')[0])
             for z in ziele:
                 for n in ast.walk(z):
-                    if isinstance(n, ast.Name):
+                    # Nur echte Bindungen zaehlen. In "kasten[0] = x" und
+                    # "obj.feld = x" wird der Name davor GELESEN, nicht
+                    # gesetzt - oft ist es eine Liste aus der umgebenden
+                    # Funktion, die eine innere Funktion fuellt. Als
+                    # Zuweisung gezaehlt, meldete der Waechter dort einen
+                    # Fehler, den es nicht gibt.
+                    if isinstance(n, (ast.Subscript, ast.Attribute)):
+                        continue
+                    if isinstance(n, ast.Name) and not any(
+                            isinstance(v, (ast.Subscript, ast.Attribute))
+                            and n in ast.walk(v) for v in ast.walk(z)
+                            if v is not n):
                         zuweisungen[n.id].append(n.lineno)
         schleifen = schleifenbereiche(fn)
 
@@ -143,6 +154,26 @@ def baue_kachel(self, widget, chk):
 '''
 pruef(namen_vor_zuweisung(sauber) == [],
       f"Fehlalarm bei sauberem Code: {namen_vor_zuweisung(sauber)}")
+# Eine Liste aus der umgebenden Funktion, die eine innere Funktion fuellt:
+# "zuletzt[0] = x" ist ein Lesen von "zuletzt", keine Zuweisung. Frueher
+# zaehlte der Waechter es als Zuweisung und meldete die Zeile davor.
+kasten = '''
+def lese(self, melden):
+    zuletzt = [0.0]
+    def _melde(n):
+        if n - zuletzt[0] < 1:
+            return
+        zuletzt[0] = n
+    return _melde
+'''
+pruef(namen_vor_zuweisung(kasten) == [],
+      f"Fehlalarm bei einer Liste aus der umgebenden Funktion: {namen_vor_zuweisung(kasten)}")
+felder = '''
+def f(self):
+    self.stand = 1
+    return self.stand
+'''
+pruef(namen_vor_zuweisung(felder) == [], f"Fehlalarm bei einem Feld: {namen_vor_zuweisung(felder)}")
 # Mehrzeilige Abstraktion: haeufigster Fehlalarm, darf nicht anschlagen
 mehrzeilig = """
 def f(self, liste):

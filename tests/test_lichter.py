@@ -168,8 +168,14 @@ pruef([o[0] for o in pe.hl_optionen('art')] == ["Off", "Blend", "Color", "Balanc
 pruef([o[0] for o in pe.hl_optionen('rt')] == ["Off", "Blend", "Color", "Coloropp"],
       f"RT-Verfahren: {[o[0] for o in pe.hl_optionen('rt')]}")
 for e in ('art', 'rt'):
-    for schluessel, name, erklaerung in pe.hl_optionen(e):
-        pruef(name and erklaerung, f"{e}/{schluessel}: Beschreibung fehlt")
+    for schluessel, name_de, name_en, erkl_de, erkl_en in pe.hl_optionen(e):
+        pruef(name_de and erkl_de, f"{e}/{schluessel}: Beschreibung fehlt")
+        # Die Auswahlliste im Keyframe-Fenster wird beim Bauen uebersetzt,
+        # nicht nachtraeglich aus einer Tabelle - ohne englische Fassung
+        # staende dort auch im englischen Programm Deutsch.
+        pruef(name_en and erkl_en, f"{e}/{schluessel}: englische Fassung fehlt")
+        pruef(name_en.isascii() and erkl_en.isascii(),
+              f"{e}/{schluessel}: englische Fassung mit Sonderzeichen")
     pruef(pe.hl_empfohlen(e) in [o[0] for o in pe.hl_optionen(e)],
           f"{e}: die Empfehlung steht nicht in der Liste")
 

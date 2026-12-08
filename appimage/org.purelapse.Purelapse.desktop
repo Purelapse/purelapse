@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Purelapse
+GenericName=Timelapse deflicker
+GenericName[de]=Zeitraffer-Entflackerung
+Comment=Build flicker-free timelapses from RAW or JPG sequences
+Comment[de]=Zeitraffer entflackern, entwickeln und rendern
+Exec=Purelapse %f
+Icon=purelapse
+Categories=Graphics;Photography;
+Keywords=timelapse;deflicker;RAW;holy grail;
+Keywords[de]=Zeitraffer;Entflackern;RAW;Holy Grail;
+StartupWMClass=Purelapse
+Terminal=false

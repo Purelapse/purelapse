@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  AppStream-Beschreibung von Purelapse.
+
+  Softwarezentren (GNOME Software, KDE Discover, Flathub) lesen diese
+  Datei, um Name, Beschreibung, Bilder und Versionen anzuzeigen. Sie
+  wird sowohl ins AppImage gelegt als auch von einem kuenftigen
+  Flatpak-Paket gebraucht.
+
+  Gepflegt wird sie von Hand. Nach jeder Aenderung pruefen mit:
+      appstreamcli validate org.purelapse.Purelapse.metainfo.xml
+-->
+<component type="desktop-application">
+  <id>org.purelapse.Purelapse</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+
+  <name>Purelapse</name>
+  <name xml:lang="de">Purelapse</name>
+  <summary>Build flicker-free timelapses from RAW or JPG sequences</summary>
+  <summary xml:lang="de">Zeitraffer ohne Flackern aus RAW- oder JPG-Serien bauen</summary>
+
+  <developer id="org.purelapse">
+    <name>Purelapse</name>
+  </developer>
+
+  <description>
+    <p>
+      In timelapses shot under changing light — sunsets, the holy grail
+      transition, night scenes — the brightness jumps from frame to frame.
+      Purelapse smooths that out and renders the finished video.
+    </p>
+    <p xml:lang="de">
+      Bei Zeitraffern mit wechselndem Licht — Sonnenuntergang, Holy Grail,
+      Nachtaufnahmen — springt die Helligkeit von Bild zu Bild. Purelapse
+      glättet diesen Verlauf und rendert daraus das fertige Video.
+    </p>
+    <p>It works in three steps:</p>
+    <p xml:lang="de">Das geschieht in drei Schritten:</p>
+    <ol>
+      <li>
+        Purelapse measures the brightness of every frame in linear light and
+        writes an exposure correction into the sidecar file of your RAW
+        developer.
+      </li>
+      <li>
+        You can shape individual frames as keyframes, either in Purelapse
+        itself or in your RAW developer. Purelapse blends smoothly between
+        them.
+      </li>
+      <li>
+        The RAW developer processes every frame, Purelapse measures the
+        result again, corrects what is left over in further rounds and
+        encodes the video.
+      </li>
+    </ol>
+    <ol xml:lang="de">
+      <li>
+        Purelapse misst die Helligkeit jedes Bildes in linearem Licht und
+        schreibt eine Belichtungskorrektur in die Begleitdatei des
+        RAW-Entwicklers.
+      </li>
+      <li>
+        Einzelne Bilder lassen sich als Keyframes gestalten, in Purelapse
+        selbst oder im RAW-Entwickler. Purelapse blendet dazwischen weich
+        über.
+      </li>
+      <li>
+        Der RAW-Entwickler entwickelt alle Bilder, Purelapse misst das
+        Ergebnis nach, korrigiert die Abweichungen in weiteren Runden und
+        erzeugt das Video.
+      </li>
+    </ol>
+    <p>
+      Purelapse does not develop the images itself — it drives the RAW
+      developer you already use and leaves your edits alone. Supported are
+      ART, RawTherapee, darktable, RapidRAW and Lightroom Classic. JPG
+      sequences run in a single pass without any external program.
+    </p>
+    <p xml:lang="de">
+      Purelapse entwickelt die Bilder nicht selbst, sondern steuert den
+      RAW-Entwickler, den Sie ohnehin benutzen, und lässt Ihre Bearbeitung
+      unangetastet. Unterstützt werden ART, RawTherapee, darktable, RapidRAW
+      und Lightroom Classic. JPG-Serien laufen in einem einzigen Durchgang
+      ganz ohne fremdes Programm.
+    </p>
+    <p>Further features:</p>
+    <p xml:lang="de">Weitere Möglichkeiten:</p>
+    <ul>
+      <li>Night frames can be measured separately or left out entirely</li>
+      <li>Masks are carried along from keyframe to keyframe</li>
+      <li>Camera moves, star trails and motion blur</li>
+      <li>Preview and before/after comparison while it runs</li>
+      <li>A queue, and a message to your phone when a job is done</li>
+      <li>Hardware encoding via NVENC, QuickSync or VAAPI where available</li>
+    </ul>
+    <ul xml:lang="de">
+      <li>Nachtbilder getrennt messen oder ganz weglassen</li>
+      <li>Masken wandern von Keyframe zu Keyframe mit</li>
+      <li>Kamerafahrt, Startrails und Bewegungsunschärfe</li>
+      <li>Vorschau und Vorher-Nachher-Vergleich während des Laufs</li>
+      <li>Warteschlange, und eine Nachricht aufs Telefon, wenn ein Auftrag fertig ist</li>
+      <li>Rendern auf der Grafikeinheit über NVENC, QuickSync oder VAAPI, wo vorhanden</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">org.purelapse.Purelapse.desktop</launchable>
+
+  <url type="homepage">https://purelapse.org</url>
+  <url type="bugtracker">https://github.com/purelapse/purelapse/issues</url>
+  <url type="help">https://purelapse.org/guide.html</url>
+  <url type="vcs-browser">https://github.com/purelapse/purelapse</url>
+
+  <screenshots>
+    <screenshot type="default">
+      <image>https://purelapse.org/screenshot.jpg</image>
+      <caption>Filmstrip, brightness curve and settings</caption>
+      <caption xml:lang="de">Bildleiste, Helligkeitsverlauf und Einstellungen</caption>
+    </screenshot>
+  </screenshots>
+
+  <!--
+    Eine Hauptrubrik, sonst steht Purelapse zweimal im Menue. "Video"
+    verlangt laut Menue-Spezifikation zusaetzlich "AudioVideo" - und
+    damit waere es genau dieser zweite Eintrag.
+  -->
+  <categories>
+    <category>Graphics</category>
+    <category>Photography</category>
+  </categories>
+
+  <!--
+    Uebersetzt wird jedes Suchwort einzeln. Ein zweiter <keywords>-Block
+    mit xml:lang ist nicht erlaubt (metainfo-localized-keywords-tag).
+  -->
+  <keywords>
+    <keyword>timelapse</keyword>
+    <keyword>time-lapse</keyword>
+    <keyword>deflicker</keyword>
+    <keyword>holy grail</keyword>
+    <keyword>RAW</keyword>
+    <keyword>darktable</keyword>
+    <keyword>RawTherapee</keyword>
+    <keyword>ART</keyword>
+    <keyword xml:lang="de">Zeitraffer</keyword>
+    <keyword xml:lang="de">Entflackern</keyword>
+    <keyword xml:lang="de">Flackern</keyword>
+    <keyword xml:lang="de">Holy Grail</keyword>
+    <keyword xml:lang="de">RAW</keyword>
+    <keyword xml:lang="de">darktable</keyword>
+    <keyword xml:lang="de">RawTherapee</keyword>
+    <keyword xml:lang="de">ART</keyword>
+  </keywords>
+
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">900</display_length>
+  </requires>
+
+  <content_rating type="oars-1.1"/>
+
+  <releases>
+    <release version="2.50.0" date="2026-12-04" type="development">
+      <url type="details">https://purelapse.org/versions.html</url>
+    </release>
+    <release version="2.49.0" date="2026-12-03" type="development"/>
+    <release version="2.48.0" date="2026-12-02" type="development"/>
+    <release version="2.47.0" date="2026-11-27" type="development"/>
+    <release version="2.46.1" date="2026-11-27" type="development"/>
+  </releases>
+</component>
