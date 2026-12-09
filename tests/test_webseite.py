@@ -81,5 +81,35 @@ for muster in ("*.py", "*.sh", "*.xml", "*.md"):
 pruef(not anderswo,
       f"der Token steht ausserhalb der Seiten in: {', '.join(anderswo)}")
 
+print("=== 4. Der Hinweis oben nennt die aktuelle Version ===")
+# Oben auf der Startseite sitzt ein Knopf "Neu in 2.51" mit den drei
+# wichtigsten Neuerungen und einem Verweis auf die Versionsseite. Der
+# traegt keine volle Versionsnummer und faellt beim Veroeffentlichen
+# deshalb leicht durchs Raster - genau das ist beim RC passiert.
+quelle = open(os.path.join(WURZEL, "purelapse_main.py"), encoding='utf-8').read()
+m = re.search(r'^VERSION = "([^"]+)"', quelle, re.M)
+pruef(m is not None, "in purelapse_main.py steht keine Versionsnummer")
+if m:
+    voll = m.group(1)                       # 2.51.0-rc.1
+    kern = voll.split("-")[0]               # 2.51.0
+    kurz = ".".join(kern.split(".")[:2])    # 2.51
+    anker = "v" + kern.replace(".", "-")    # v2-51-0
+    for seite, verseite, wort in (("index.html", "versionen.html", "Neu in"),
+                                  ("en.html", "versions.html", "New in")):
+        t = open(os.path.join(DOCS, seite), encoding='utf-8').read()
+        k = re.search(r"<b>" + wort + r" ([0-9.]+)</b>", t)
+        pruef(k is not None, f"{seite}: der Hinweis \"{wort} ...\" fehlt")
+        if k:
+            pruef(k.group(1) == kurz,
+                  f"{seite}: der Hinweis nennt {k.group(1)}, aktuell ist {kurz}")
+        pruef(f'href="{verseite}#{anker}"' in t,
+              f"{seite}: der Hinweis verweist nicht auf {verseite}#{anker}")
+        ziel = open(os.path.join(DOCS, verseite), encoding='utf-8').read()
+        pruef(f'id="{anker}"' in ziel,
+              f"{verseite}: es gibt keinen Abschnitt mit id=\"{anker}\"")
+        # Die Download-Verweise muessen dieselbe Version meinen
+        pruef(f"/v{voll}/" in t,
+              f"{seite}: die Download-Verweise zeigen nicht auf v{voll}")
+
 print(f"\n{OK} Pruefungen bestanden, {FEHL} fehlgeschlagen")
 sys.exit(1 if FEHL else 0)

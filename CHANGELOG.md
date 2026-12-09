@@ -6,6 +6,7 @@ Das Anhaengsel `-beta` kennzeichnet oeffentliche Testversionen.
 ## [Unveröffentlicht]
 
 ### Neu
+- **Der Hinweis oben auf der Startseite nannte noch 2.50.** Dort sitzt ein Knopf „Neu in 2.50“ mit den drei wichtigsten Neuerungen und einem Verweis auf die Versionsseite. Er trägt keine vollständige Versionsnummer, weshalb er beim Umstellen auf 2.51.0-rc.1 durchs Raster fiel — die Download-Verweise, die Beschreibungsdatei und die Versionsseite waren richtig, nur dieser Knopf nicht. `test_webseite.py` vergleicht ihn jetzt mit der Versionsnummer aus `purelapse_main.py`, prüft den Sprungpunkt, auf den er zeigt, und ob es den Abschnitt auf der Versionsseite wirklich gibt.
 - **Die Seite zählt Besuche.** Auf allen sechs Seiten unter `docs/` läuft jetzt Cloudflare Web Analytics: keine Cookies, keine Kennung, die einen Besucher über Seiten oder Besuche hinweg wiedererkennt. Gezählt werden der Seitenaufruf, das Land, die verweisende Seite und grobe Angaben zu Browser und Gerät. In der Fußzeile jeder Seite steht genau das, zweisprachig — gezählt wird nur, was auch dasteht. Die neue Prüfreihe `test_webseite.py` (86 Prüfungen) hält fest, dass die Zählung auf keiner Seite fehlt, nirgends doppelt steht, hinter der Fußzeile sitzt und dass kein zweiter Zähldienst dazukommt. Die Seiten entstehen teils von Hand und teils aus Bauskripten; ohne diese Reihe fällt es niemandem auf, wenn ein Neubau sie wieder herauswirft.
 
 ### Geändert
