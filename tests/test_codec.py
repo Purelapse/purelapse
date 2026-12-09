@@ -126,7 +126,12 @@ pruef(not ns["dri_nutzbar"](os.path.join(sperr, "renderD999")),
 pruef(ns["find_dri_device"]('qsv', [(os.path.join(sperr, "renderD999"), "intel"),
                                     (offen, "intel")]) == offen,
       "ein Knoten ohne Geraetedatei wird dem vorhandenen vorgezogen")
-if os.geteuid() != 0:          # als root ist alles lesbar, dann faellt die Pruefung aus
+# Diese vier gehen nur dort, wo sich ein wirklich unlesbarer Knoten
+# herstellen laesst: Windows kennt kein geteuid(), und chmod schaltet
+# dort nur das Schreibschutz-Bit; als root ist ohnehin alles lesbar.
+# Die Gegenprobe mit os.access() stellt sicher, dass der Entzug wirklich
+# gegriffen hat, statt sich auf die Kennung zu verlassen.
+if os.name != 'nt' and not os.access(zu, os.R_OK):
     pruef(not ns["dri_nutzbar"](zu) and ns["dri_nutzbar"](offen),
           "dri_nutzbar erkennt die fehlenden Rechte nicht")
     pruef(ns["find_dri_device"]('qsv', [(zu, "intel"), (offen, "intel")]) == offen,

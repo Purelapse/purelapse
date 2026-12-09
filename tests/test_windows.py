@@ -126,5 +126,37 @@ if os.name == 'nt':
     time.sleep(4.0)
     pruef(not os.path.exists(marke), "das Kind hinter der .cmd-Huelle lief nach dem Abbruch weiter")
 
+print("=== 7. Die Pruefreihen selbst laufen unter Windows ===")
+# Die Prueflaeufe auf GitHub laufen auch unter windows-latest. Ein
+# POSIX-eigener Aufruf in einer Pruefreihe bricht dort mit
+# AttributeError ab - und zwar erst nach dem Hochladen.
+import glob as _glob
+# Die Namen stehen einzeln da und werden erst hier zu Mustern
+# zusammengesetzt: stuende "os.uname(" als Ganzes im Quelltext, fiele
+# diese Pruefung ueber sich selbst.
+NUR_POSIX = [(r"\bos\." + n + r"\s*\(", f"os.{n}()")
+             for n in ("geteuid", "getuid", "getgid", "chown", "getppid",
+                       "uname", "fork", "setuid")]
+NUR_POSIX.append((r"^\s*import\s+(pwd|grp|fcntl|termios|resource)\b",
+                  "ein POSIX-Modul"))
+NUR_POSIX.append((r"\bsignal\." + "SIG" + "KILL" + r"\b", "signal.SIG" + "KILL"))
+ORDNER = os.path.dirname(os.path.abspath(__file__))
+dateien = sorted(set(_glob.glob(os.path.join(ORDNER, "*.py"))
+                     + _glob.glob(os.path.join(ORDNER, "pruefstand", "*.py"))))
+pruef(len(dateien) > 40, f"nur {len(dateien)} Pruefdateien gefunden")
+for pfad in dateien:
+    name = os.path.basename(pfad)
+    text = io.open(pfad, encoding="utf-8").read()
+    # Zeilen mit ausdruecklichem Windows-Vorbehalt und Kommentare zaehlen nicht
+    # Ein ausdruecklicher Windows-Vorbehalt in derselben Zeile entschuldigt
+    # den Aufruf: "if WINDOWS or os.geteuid() == 0" wertet den zweiten Teil
+    # unter Windows nie aus.
+    rumpf = "\n".join(z for z in text.splitlines()
+                      if not any(w in z for w in ("os.name", "sys.platform", "WINDOWS"))
+                      and not z.lstrip().startswith("#"))
+    for muster, was in NUR_POSIX:
+        pruef(not re.search(muster, rumpf, re.M),
+              f"{name}: {was} laeuft unter Windows nicht")
+
 print(f"\n{OK} Pruefungen bestanden, {FEHL} fehlgeschlagen")
 sys.exit(1 if FEHL else 0)
