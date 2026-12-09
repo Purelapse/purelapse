@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 import os  # fuer die Pfade der Pruefumgebung
 """
-Pruefungen fuer die Auswahl in der Bildleiste.
+Pruefungen für die Auswahl in der Bildleiste.
 
 Hintergrund: die Kacheln werden mit setItemWidget gesetzt. Ein solches
 Widget verdeckt den Listeneintrag und faengt die Mausklicks ab - ohne
@@ -133,7 +133,7 @@ def namen_vor_zuweisung(quelltext):
     return treffer
 
 
-print("=== 1. Waechter prueft sich selbst ===")
+print("=== 1. Waechter prüft sich selbst ===")
 # Der Fehler, der tatsaechlich passiert ist, nachgestellt
 kaputt = '''
 def baue_kachel(self, widget, chk):
@@ -203,7 +203,7 @@ def f(self, w):
 pruef(len(namen_vor_zuweisung(lam)) == 1,
       f"der echte Fall wird nicht mehr erkannt: {namen_vor_zuweisung(lam)}")
 
-print("=== 2. Waechter laeuft ueber das Programm ===")
+print("=== 2. Waechter läuft über das Programm ===")
 treffer = namen_vor_zuweisung(src)
 for fn, name, gelesen, gesetzt in treffer:
     print(f"  {fn}(): '{name}' in Zeile {gelesen} gelesen, erst in {gesetzt} gesetzt")
@@ -220,11 +220,11 @@ pruef("return super().eventFilter(obj, event)" in ef,
 pruef("return True" not in ef.split("QEvent.Wheel")[-1].split("typ = event.type()", 1)[-1]
       and ef.count("return True") <= 1, "der Filter darf den Klick nicht schlucken")
 pruef("self._update_kf_buttons()" in ef,
-      "bei gleichbleibender Zeile wuerden die Knoepfe nicht nachgezogen")
+      "bei gleichbleibender Zeile würden die Knoepfe nicht nachgezogen")
 
 bau = schnitt(src, "    def _on_image_ready", "    TILE_MIN =")
 pruef('widget.setProperty("tile_row", zeile)' in bau,
-      "die Kachel traegt keine Zeilennummer")
+      "die Kachel trägt keine Zeilennummer")
 pruef("widget.installEventFilter(self)" in bau, "Kachel wird nicht abgehoert")
 pruef("for kind in widget.findChildren(QtWidgets.QWidget):" in bau,
       "die Teile der Kachel werden nicht abgehoert - ein Klick auf das "
@@ -257,10 +257,10 @@ ma = schnitt(src, "    def _markiere_auswahl", "    def _row_of_widget")
 pruef("{vorher, row}" in ma,
       "es werden nicht genau die beiden betroffenen Kacheln umgefaerbt")
 pruef("for i in range(len(self.tiles))" not in ma,
-      "ein Durchlauf ueber alle Kacheln waere bei tausend Bildern traege")
+      "ein Durchlauf über alle Kacheln wäre bei tausend Bildern traege")
 pruef("self._markiere_auswahl(row)" in src, "Auswahl wird nie eingefaerbt")
 pruef(src.count("self._sel_row = -1") == 2,
-      "der Auswahlzustand wird nicht ueberall zurueckgesetzt")
+      "der Auswahlzustand wird nicht ueberall zurückgesetzt")
 # Alle Aufrufe von _style_tile passen zur Signatur
 baum = ast.parse(src)
 for k in ast.walk(baum):
@@ -273,7 +273,7 @@ print("=== 5. Knopf-Freigabe ===")
 ub = schnitt(src, "    def _update_kf_buttons", "    def _open_quick_dialog")
 pruef("_ziel_keyframe()" in ub, "der Knopf fragt nicht nach einem Ziel")
 pruef("getattr(self, '_busy', False)" in ub, "_busy ungesichert")
-pruef("eng('kind') in ('ini', 'darktable', 'lightroom', 'rapidraw')" in ub, "Knopf nicht fuer alle Engines freigegeben")
+pruef("eng('kind') in ('ini', 'darktable', 'lightroom', 'rapidraw')" in ub, "Knopf nicht für alle Engines freigegeben")
 pruef("currentRow" not in ub,
       "der Knopf darf nicht mehr an der Auswahl haengen")
 pruef(ub.count("setToolTip(") == 3,
@@ -306,7 +306,7 @@ pruef(mach([0, 1, 0, 1], -1)._ziel_keyframe() == 1,
 pruef(mach([0, 1, 0, 1], 3)._ziel_keyframe() == 3,
       "ein ausgewaehltes Keyframe hat Vorrang")
 pruef(mach([0, 1, 0, 1], 2)._ziel_keyframe() == 1,
-      "ist die Auswahl kein Keyframe, faellt es auf das erste zurueck")
+      "ist die Auswahl kein Keyframe, fällt es auf das erste zurück")
 pruef(mach([1], 0)._ziel_keyframe() == 0, "einzelnes Keyframe, Zeile 0")
 pruef(mach([1, 1], -1)._keyframe_zeilen() == [0, 1], "Zeilenliste falsch")
 pruef(mach([0, 0], -1)._keyframe_zeilen() == [], "Zeilenliste nicht leer")

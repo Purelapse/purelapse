@@ -2,8 +2,8 @@
 # -*- coding: utf-8 -*-
 import os  # fuer die Pfade der Pruefumgebung
 """
-Pruefungen fuer die Lichter-Rekonstruktion: Erkennung des Farbstichs,
-Naeherung in der Vorschau, Profilschluessel beider Engines, Warnungen.
+Pruefungen für die Lichter-Rekonstruktion: Erkennung des Farbstichs,
+Näherung in der Vorschau, Profilschluessel beider Engines, Warnungen.
 """
 import io, os, ast, sys, math, shutil, collections
 import numpy as np
@@ -60,7 +60,7 @@ gb = np.full((60, 60, 3), 0.1, np.float32); gb[20:40, 20:40] = (0.75, 1.0, 0.78)
 # anderer Farbe (Gruen, Orange eines Abendhimmels) sind echte Farben.
 pruef(stich(gb)[0] == 0.0, f"gruene helle Flaeche als Fehler gemeldet: {stich(gb)}")
 orange = np.full((60, 60, 3), 0.1, np.float32); orange[10:50, 10:50] = (1.0, 0.78, 0.5)
-pruef(stich(orange)[0] == 0.0, f"Abendhimmel als verfaerbt gemeldet: {stich(orange)}")
+pruef(stich(orange)[0] == 0.0, f"Abendhimmel als verfärbt gemeldet: {stich(orange)}")
 # Grenzfaelle
 pruef(stich(None) == (0.0, 0.0, ""), "None stuerzt ab")
 pruef(stich(np.zeros((0, 0, 3), np.float32)) == (0.0, 0.0, ""), "leer stuerzt ab")
@@ -78,27 +78,27 @@ schwach = np.full((60, 60, 3), 0.1, np.float32)
 schwach[20:40, 20:40] = (1.0, 0.95, 0.99)
 pruef(stich(schwach)[0] == 0.0, "ein Stich von 0.05 darf nicht melden")
 
-print("=== 2. Naeherung der Rekonstruktion ===")
+print("=== 2. Näherung der Rekonstruktion ===")
 rosa = sonnenbild(rosa=True)
 geheilt = bleichen(rosa, 1.0)
 pruef(stich(geheilt)[0] < 0.1,
       f"nach der Rekonstruktion ist noch Stich da: {stich(geheilt)[0]:.2f}")
 kern = geheilt[100, 150]
 pruef(float(kern.max() - kern.min()) < 0.05,
-      f"der Fleck ist nicht weiss geworden: {kern}")
+      f"der Fleck ist nicht weiß geworden: {kern}")
 # Die dunklen Teile bleiben unberuehrt
 pruef(abs(float(geheilt[5, 5].mean()) - 0.12) < 1e-4,
       "die Rekonstruktion faerbt auch dunkle Bereiche um")
-pruef(np.allclose(bleichen(rosa, 0.0), rosa), "Staerke 0 muss nichts tun")
+pruef(np.allclose(bleichen(rosa, 0.0), rosa), "Stärke 0 muss nichts tun")
 def kernabstand(b):
     k = b[100, 150]
     return float(k.max() - k.min())
 teil = bleichen(rosa, 0.5)
 pruef(kernabstand(rosa) > kernabstand(teil) > kernabstand(geheilt),
-      f"halbe Staerke liegt nicht dazwischen: {kernabstand(rosa):.3f} / "
+      f"halbe Stärke liegt nicht dazwischen: {kernabstand(rosa):.3f} / "
       f"{kernabstand(teil):.3f} / {kernabstand(geheilt):.3f}")
 pruef(abs(kernabstand(teil) - kernabstand(rosa) / 2) < 0.02,
-      "halbe Staerke halbiert den Abstand nicht")
+      "halbe Stärke halbiert den Abstand nicht")
 # Der Melder schlaegt bei halber Staerke noch an - das ist richtig so,
 # 0.14 Rest liegen ueber seiner Schwelle von 0.12.
 pruef(stich(teil)[0] > 0, "bei halber Korrektur bleibt ein Rest sichtbar")
@@ -114,7 +114,7 @@ pruef(not np.array_equal(ohne, mit), "die Vorschau zeigt den Unterschied nicht")
 pruef(stich(mit, linear=False)[0] < stich(ohne, linear=False)[0],
       "die Vorschau zeigt den Stich weiterhin")
 pruef(np.array_equal(vr(rosa, 5500, 1.0, {'_hl_staerke': 0.0}), ohne),
-      "Staerke 0 darf nichts aendern")
+      "Stärke 0 darf nichts ändern")
 
 print("=== 4. Profilschluessel beider Engines ===")
 art = {'Version': {'Version': '350'},
@@ -127,7 +127,7 @@ rt = {'Version': {'Version': '346'},
 pe.set_engine('art')
 pruef(pe.hl_verfuegbar(art), "ART-Profil mit HLRecovery wird nicht erkannt")
 pruef(not pe.hl_verfuegbar({'Exposure': {'Compensation': '0'}}),
-      "ohne den Schluessel darf es nicht angeboten werden")
+      "ohne den Schlüssel darf es nicht angeboten werden")
 pruef(pe.hl_lesen(art) == "Off", f"ART gelesen: {pe.hl_lesen(art)}")
 p = {k: dict(v) for k, v in art.items()}
 g = pe.hl_schreiben(p, "Color")
@@ -148,9 +148,9 @@ q = {k: dict(v) for k, v in rt.items()}
 g = pe.hl_schreiben(q, "Coloropp")
 pruef(q['HLRecovery']['Enabled'] == "true", "RT: Enabled nicht gesetzt")
 pruef(q['HLRecovery']['Method'] == "Coloropp", f"RT: Method {q['HLRecovery']}")
-pruef(len(g) == 2, f"RT schreibt zwei Schluessel, gemeldet: {g}")
+pruef(len(g) == 2, f"RT schreibt zwei Schlüssel, gemeldet: {g}")
 pruef(pe.hl_lesen(q) == "Coloropp", "RT zurueckgelesen")
-pruef(q['HLRecovery']['Hlth'] == '1', "RT: fremder Schluessel veraendert")
+pruef(q['HLRecovery']['Hlth'] == '1', "RT: fremder Schlüssel verändert")
 pe.hl_schreiben(q, "Off")
 pruef(q['HLRecovery']['Enabled'] == "false", "RT: Ausschalten setzt Enabled nicht")
 pruef(pe.hl_lesen(q) == "Off", "RT: ausgeschaltet nicht erkannt")
@@ -160,7 +160,7 @@ pruef(pe.hl_empfohlen('art') != pe.hl_empfohlen('rt'),
 
 pe.set_engine('dt')
 pruef(pe.hl_optionen() == [], "Darktable darf nichts anbieten")
-pruef(not pe.hl_verfuegbar(art), "Darktable darf ART-Schluessel nicht annehmen")
+pruef(not pe.hl_verfuegbar(art), "Darktable darf ART-Schlüssel nicht annehmen")
 
 # Die Verfahren muessen zu dem passen, was die Engines kennen
 pruef([o[0] for o in pe.hl_optionen('art')] == ["Off", "Blend", "Color", "Balanced"],
@@ -179,7 +179,7 @@ for e in ('art', 'rt'):
     pruef(pe.hl_empfohlen(e) in [o[0] for o in pe.hl_optionen(e)],
           f"{e}: die Empfehlung steht nicht in der Liste")
 
-print("=== 5. Rundlauf ueber eine Datei ===")
+print("=== 5. Rundlauf über eine Datei ===")
 SCRATCH = os.environ.get("PURELAPSE_ARBEIT", os.path.join(__import__("tempfile").gettempdir(), "purelapse_pruefung"))
 ordner = os.path.join(SCRATCH, "hltest")
 shutil.rmtree(ordner, ignore_errors=True)
@@ -192,12 +192,12 @@ pe.quick_apply(voll, {'saturation': 15})
 pe.write_arp_dict(pfad, voll)
 zurueck = pe.read_arp_dict(pfad)
 pruef(pe.hl_lesen(zurueck) == "Coloropp", "ueberlebt das Schreiben nicht")
-pruef(zurueck['Exposure']['Saturation'] == '15', "Saettigung daneben verloren")
+pruef(zurueck['Exposure']['Saturation'] == '15', "Sättigung daneben verloren")
 pruef(list(zurueck.keys())[0] == 'Version', "[Version] verrutscht")
 # Pass 1 darf es nicht wegwerfen
 pe.write_arp_file(os.path.join(ordner, "IMG.NEF"), -0.25, template=rt)
 danach = pe.read_arp_dict(pfad)
-pruef(pe.hl_lesen(danach) == "Coloropp", "Pass 1 hat die Rekonstruktion geloescht")
+pruef(pe.hl_lesen(danach) == "Coloropp", "Pass 1 hat die Rekonstruktion gelöscht")
 pruef(danach['Exposure']['Compensation'] == '-0.250', "Pass 1 hat nicht gesetzt")
 # Interpolation traegt es weiter
 nachbar = pe.interpolate_arp_dicts(danach, rt, 0.5)
@@ -213,10 +213,10 @@ pruef(any("Lichter rekonstruieren" in x for x in g_r),
       "die Begruendung nennt es nicht")
 pruef(not w_w.get('_hl'), "bei weissen Lichtern darf sie es nicht vorschlagen")
 
-print("=== 7. Oberflaeche ===")
+print("=== 7. Oberfläche ===")
 dlg = schnitt(src, "class QuickLookDialog", "class GalleryWorker")
 pruef("self.cmb_hl" in dlg and "self.chk_hl" in dlg, "kein Bedienelement")
-pruef("hl_verfuegbar(profil)" in dlg, "es wird nicht geprueft, ob das Profil es kennt")
+pruef("hl_verfuegbar(profil)" in dlg, "es wird nicht geprüft, ob das Profil es kennt")
 pruef("hl_empfohlen()" in dlg, "die Empfehlung wird nicht vorausgewaehlt")
 pruef("def hl_wert" in dlg, "der Dialog gibt den Wert nicht heraus")
 pruef("def _hl_pruefen" in dlg, "keine Warnung im Dialog")
@@ -230,11 +230,11 @@ _p = {'Version': {}, 'General': {}, 'Exposure': {'HistogramMatching': 'false'}, 
 _n, _g, _ = _pe.schnell_profil(_p, {'_hl_staerke': 1.0}, "Coloropp")
 pruef(_pe.hl_lesen(_n) == "Coloropp" and ('HLRecovery', 'Method', 'Coloropp') in _g, "es wird nichts ins Profil geschrieben")
 pruef(not any('_hl' in k for sek in _n.values() for k in sek),
-      "die internen Vorschauwerte wuerden ins Profil wandern")
-pruef("self._hl_ursprung" in dlg, "Zuruecksetzen laesst die Lichter stehen")
+      "die internen Vorschauwerte würden ins Profil wandern")
+pruef("self._hl_ursprung" in dlg, "Zuruecksetzen lässt die Lichter stehen")
 pruef("lbl_farbstich" in src, "kein Infofeld im Hauptfenster")
 pf = schnitt(src, "    def _pruefe_farbstich", "    def _on_clip_report")
-pruef("v > 0.15" in pf, "keine Schwelle fuer die Sequenzmeldung")
+pruef("v > 0.15" in pf, "keine Schwelle für die Sequenzmeldung")
 pruef("Keyframe einstellen" in pf, "die Meldung sagt nicht, was zu tun ist")
 pruef("hl_bunt" in src, "die Galerie misst den Farbstich nicht mit")
 
@@ -250,7 +250,7 @@ for kn in ast.walk(tree):
         sch = [k.value for k in kn.keys
                if isinstance(k, ast.Constant) and isinstance(k.value, str)]
         d = [n for n, c in collections.Counter(sch).items() if c > 1]
-        pruef(not d, f"Zeile {kn.lineno}: doppelte Schluessel -> {d[:4]}")
+        pruef(not d, f"Zeile {kn.lineno}: doppelte Schlüssel -> {d[:4]}")
 
 print(f"\n{'='*52}\n{ok_n} Pruefungen bestanden, {fail_n} fehlgeschlagen")
 sys.exit(1 if fail_n else 0)

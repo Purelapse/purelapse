@@ -84,7 +84,7 @@ pruef(pm.find_original_raw(gleich, "101/" + pm.nur_name(g2[0])) == g2[0],
 # "IMG_0000.NEF" heisst - zurueck muss der Name, der im Ordner steht.
 pruef(os.path.basename(pm.find_original_raw(gleich, "101/" + pm.nur_name(g2[0])))
       in os.listdir(os.path.join(gleich, "101")),
-      "der Name muss so im Ordner stehen, Gross- und Kleinschreibung inbegriffen")
+      "der Name muss so im Ordner stehen, Groß- und Kleinschreibung inbegriffen")
 pruef(pm.find_original_raw(gleich, "101/gibtsnicht")
       == os.path.join(gleich, "101", "gibtsnicht.NEF"),
       "ohne Fund ein Pfad mit den Trennzeichen des Systems")
@@ -117,7 +117,7 @@ pruef(len(glob.glob(os.path.join(zw, "100", "*.jpg"))) == 26
 v = videos(gleich)
 fl, n_v = video_flackern(v[-1]) if v else (9, 0)
 pruef(n_v == 52, f"Video: {n_v} Bilder")
-pruef(fl < 0.03, f"entflackert ueber beide Ordner: {fl:.4f} EV")
+pruef(fl < 0.03, f"entflackert über beide Ordner: {fl:.4f} EV")
 nach = [z for z in e.log if "Restflackern nach" in z]
 pruef(nach, "keine Nachkalibrierung gelaufen")
 # Ein zweiter Lauf entwickelt nichts neu - der Stand steht je Kennung
@@ -169,7 +169,7 @@ pruef(not fen.lbl_doppelt.isVisible(), "Warnung ohne doppelte Namen")
 pruef(fen._collect_params() is None or len(fen._collect_params()['files']) == 13,
       "die Parameter kennen die Unterordner nicht")
 fen._set_folder(gleich)
-pruef(not fen.chk_unter.isChecked(), "der Schalter wandert in den naechsten Ordner mit")
+pruef(not fen.chk_unter.isChecked(), "der Schalter wandert in den nächsten Ordner mit")
 fen.chk_unter.setChecked(True)
 pruef(not fen.lbl_doppelt.isVisible(),
       "gleiche Dateinamen sind mit RawTherapee kein Grund zur Warnung")
@@ -203,7 +203,7 @@ os.makedirs(nur_unten)
 eindeutig(szene(os.path.join(nur_unten, "tag1"), n=5, seed=1)[0], "a")
 eindeutig(szene(os.path.join(nur_unten, "tag2"), n=4, seed=2)[0], "b")
 n_unten, ganz = pm.bilder_unten(nur_unten)
-pruef(n_unten == 9 and ganz, f"gezaehlt: {n_unten}, vollstaendig {ganz}")
+pruef(n_unten == 9 and ganz, f"gezaehlt: {n_unten}, vollständig {ganz}")
 szene(os.path.join(nur_unten, pm.PL_ORDNER), n=3, seed=9)
 pruef(pm.bilder_unten(nur_unten)[0] == 9, "der Purelapse-Ordner wird mitgezaehlt")
 pruef(pm.bilder_unten(wurzel)[0] == 11, f"nur die Unterordner zaehlen: {pm.bilder_unten(wurzel)[0]}")
@@ -248,7 +248,7 @@ for sprache, wort in (('en', "Subfolders"), ('de', "Unterordner")):
     pruef(fen.chk_unter.toolTip() == (pm.TRANSLATIONS_TT_EN if sprache == 'en'
                                       else pm.TRANSLATIONS)["TT_UNTER"], f"{sprache}: Hover")
 
-print("=== Ein Durchgang ueber zwei Unterordner ===")
+print("=== Ein Durchgang über zwei Unterordner ===")
 zwei = O("unterordner_lauf"); shutil.rmtree(zwei, ignore_errors=True)
 os.makedirs(zwei)
 t1, _ = szene(os.path.join(zwei, "a"), n=26, seed=4)
@@ -265,8 +265,8 @@ e = lauf(parameter(zwei, dz, raw_mode='pass2', art_cli_path=RT_CLI, calib_rounds
 pruef(e.ok(), f"Pass 2: {meld(e)[:150]}")
 v = videos(zwei)
 pruef(v and video_flackern(v[-1])[1] == 52, f"Video: {video_flackern(v[-1])[1] if v else None} Bilder")
-pruef(os.path.isdir(os.path.join(zwei, pm.PL_ORDNER)), "der Purelapse-Ordner liegt nicht im gewaehlten Ordner")
-pruef(pm.find_raw_files(zwei, True) == dz, "die eigenen Zwischenbilder kommen als neue Bilder zurueck")
+pruef(os.path.isdir(os.path.join(zwei, pm.PL_ORDNER)), "der Purelapse-Ordner liegt nicht im gewählten Ordner")
+pruef(pm.find_raw_files(zwei, True) == dz, "die eigenen Zwischenbilder kommen als neue Bilder zurück")
 
 print(f"\n{OK} Pruefungen bestanden, {FEHL} fehlgeschlagen")
 sys.exit(1 if FEHL else 0)

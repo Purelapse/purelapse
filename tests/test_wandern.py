@@ -22,7 +22,7 @@ pruef(pm.grenze_x(P, P, W) == 500, "nach einer Periode wieder in der Mitte")
 lagen = [pm.grenze_x(i / 25.0, P, W) for i in range(25 * 20)]
 pruef(min(lagen) == 50 and max(lagen) == 950, f"nie naeher als 5 % am Rand: {min(lagen)}..{max(lagen)}")
 schritte = np.abs(np.diff(lagen))
-pruef(schritte.max() <= math.ceil(math.pi * 900 / (P * 25)) + 1, f"kein Sprung: groesster Schritt {schritte.max()}")
+pruef(schritte.max() <= math.ceil(math.pi * 900 / (P * 25)) + 1, f"kein Sprung: größter Schritt {schritte.max()}")
 pruef(schritte[49:51].max() <= 2 and schritte[0] >= 10,
       f"an den Umkehrpunkten langsam, in der Mitte schnell: {schritte[49:51]}, {schritte[0]}")
 pruef(pm.grenze_x(P / 4, 0, W) in range(50, 951), "Periode 0 bricht nicht")
@@ -38,17 +38,17 @@ pruef((bild[h // 2, 100:x - 10] == 40).all(), "links die Rohfassung")
 pruef((bild[h // 2, x + 10:w - 100] == 200).all(), "rechts Purelapse")
 pruef((bild[:, x - 1:x + 1] == 255).all(), "helle Linie an der Grenze")
 pruef(bild[h // 2, x + 2].max() < 200, "dunkler Saum neben der Linie")
-pruef((a == 40).all() and (b == 200).all(), "die Eingangsbilder bleiben unberuehrt")
+pruef((a == 40).all() and (b == 200).all(), "die Eingangsbilder bleiben unberührt")
 oben_links, oben_rechts = bild[10:60, 10:200], bild[10:60, w - 200:w - 10]
 pruef(oben_links.max() == 255 and oben_links.min() < 40, "Beschriftung oben links (heller Text auf dunklem Kasten)")
 pruef(oben_rechts.max() == 255 and oben_rechts.min() < 200, "Beschriftung oben rechts")
 rand = pm.wander_bild(a, b, int(0.05 * w))
-pruef((rand[10:60, 0:40] <= 40).all(), "Rohfassung zu schmal fuer den Text: keine Beschriftung links")
+pruef((rand[10:60, 0:40] <= 40).all(), "Rohfassung zu schmal für den Text: keine Beschriftung links")
 pruef(rand[10:60, w - 200:w - 10].max() == 255, "rechts weiter beschriftet")
 ohne = pm.wander_bild(a, b, x, texte=("", ""))
 pruef((ohne[10:60, 10:200] == 40).all(), "ohne Text keine Kaesten")
 for xx in (-5, 0, w, w + 5):
-    pruef(pm.wander_bild(a, b, xx).shape == a.shape, f"Grenze am/ueber dem Rand ({xx}) bricht nicht")
+    pruef(pm.wander_bild(a, b, xx).shape == a.shape, f"Grenze am/über dem Rand ({xx}) bricht nicht")
 gross = pm.wander_bild(np.zeros((2160, 3840, 3), np.uint8), np.full((2160, 3840, 3), 255, np.uint8), 1920)
 pruef((gross[:, 1918:1922] == 255).all() and (gross[1000, 1910] == 0).all(), "4K: Linie 4 Punkte breit, Saum dunkel")
 
@@ -56,7 +56,7 @@ print("=== Bewegungsarten ===")
 seite = lambda l, X, Y: (X - l[0][0]) * l[1][0] + (Y - l[0][1]) * l[1][1]   # < 0: Video A
 for art in pm.WANDER_ARTEN:
     l0 = pm.wander_linie(art, 0, P, 1920, 1080)
-    pruef(abs(math.hypot(*l0[1]) - 1) < 1e-9, f"{art}: Normale hat Laenge 1")
+    pruef(abs(math.hypot(*l0[1]) - 1) < 1e-9, f"{art}: Normale hat Länge 1")
     pruef(abs(seite(l0, 960, 540)) < 1e-6, f"{art}: Start durch die Bildmitte")
 l = pm.wander_linie('ou', P / 4, P, 1920, 1080)
 pruef(l[1] == (0.0, 1.0) and abs(l[0][1] - 0.95 * 1080) < 1e-6, f"oben-unten: nach einem Viertel unten bei 95 %: {l}")
@@ -97,7 +97,7 @@ l = pm.wander_linie('kreis', 0, P, w, h)
 f = pm.wander_bild(a, b, l, ("Rohfassung", "Purelapse"), 'kreis')
 pruef(f[250:290, int(w / 2 - 0.3 * h) - 60:int(w / 2 - 0.3 * h) + 60].max() == 255
       and f[250:290, int(w / 2 + 0.3 * h) - 60:int(w / 2 + 0.3 * h) + 60].max() == 255,
-      "kreisend: Beschriftung mitten in jeder Haelfte")
+      "kreisend: Beschriftung mitten in jeder Hälfte")
 
 print("=== Eigene Beschriftung ===")
 m1 = pm.wander_etikett("Vorher", 30)
@@ -215,14 +215,14 @@ d._stil_gewaehlt(1)
 pruef(not d.box_wandern.isVisible(), "beim geteilten Bild keine Einstellungen der Grenze")
 werte = d.wandern()
 pruef(werte == {'compare_periode': 8.0, 'compare_bewegung': 'kreis', 'compare_text_a': "Vorher",
-                'compare_text_b': ""}, f"Einstellungen fuer den Lauf: {werte}")
+                'compare_text_b': ""}, f"Einstellungen für den Lauf: {werte}")
 pruef(pe.konfig_lesen('vergleich', 'bewegung') == 'kreis' and pe.konfig_lesen('vergleich', 'text_a') == "Vorher"
       and pe.konfig_lesen('vergleich', 'text_b') == "" and pe.konfig_lesen('vergleich', 'periode') == 8,
-      "gemerkt fuers naechste Mal - auch eine leere Beschriftung")
+      "gemerkt fürs nächste Mal - auch eine leere Beschriftung")
 d.cmb_style.setCurrentIndex(1)
-pruef(d.values()[2] == 'split', "geteiltes Bild unveraendert")
+pruef(d.values()[2] == 'split', "geteiltes Bild unverändert")
 d.cmb_style.setCurrentIndex(0)
-pruef(d.values()[2] == 'side', "nebeneinander unveraendert")
+pruef(d.values()[2] == 'side', "nebeneinander unverändert")
 pruef(d.periode() == 8.0, f"Vorgabe 8 s: {d.periode()}")
 src = open(os.path.join(os.path.dirname(os.path.abspath(pm.__file__)), "purelapse_main.py"), encoding="utf-8").read()
 pruef("params.update(dlg.wandern())" in src, "die Einstellungen gehen an den Lauf")

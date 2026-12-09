@@ -63,7 +63,7 @@ pruef(pe.rr_sidecar_bereit(pe.sidecar(nef)) == (True, ""), "bereit")
 print("=== Lesen und Schreiben ===")
 f = pe.sidecar(nef)
 d = pe.read_arp_dict(f)
-pruef(pe.profile_is_complete(d), "vollstaendig")
+pruef(pe.profile_is_complete(d), "vollständig")
 pruef(abs(float(d['Exposure']['Compensation']) - 0.5) < 1e-6,
       f"Regler 0,4 = 0,5 Blenden: {d['Exposure']['Compensation']}")
 pruef(d['rr']['hsl/reds/hue'] == '0' and d['rr']['contrast'] == '10', "verschachtelte Regler flach")
@@ -81,12 +81,12 @@ pruef(n['rating'] == 2 and n['tags'] == ["Zeitraffer"], "Sterne und Stichwoerter
 pe.write_arp_dict(f, {'Exposure': {'Compensation': '-0.25'}})
 n = laden(f)
 pruef(abs(n['adjustments']['exposure'] + 0.2) < 1e-9 and n['adjustments']['contrast'] == 10,
-      "nur Belichtung: die uebrigen Regler bleiben")
+      "nur Belichtung: die übrigen Regler bleiben")
 a = look(); a['activeTools']['basic'] = False
 rrdata(f, a)
 pruef('basic_aus' in pe.rr_hinweise(pe.read_arp_dict(f)), "Hinweis: Grundeinstellungen aus")
 pe.write_arp_dict(f, pe.read_arp_dict(f))
-pruef(laden(f)['adjustments']['activeTools']['basic'] is True, "Grundeinstellungen fuer den Deflicker eingeschaltet")
+pruef(laden(f)['adjustments']['activeTools']['basic'] is True, "Grundeinstellungen für den Deflicker eingeschaltet")
 rrdata(f, look(maske=True))
 pruef('masken' in pe.rr_hinweise(pe.read_arp_dict(f)), "Hinweis: Masken")
 neu = os.path.join(o, "IMG_0009.NEF.rrdata")
@@ -108,19 +108,19 @@ rrdata(pe.sidecar(k), look(), sterne=5)
 pe.write_arp_dict(pe.sidecar(k), pe.strip_rank(pe.read_arp_dict(pe.sidecar(k))))
 pruef(pe.check_is_keyframe(pe.sidecar(k)), "Schreiben des Profils behaelt den Stern")
 
-print("=== Weissabgleich ===")
+print("=== Weißabgleich ===")
 # RapidRAW regelt den Weissabgleich relativ zur Kamera (temperature/tint,
 # je Einheit 1,5 Mired). Beides sind einfache Zahlen in der .rrdata und
 # muessen daher zwischen zwei Keyframes ueberblendet werden - anders als
 # das Kelvin-Feld "whiteBalance", das RapidRAW nur in seiner
 # Kelvin-Ansicht fuellt.
 ids = [d['id'] for d in pe.quick_defs('rr')]
-pruef(ids[:2] == ['wb_rel', 'wb_tint'], f"Weissabgleich fehlt in den Reglern: {ids[:3]}")
+pruef(ids[:2] == ['wb_rel', 'wb_tint'], f"Weißabgleich fehlt in den Reglern: {ids[:3]}")
 pruef('wb_temp' not in ids, "Kelvin-Regler darf bei RapidRAW nicht erscheinen")
 rrdata(pe.sidecar(k), look(), sterne=5)
 prof = pe.read_arp_dict(pe.sidecar(k))
 vorh, fehlt = pe.quick_available(prof, 'rr')
-pruef('wb_rel' in [d['id'] for d in vorh], "Weissabgleich-Regler gesperrt")
+pruef('wb_rel' in [d['id'] for d in vorh], "Weißabgleich-Regler gesperrt")
 pe.quick_apply(prof, {'wb_rel': 24, 'wb_tint': -8}, 'rr')
 pe.write_arp_dict(pe.sidecar(k), prof)
 a2 = laden(pe.sidecar(k))['adjustments']
@@ -140,7 +140,7 @@ wm = pe.interpolate_arp_dicts(W1, W2, 0.5)
 pruef(wm['rr']['temperature'] == '20' and wm['rr']['tint'] == '-10',
       f"Mitte: {wm['rr'].get('temperature')!r}/{wm['rr'].get('tint')!r}")
 pruef(all(h not in ('temperature', 'tint') for _s, h in pe.nicht_ueberblendbar(W1, W2)),
-      "relativer Weissabgleich gilt als nicht ueberblendbar")
+      "relativer Weißabgleich gilt als nicht ueberblendbar")
 
 # Die Vorschau im Dialog muss auf die relativen Regler reagieren:
 # positiv waermer (mehr Rot), Toenung positiv magenta (weniger Gruen).
@@ -156,12 +156,12 @@ _mag = pm.vorschau_rechnen(_b, 5500.0, 1.0, {'wb_tint': 60})
 _gru = pm.vorschau_rechnen(_b, 5500.0, 1.0, {'wb_tint': -60})
 _gn = lambda a: float(_np.mean(a[..., 1]) / max(1e-9, _np.mean(a[..., 0]) + _np.mean(a[..., 2])))
 pruef(_gn(_gru) > _gn(_neutral) > _gn(_mag),
-      f"Toenung wirkt nicht: gruen {_gn(_gru):.3f}, neutral {_gn(_neutral):.3f}, magenta {_gn(_mag):.3f}")
+      f"Tönung wirkt nicht: grün {_gn(_gru):.3f}, neutral {_gn(_neutral):.3f}, magenta {_gn(_mag):.3f}")
 pruef(_np.array_equal(pm.vorschau_rechnen(_b, 5500.0, 1.0, {'wb_rel': 0, 'wb_tint': 0}),
                       pm.vorschau_rechnen(_b, 5500.0, 1.0, {})),
       "unbewegte Regler veraendern das Bild")
 
-print("=== Ueberblenden ===")
+print("=== Überblenden ===")
 A = pe.read_arp_dict(pe.sidecar(k))
 rrdata(pe.sidecar(k), look(kontrast=30, hue=20, maske=True,
                            wb={"temperature": 5200, "tint": 3}), sterne=5)
@@ -173,13 +173,13 @@ pruef(m['rr']['contrast'] == '15', f"ganze Zahl bleibt ganz: {m['rr']['contrast'
 pruef(m['rr']['hsl/reds/hue'] == '5', f"verschachtelt: {m['rr']['hsl/reds/hue']}")
 kurve = json.loads(m['rr']['curves/luma'])
 pruef(abs(kurve[1]['y'] - 125) < 1e-6 and abs(kurve[0]['y'] - 2.5) < 1e-6, f"Kurve weich: {kurve}")
-pruef(m['rr']['masks'] == A['rr']['masks'], "Maske vom naeheren Keyframe (Anfang)")
+pruef(m['rr']['masks'] == A['rr']['masks'], "Maske vom näheren Keyframe (Anfang)")
 pruef(m['rr'].get('whiteBalance') == 'null' and 'whiteBalance/temperature' not in m['rr'],
-      "Weissabgleich null/Objekt: als Ganzes vom naeheren Keyframe")
+      "Weißabgleich null/Objekt: als Ganzes vom näheren Keyframe")
 m2 = pe.interpolate_arp_dicts(A, B, 0.75)
-pruef(json.loads(m2['rr']['masks'])[0]['id'] == 'm1', "Maske vom naeheren Keyframe (Ende)")
+pruef(json.loads(m2['rr']['masks'])[0]['id'] == 'm1', "Maske vom näheren Keyframe (Ende)")
 pruef(m2['rr'].get('whiteBalance/temperature') == '5200' and 'whiteBalance' not in m2['rr'],
-      "Weissabgleich vom Ende")
+      "Weißabgleich vom Ende")
 pruef(pe._rr_tief(m2['rr'])['whiteBalance'] == {"temperature": 5200, "tint": 3}, "Objekt wieder zusammengesetzt")
 pruef(m['rr']['toneMapper'] == '"agx"' and m['rr']['activeTools'] == '{}', "Text und Werkzeuge")
 harte = dict(pe.nicht_ueberblendbar(A, B))
@@ -197,7 +197,7 @@ del A3['rr']['activeTools']; A3['rr']['activeTools/curves'] = 'false'
 pruef(any(h.startswith('activeTools') for _s, h in pe.nicht_ueberblendbar(A2, A3)),
       "ausgeschaltetes Werkzeug wird als harter Wechsel gemeldet")
 m3 = pe.interpolate_arp_dicts(A2, A3, 0.7)
-pruef(pe._rr_tief(m3['rr'])['activeTools'] == {'curves': False}, f"Werkzeuge vom naeheren: {pe._rr_tief(m3['rr'])['activeTools']}")
+pruef(pe._rr_tief(m3['rr'])['activeTools'] == {'curves': False}, f"Werkzeuge vom näheren: {pe._rr_tief(m3['rr'])['activeTools']}")
 C = {s: dict(v) for s, v in A.items()}
 C['rr']['orientationSteps'] = '1'
 pruef(pe.interpolate_arp_dicts(A, C, 0.4)['rr']['orientationSteps'] == '0'
@@ -280,13 +280,13 @@ for b in bilder:
 art = pm.rr_verknuepfen(bilder[:2], q_dir)
 pruef(art in ('hart', 'symbolisch') and sorted(os.listdir(q_dir)) ==
       sorted(os.path.basename(x) for b in bilder[:2] for x in (b, b + ".rrdata")),
-      f"Verknuepfungen: {art} {os.listdir(q_dir) if os.path.isdir(q_dir) else '-'}")
+      f"Verknüpfungen: {art} {os.listdir(q_dir) if os.path.isdir(q_dir) else '-'}")
 alt_link, alt_sym = os.link, os.symlink
 def nein(*_a, **_k): raise OSError(1, "nicht erlaubt")
 os.link = os.symlink = nein
 try:
     pruef(pm.rr_verknuepfen(bilder[:2], q_dir) == '' and not os.path.exists(q_dir),
-          "ohne Verknuepfungen: leer und aufgeraeumt")
+          "ohne Verknüpfungen: leer und aufgeraeumt")
 finally:
     os.link, os.symlink = alt_link, alt_sym
 
@@ -337,7 +337,7 @@ pruef(e.ok() and len(tifs) == N, f"16-Bit-TIFFs: {len(tifs)} {e.fehler}")
 if tifs:
     pruef(cv2.imread(tifs[0], cv2.IMREAD_UNCHANGED).dtype == np.uint16, "TIFF ist 16 Bit")
 
-print("=== Ohne Verknuepfungen: jedes Bild einzeln ===")
+print("=== Ohne Verknüpfungen: jedes Bild einzeln ===")
 o2 = os.path.join(ARBEIT, "rapidraw_einzeln")
 d2, _ = szene(o2, n=12, flackern=0.07, seed=3)
 rrdata(pe.sidecar(d2[0]), look(), sterne=5)
@@ -383,10 +383,10 @@ n_teil = len(glob.glob(os.path.join(zw3, "*.jpg")))
 pruef(0 < n_teil < 40, f"Abbruchzeitpunkt: {n_teil}")
 pruef(not os.path.exists(os.path.join(zw3, ".rapidraw_ausgabe")), "Arbeitsordner nach Abbruch aufgeraeumt")
 reste = prozesse_mit(RR_CLI)
-pruef(not reste, f"nach dem Abbruch laeuft RapidRAW nicht mehr: {reste}")
+pruef(not reste, f"nach dem Abbruch läuft RapidRAW nicht mehr: {reste}")
 e = lauf(parameter(o3, d3, raw_mode='pass2', **par))
 pruef(e.ok() and any(f"Fortsetzung: {n_teil} von 40" in z for z in e.log),
-      f"Fortsetzung uebernimmt {n_teil}: {[z for z in e.log if 'Fortsetzung' in z]}")
+      f"Fortsetzung übernimmt {n_teil}: {[z for z in e.log if 'Fortsetzung' in z]}")
 
 # Fertige Bilder erscheinen schon waehrend des Laufs im Ausgabeordner
 zw_t = os.path.join(ARBEIT, "rr_takt"); shutil.rmtree(zw_t, ignore_errors=True); os.makedirs(zw_t)
@@ -397,7 +397,7 @@ try:
                       takt=lambda n_: gesehen.append((n_, len(glob.glob(os.path.join(zw_t, "*.jpg"))))))
 finally:
     os.environ["FAKE_VERZOEGERUNG"] = "0"
-pruef(any(0 < a_ < 12 and a_ == b_ for a_, b_ in gesehen), f"waehrend des Laufs sichtbar: {gesehen[:8]}")
+pruef(any(0 < a_ < 12 and a_ == b_ for a_, b_ in gesehen), f"während des Laufs sichtbar: {gesehen[:8]}")
 pruef(len(glob.glob(os.path.join(zw_t, "*.jpg"))) == 12 and not os.path.exists(os.path.join(zw_t, ".rapidraw_ausgabe")),
       "am Ende alle da, Arbeitsordner weg")
 
@@ -424,7 +424,7 @@ try:
 finally:
     pm.RR_STILLSTAND_SEK = alt_grenze
 pruef(e.fehler and "RapidRAW 1.6" in e.fehler[0] and dauer < 60, f"alte Fassung: {e.fehler} ({dauer:.0f} s)")
-pruef(not prozesse_mit(alt_cli), "die alte Fassung laeuft nicht weiter")
+pruef(not prozesse_mit(alt_cli), "die alte Fassung läuft nicht weiter")
 
 print("=== Echte Vorschau ===")
 erg = []
@@ -500,7 +500,7 @@ pruef(pm.bildleiste_cache(d5[6]) != alt_c, "geaenderte .rrdata ergibt eine neue 
 pruef(not glob.glob(os.path.join(pm.cache_ordner(), "bildleiste", "bildleiste_*")),
       "Arbeitsordner der Bildleiste aufgeraeumt")
 
-print("=== Oberflaeche und Texte ===")
+print("=== Oberfläche und Texte ===")
 src = open(os.path.join(PROJEKT, "purelapse_main.py"), encoding="utf-8").read()
 pruef(pm.ENGINE_REIHE[:4] == ('art', 'rt', 'dt', 'lr') and pm.ENGINE_REIHE[4] == 'rr',
       "Reihenfolge (gespeicherte Stellen)")

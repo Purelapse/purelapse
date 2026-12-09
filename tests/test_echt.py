@@ -25,14 +25,14 @@ p0 = {'Version': {'Version': '346'}, 'General': {'Rank': '5'},
       'White Balance': {'Setting': 'Camera', 'Temperature': '5000', 'Green': '1'}}
 kopie = {s: dict(v) for s, v in p0.items()}
 neu, geschrieben, eingefroren = pe.schnell_profil(p0, {'saturation': 30, '_hl_staerke': 1.0}, "Coloropp")
-pruef(p0 == kopie, "schnell_profil veraendert das uebergebene Profil")
+pruef(p0 == kopie, "schnell_profil verändert das uebergebene Profil")
 pruef(neu['Exposure']['Saturation'] == '30' and pe.hl_lesen(neu) == 'Coloropp', "Werte nicht eingetragen")
 pruef(neu['Exposure']['HistogramMatching'] == 'false' and eingefroren == ['tonkurve'], "Automatik nicht eingefroren")
-pruef(neu['Exposure']['Compensation'] == '0.250', "Belichtung veraendert")
+pruef(neu['Exposure']['Compensation'] == '0.250', "Belichtung verändert")
 pruef(('Exposure', 'Saturation', '30') in geschrieben and not any(k.startswith('_') for _, k, _ in geschrieben),
       f"Liste der geschriebenen Werte: {geschrieben}")
 leer, g2, _ = pe.schnell_profil(p0, {}, "Off")
-pruef(g2 == [], "ohne Haekchen wird etwas geschrieben")
+pruef(g2 == [], "ohne Häkchen wird etwas geschrieben")
 _, g3, _ = pe.schnell_profil(p0, {}, None)
 pruef(g3 == [], "hl=None schreibt")
 v = pe.vorschau_profil(neu, 900)
@@ -75,7 +75,7 @@ pruef(r2['rgb'].mean() > r['rgb'].mean() * 1.15, "Helligkeit kommt in der echten
 satt, _, _ = pe.schnell_profil(prof, {'saturation': 60}, None)
 r3 = hole(satt)
 def buntheit(x): return float((x.max(axis=2).astype(float) - x.min(axis=2)).mean())
-pruef(buntheit(r3['rgb']) > buntheit(r['rgb']) * 1.2, "Saettigung kommt in der echten Vorschau nicht an")
+pruef(buntheit(r3['rgb']) > buntheit(r['rgb']) * 1.2, "Sättigung kommt in der echten Vorschau nicht an")
 rf = hole(prof, cli="/gibt/es/nicht")
 pruef(rf['rgb'] is None and rf['fehler'], "fehlendes Programm meldet keinen Fehler")
 kaputt = {'Exposure': {'Compensation': '0'}}
@@ -110,8 +110,8 @@ pruef(abw < 1.5, f"Vorschau und Pass 2 weichen ab: im Mittel {abw:.2f} von 255")
 naeh = pm.vorschau_rechnen(pm.vorschau_basis(bild), 5500.0, 1.0, {'brightness': 25, 'saturation': 40})
 naeh = cv2.resize(naeh, (vorschau.shape[1], vorschau.shape[0]), interpolation=cv2.INTER_AREA)
 abw_n = float(np.abs(klein.astype(float) - naeh.astype(float)).mean())
-print(f"   Abweichung zu Pass 2: echte Vorschau {abw:.2f}, alte Naeherung {abw_n:.1f} (von 255)")
-pruef(abw < abw_n / 5, "die echte Vorschau ist nicht deutlich naeher als die Naeherung")
+print(f"   Abweichung zu Pass 2: echte Vorschau {abw:.2f}, alte Näherung {abw_n:.1f} (von 255)")
+pruef(abw < abw_n / 5, "die echte Vorschau ist nicht deutlich naeher als die Näherung")
 
 print("=== 4b. Unscharf und Puls ===")
 probe = np.zeros((90, 160, 3), np.uint8); probe[:, ::2] = 255
@@ -149,14 +149,14 @@ def bedienen(dlg):
     try:
         pruef(dlg._cli == RT_CLI and dlg.chk_echt.isChecked() and dlg.chk_echt.isEnabled(), "echte Vorschau nicht an")
         dlg._vorschau_zeichnen()
-        pruef(dlg._gezeigt_echt and "✓" in dlg.lbl_echt.text(), f"kein echtes Bild beim Oeffnen: {dlg.lbl_echt.text()}")
+        pruef(dlg._gezeigt_echt and "✓" in dlg.lbl_echt.text(), f"kein echtes Bild beim Öffnen: {dlg.lbl_echt.text()}")
         n0 = len(starts)
         chk, sl, lbl, d = dlg.regler['brightness']; chk.setChecked(True); sl.setValue(35)
-        pruef(dlg._gezeigt_echt and len(starts) > n0, "nach der Aenderung kein echtes Bild")
+        pruef(dlg._gezeigt_echt and len(starts) > n0, "nach der Änderung kein echtes Bild")
         hell = bilder[-1][0].mean()
         pruef(bilder[-1][1] and hell > bilder[0][0].mean() * 1.1, "das echte Bild zeigt die Helligkeit nicht")
-        pruef(any(not e for _, e in bilder), "waehrend des Wartens stand keine Naeherung da")
-        pruef(any(not e and u for e, u in unscharf), "die Naeherung waehrend des Wartens ist nicht unscharf")
+        pruef(any(not e for _, e in bilder), "während des Wartens stand keine Näherung da")
+        pruef(any(not e and u for e, u in unscharf), "die Näherung während des Wartens ist nicht unscharf")
         pruef(all(not u for e, u in unscharf if e), "ein Bild der Engine wurde unscharf gezeigt")
         pruef('an' in pulse and pulse[-1] == 'aus', f"Hinweis pulsiert nicht bzw. hoert nicht auf: {pulse[-4:]}")
         pruef(dlg.lbl_echt.styleSheet() == pm.ECHT_STIL if hasattr(dlg.lbl_echt, 'styleSheet') else True,
@@ -173,16 +173,16 @@ def bedienen(dlg):
         pruef(abs(bilder[-1][0].mean() - hell) < 1.0, "nach 'Vorher zeigen' fehlt der aktuelle Stand")
         # Naeherung baut auf dem Bild der Engine auf
         dlg.chk_echt.setChecked(False)
-        pruef(not dlg._gezeigt_echt and dlg.lbl_echt.text() == "", "ohne Haekchen steht noch ein echtes Bild da")
+        pruef(not dlg._gezeigt_echt and dlg.lbl_echt.text() == "", "ohne Häkchen steht noch ein echtes Bild da")
         n3 = len(starts); sl.setValue(10)
-        pruef(len(starts) == n3 and not dlg._gezeigt_echt, "ohne Haekchen wird die Engine gestartet")
+        pruef(len(starts) == n3 and not dlg._gezeigt_echt, "ohne Häkchen wird die Engine gestartet")
         dlg.chk_echt.setChecked(True)
         pruef(dlg._gezeigt_echt, "nach dem Wiedereinschalten kein echtes Bild")
         # die Naeherung waehrend des Wartens baut auf dem Bild der Engine auf
         sl.setValue(20)
         naeh = [b for b, e in bilder if not e][-1]; echt = bilder[-1][0]
         pruef(bilder[-1][1] and abs(naeh.mean() - echt.mean()) < 12,
-              f"Naeherung weit vom echten Bild: {naeh.mean():.0f} gegen {echt.mean():.0f}")
+              f"Näherung weit vom echten Bild: {naeh.mean():.0f} gegen {echt.mean():.0f}")
         sl.setValue(10)
         pruef(not dlg.lbl_hl_warnung.isVisible(), f"Lichterwarnung ohne ausgebrannte Lichter: {dlg.lbl_hl_warnung.text()}")
         gesehen['profil'] = dlg._profil_jetzt(); gesehen['bild'] = bilder[-1][0]; gesehen['echt'] = dlg._gezeigt_echt
@@ -197,13 +197,13 @@ geschrieben = pe.read_arp_dict(pe.sidecar(dg[15]))
 pruef(geschrieben == gesehen.get('profil'), "gespeichert wird ein anderes Profil, als die Vorschau gezeigt hat")
 pruef(geschrieben['Exposure']['Brightness'] == '10', f"Helligkeit im Profil: {geschrieben['Exposure'].get('Brightness')}")
 
-print("=== 6. Ohne Engine bleibt die Naeherung ===")
+print("=== 6. Ohne Engine bleibt die Näherung ===")
 fen.txt_art_path.setText("/gibt/es/nicht")
 def ohne(dlg):
-    pruef(dlg._cli is None and not dlg.chk_echt.isEnabled() and not dlg.chk_echt.isChecked(), "Haekchen trotz fehlender Engine")
+    pruef(dlg._cli is None and not dlg.chk_echt.isEnabled() and not dlg.chk_echt.isChecked(), "Häkchen trotz fehlender Engine")
     dlg._vorschau_zeichnen()
-    pruef(not dlg._gezeigt_echt and dlg.lbl_vorschau._pixmap is not None, "ohne Engine keine Naeherung")
-    pruef("Näherung" in dlg.lbl_vorschau_hinweis.text(), "Hinweistext passt nicht zur Naeherung")
+    pruef(not dlg._gezeigt_echt and dlg.lbl_vorschau._pixmap is not None, "ohne Engine keine Näherung")
+    pruef("Näherung" in dlg.lbl_vorschau_hinweis.text(), "Hinweistext passt nicht zur Näherung")
     return 0
 _basis.ANTWORTEN['QuickLookDialog'] = ohne
 fen._open_quick_dialog()
@@ -226,7 +226,7 @@ def auto_bedienen(dlg):
     pruef(any(k in vorher_aus and dlg.regler[k][0].isChecked() for k in dlg.regler),
           "die Automatik hat keinen bisher freien Regler gesetzt")
     w1 = {k: dlg.regler[k][1].value() for k in dlg.regler if dlg.regler[k][0].isChecked()}
-    pruef(w1.get('saturation') == 0, f"Saettigung bleibt nach der Automatik auf {w1.get('saturation')}")
+    pruef(w1.get('saturation') == 0, f"Sättigung bleibt nach der Automatik auf {w1.get('saturation')}")
     pruef(w1.get('denoise_c') == 15, f"Entrauschen Farbe bleibt nach der Automatik auf {w1.get('denoise_c')}")
     pruef("neutral" in dlg.lbl_vorschau_hinweis.text(), f"Hinweis nennt das Zuruecksetzen nicht: {dlg.lbl_vorschau_hinweis.text()}")
     pruef(any("neutral" in x for x in dlg.begruendung()), "Begruendung nennt das Zuruecksetzen nicht")
@@ -239,13 +239,13 @@ def auto_bedienen(dlg):
     dlg._auf_ursprung()
     for kid, (chk, sl, lbl, d) in dlg.regler.items():
         pruef(all(w.isEnabled() == chk.isChecked() for w in (sl,) + tuple(dlg._knoepfe[kid])),
-              f"{kid}: nach Zuruecksetzen passen Knoepfe und Haekchen nicht zusammen")
+              f"{kid}: nach Zuruecksetzen passen Knoepfe und Häkchen nicht zusammen")
     dlg._echt_beenden()
     return 0
 _basis.ANTWORTEN['QuickLookDialog'] = auto_bedienen
 fen._open_quick_dialog()
 
-print("=== 6c. Weissabgleich der Kamera, Automatik am Bild der Engine ===")
+print("=== 6c. Weißabgleich der Kamera, Automatik am Bild der Engine ===")
 sc15 = pe.sidecar(dg[15])
 prof15 = pe.read_arp_dict(sc15)
 pruef(prof15['White Balance'].get('Setting') == 'Camera', f"Ausgang: {prof15['White Balance']}")
@@ -257,14 +257,14 @@ pe.write_arp_dict(sc15, prof15)
 gemessen = {}
 def wb_und_auto(dlg):
     chk, sl, lbl, d = dlg.regler['wb_temp']
-    pruef(not chk.isChecked(), "Kamera-Weissabgleich: Farbtemperatur darf nicht angehakt sein")
+    pruef(not chk.isChecked(), "Kamera-Weißabgleich: Farbtemperatur darf nicht angehakt sein")
     kt = pm.kamera_temperatur(dg[15])
     pruef(kt is not None and sl.value() == kt, f"Ausgangswert soll die Kameratemperatur sein: {sl.value()} / {kt}")
     pruef("aus dem\nRAW berechnet" in chk.toolTip() or "RAW berechnet" in chk.toolTip(),
           f"Tooltip nennt die Kameratemperatur nicht: {chk.toolTip()}")
-    pruef(not dlg.regler['wb_green'][0].isChecked(), "Gruenabgleich angehakt")
+    pruef(not dlg.regler['wb_green'][0].isChecked(), "Grünabgleich angehakt")
     pruef('White Balance' not in [s for s, k, v in pe.schnell_profil(dlg._profil0, dlg.werte(), dlg.hl_wert())[1]],
-          "ohne Haken wird der Weissabgleich trotzdem geschrieben")
+          "ohne Haken wird der Weißabgleich trotzdem geschrieben")
     dlg._automatisch()
     gemessen['engine'] = dict((k, dlg.regler[k][1].value()) for k in dlg.regler)
     gemessen['grund_e'] = dlg.begruendung()
@@ -280,7 +280,7 @@ fen._open_quick_dialog()
 pruef(gemessen and "RawTherapee" in gemessen['grund_e'][0], f"Quelle der Messung: {gemessen.get('grund_e', [''])[:1]}")
 pruef(gemessen and "Näherung" in gemessen['grund_b'][0], f"Quelle ohne Engine: {gemessen.get('grund_b', [''])[:1]}")
 pruef(gemessen and gemessen['engine']['brightness'] > gemessen['basis']['brightness'],
-      f"am viel dunkleren Bild der Engine muss die Helligkeit hoeher ausfallen: "
+      f"am viel dunkleren Bild der Engine muss die Helligkeit höher ausfallen: "
       f"{gemessen.get('engine', {}).get('brightness')} gegen {gemessen.get('basis', {}).get('brightness')}")
 # Nikon D750 (Farbmatrix aus dcraw): typische Faktoren fuer Tageslicht und Gluehlampe
 d750 = np.array([[9020, -2890, -715], [-4535, 12436, 2348], [-934, 1919, 7086]]) / 10000.0

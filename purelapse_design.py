@@ -636,9 +636,9 @@ def build_stylesheet(t):
        unten im Streifen, beim aktiven mitten in der Karte. */
     /* Der Text beginnt hinter dem Schwung der Lasche - in jedem Zustand
        an derselben Stelle, damit er beim Wechsel nicht springt. */
-    /* Kacheln der Bildleiste: ueber Eigenschaften statt ueber ein eigenes
+    /* Kacheln der Bildleiste: über Eigenschaften statt über ein eigenes
        Stilblatt je Kachel. Tausend eigene Stilblaetter muss Qt bei jeder
-       Aenderung einzeln neu aufbauen - das ist der Grund, warum ein
+       Änderung einzeln neu aufbauen - das ist der Grund, warum ein
        Schrittwechsel bei langen Serien zaeh wurde. */
     QWidget#tile {{ border: 2px solid transparent; border-radius: 6px; }}
     QWidget#tile[kf="true"] {{ border-color: {t['curves']['kf']}; }}

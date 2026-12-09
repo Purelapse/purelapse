@@ -59,14 +59,14 @@ for mit_kind in (False, True):
     spur = os.path.join(o, f"spur_{int(mit_kind)}.txt")
     cmd = [sys.executable, zaehler, spur] + (["eltern"] if mit_kind else [])
     pr = subprocess.Popen(cmd)
-    pruef(warte_bis(lambda: zeilen(spur) > 5), f"{art}: laeuft")
+    pruef(warte_bis(lambda: zeilen(spur) > 5), f"{art}: läuft")
     pe.prozess_anhalten(pr)
     time.sleep(0.4)
     n1 = zeilen(spur); time.sleep(0.8); n2 = zeilen(spur)
     pruef(n1 == n2, f"{art}: angehalten rechnet es nicht weiter ({n1} -> {n2})")
     pruef(pr.poll() is None, f"{art}: angehalten ist nicht beendet")
     pe.prozess_fortsetzen(pr)
-    pruef(warte_bis(lambda: zeilen(spur) > n2 + 5), f"{art}: laeuft nach dem Fortsetzen weiter")
+    pruef(warte_bis(lambda: zeilen(spur) > n2 + 5), f"{art}: läuft nach dem Fortsetzen weiter")
     if mit_kind:
         kinder = pe._nachfahren(pr.pid)
         pruef(len(kinder) == 1, f"Kind gefunden: {kinder}")
@@ -85,7 +85,7 @@ for mit_kind in (False, True):
     else:
         pe.prozess_anhalten(pr)
         pe.prozess_beenden(pr)
-        pruef(warte_bis(lambda: pr.poll() is not None, 10), "angehalten laesst es sich beenden")
+        pruef(warte_bis(lambda: pr.poll() is not None, 10), "angehalten lässt es sich beenden")
 pruef(pe._nachfahren(-12345) == [], "unbekannte Prozessnummer: keine Kinder")
 pe.prozess_anhalten(None); pe.prozess_fortsetzen(None)   # darf nicht scheitern
 
@@ -103,29 +103,29 @@ P.an('dialog')
 pr = subprocess.Popen([sys.executable, zaehler, spur])
 P.prozess(pr)
 time.sleep(0.8)
-pruef(zeilen(spur) <= 2, f"waehrend der Pause angemeldet: sofort angehalten ({zeilen(spur)})")
+pruef(zeilen(spur) <= 2, f"während der Pause angemeldet: sofort angehalten ({zeilen(spur)})")
 t0 = time.time(); fertig = []
 th = threading.Thread(target=lambda: fertig.append(P.warten())); th.start()
 time.sleep(0.5)
-pruef(not fertig, "warten blockiert waehrend der Pause")
+pruef(not fertig, "warten blockiert während der Pause")
 P.aus('dialog'); th.join(5)
 pruef(fertig == [True], "nach der Pause geht warten weiter")
-pruef(warte_bis(lambda: zeilen(spur) > 5), "der Prozess laeuft nach der Pause")
+pruef(warte_bis(lambda: zeilen(spur) > 5), "der Prozess läuft nach der Pause")
 P.an('x')
 abbr = []
 th = threading.Thread(target=lambda: abbr.append(P.warten(lambda: True))); th.start(); th.join(5)
-pruef(abbr == [False], "Abbruch waehrend der Pause: warten kehrt zurueck")
+pruef(abbr == [False], "Abbruch während der Pause: warten kehrt zurück")
 P.aus('x')
 pe.prozess_beenden(pr)
 with P.waehrend('k'):
-    pruef(P.aktiv(), "waehrend(): angehalten")
-pruef(not P.aktiv(), "waehrend(): danach frei")
+    pruef(P.aktiv(), "während(): angehalten")
+pruef(not P.aktiv(), "während(): danach frei")
 try:
     with P.waehrend('k'):
         raise ValueError
 except ValueError:
     pass
-pruef(not P.aktiv(), "waehrend(): auch nach einem Fehler frei")
+pruef(not P.aktiv(), "während(): auch nach einem Fehler frei")
 
 print("=== RapidRAW: Bildleiste ruht ===")
 pe.set_engine('rr')
@@ -148,15 +148,15 @@ try:
     P.an('dialog')
     time.sleep(0.6)
     n1 = len(arbeit()); time.sleep(3.0); n2 = len(arbeit())
-    pruef(n1 == n2 and n2 < 12, f"waehrend der Pause entsteht kein Bild ({n1} -> {n2})")
-    pruef(th.is_alive(), "laenger angehalten als die Stillstandsgrenze: kein Abbruch")
+    pruef(n1 == n2 and n2 < 12, f"während der Pause entsteht kein Bild ({n1} -> {n2})")
+    pruef(th.is_alive(), "länger angehalten als die Stillstandsgrenze: kein Abbruch")
     P.aus('dialog')
     th.join(120)
 finally:
     pm.RR_STILLSTAND_SEK = alt
     os.environ["FAKE_VERZOEGERUNG"] = "0"
 pruef(len(erg.get('bilder', {})) == 12, f"nach der Pause alle fertig: {len(erg.get('bilder', {}))}")
-pruef(not prozesse_mit(RR_CLI), "kein RapidRAW laeuft mehr")
+pruef(not prozesse_mit(RR_CLI), "kein RapidRAW läuft mehr")
 
 print("=== Pause beginnt, bevor RapidRAW startet ===")
 for f in d:
@@ -166,7 +166,7 @@ P = pm.BildleistenPause(); P.an('dialog')
 erg = {}
 th = threading.Thread(target=lambda: erg.update(bilder=pm.bildleiste_rr_entwickeln(RR_CLI, d[:3], pause=P)))
 th.start(); time.sleep(1.5)
-pruef(not prozesse_mit(RR_CLI), "waehrend der Pause startet RapidRAW gar nicht erst")
+pruef(not prozesse_mit(RR_CLI), "während der Pause startet RapidRAW gar nicht erst")
 P.aus('dialog'); th.join(60)
 pruef(len(erg.get('bilder', {})) == 3, "danach entwickelt")
 
@@ -210,7 +210,7 @@ erg = {}
 shutil.rmtree(os.path.join(pm.cache_ordner(), "bildleiste"), ignore_errors=True)
 th = threading.Thread(target=lambda: erg.update(b=pm.bildleiste_engine_entwickeln(RT_CLI, d2[:2], pause=P)))
 th.start(); time.sleep(1.0)
-pruef(th.is_alive() and not erg, "Einzelbild-Engine wartet waehrend der Pause")
+pruef(th.is_alive() and not erg, "Einzelbild-Engine wartet während der Pause")
 P.aus('dialog'); th.join(60)
 pruef(len(erg.get('b', {})) == 2, f"danach beide entwickelt: {erg}")
 
@@ -227,7 +227,7 @@ verbirg(dlg)
 pruef(not P.aktiv(), "Dateidialog zu: weiter")
 zeige(dlg)
 dlg.destroyed.emit()
-pruef(not P.aktiv(), "Dateidialog geloescht, ohne verborgen zu werden: weiter")
+pruef(not P.aktiv(), "Dateidialog gelöscht, ohne verborgen zu werden: weiter")
 w = pm.MainWindow()
 od = pm.OrdnerDialog(w, "Ordner", ARBEIT)
 zeige(od)
@@ -252,13 +252,13 @@ finally:
     else:
         del pm.OrdnerDialog.exec_
 pruef(gesehen == [True] and not pm.BILDLEISTE_PAUSE.aktiv(),
-      f"Ordner oeffnen: Bildleiste ruht waehrend der Wahl, danach weiter ({gesehen})")
+      f"Ordner öffnen: Bildleiste ruht während der Wahl, danach weiter ({gesehen})")
 
 src = open(os.path.join(os.path.dirname(os.path.abspath(pm.__file__)), "purelapse_main.py"), encoding="utf-8").read()
 pruef("installEventFilter(dateidialog_pause)" in src, "der Filter ist im Programm eingebaut")
 pruef(src.count("BILDLEISTE_PAUSE.waehrend('dateiwahl')") == 4,
-      "Systemdialoge (Datei waehlen, speichern, Export-Ordner) halten die Bildleiste an")
-pruef("BILDLEISTE_PAUSE.waehrend('ordnerwahl')" in src, "Ordner oeffnen haelt die Bildleiste an")
+      "Systemdialoge (Datei wählen, speichern, Export-Ordner) halten die Bildleiste an")
+pruef("BILDLEISTE_PAUSE.waehrend('ordnerwahl')" in src, "Ordner öffnen hält die Bildleiste an")
 import re
 for m in re.finditer(r"QFileDialog\.get\w+\(", src):
     vorher = src[max(0, m.start() - 420):m.start()]

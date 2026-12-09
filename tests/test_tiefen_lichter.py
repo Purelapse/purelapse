@@ -30,10 +30,10 @@ te = neu['ToneEqualizer']
 pruef(te['Enabled'] == 'true', "Equalizer nicht eingeschaltet")
 pruef((te['Band0'], te['Band1'], te['Band2']) == ('18', '30', '10'), f"Tiefen-Baender: {te}")
 pruef((te['Band3'], te['Band4']) == ('-8', '-20'), f"Lichter-Baender: {te}")
-pruef(te['Regularization'] == '4' and te['Pivot'] == '0', "fremde Werte veraendert")
+pruef(te['Regularization'] == '4' and te['Pivot'] == '0', "fremde Werte verändert")
 pruef(neu['Saturation']['Vibrance'] == '20' and neu['Saturation']['Saturation'] == '0', "Dynamik")
 pruef(neu['Saturation']['Enabled'] == 'true', "Saettigungs-Werkzeug nicht eingeschaltet")
-pruef(art['ToneEqualizer']['Band1'] == '0', "das Ausgangsprofil wurde veraendert")
+pruef(art['ToneEqualizer']['Band1'] == '0', "das Ausgangsprofil wurde verändert")
 w = pe.quick_read(neu, 'art')
 pruef(abs(w['shadows'] - 50) < 1 and abs(w['highlights'] - 40) < 1 and w['vibrance'] == 20,
       f"Rueckgelesen: {w}")
@@ -48,7 +48,7 @@ tief = ((int(art_k['shadows'][1][-1]), art_k['shadows'][5]),) + tuple(
 licht = ((int(art_k['highlights'][1][-1]), art_k['highlights'][5]),) + tuple(
     (int(k[-1]), f) for k, f in art_k['highlights'][6])
 pruef(tuple(pm.TE_TIEFEN) == tief and tuple(pm.TE_LICHTER) == licht,
-      f"Naeherung und Datei auseinander: {pm.TE_TIEFEN} / {tief}, {pm.TE_LICHTER} / {licht}")
+      f"Näherung und Datei auseinander: {pm.TE_TIEFEN} / {tief}, {pm.TE_LICHTER} / {licht}")
 # Umrechnung wie in ART (iptoneequalizer.cc: conv)
 pruef(abs(pm._te_band_faktor(1, 50) - 2 ** 1.5) < 1e-9, "Band1 aufwaerts: Faktor 3")
 pruef(abs(pm._te_band_faktor(1, -50) - 2 ** -1.0) < 1e-9, "Band1 abwaerts: Faktor 2")
@@ -70,7 +70,7 @@ rt = {'Shadows & Highlights': {'Enabled': 'false', 'Highlights': '0', 'Highlight
 neu, _g, _ = pe.schnell_profil(rt, {'shadows': 50, 'highlights': 40, 'vibrance': 20}, None, 'rt')
 sh = neu['Shadows & Highlights']
 pruef(sh['Enabled'] == 'true' and sh['Shadows'] == '15' and sh['Highlights'] == '30', f"{sh}")
-pruef(sh['Radius'] == '40' and sh['ShadowTonalWidth'] == '30', "fremde Werte veraendert")
+pruef(sh['Radius'] == '40' and sh['ShadowTonalWidth'] == '30', "fremde Werte verändert")
 v = neu['Vibrance']
 pruef(v['Enabled'] == 'true' and v['Pastels'] == '20' and v['Saturated'] == '20', f"Dynamik: {v}")
 w = pe.quick_read(neu, 'rt')
@@ -89,7 +89,7 @@ pruef(sek is not None and sek['~enabled'] == '1' and sek['~modversion'] == '5', 
 if sek:
     pruef(abs(float(sek['shadows']) - 30.0) < 1e-6, f"Tiefen: {sek['shadows']}")
     pruef(float(sek['highlights']) == 0.0,
-          "ein neues Modul darf nur das tun, was eingestellt ist (Darktables -50 waeren schon Wirkung)")
+          "ein neues Modul darf nur das tun, was eingestellt ist (Darktables -50 wären schon Wirkung)")
     roh = bytes.fromhex(sek['~params'])
     werte = struct.unpack('<iffffffffIfi', roh)
     pruef(werte == (0, 100.0, 30.0, 0.0, 0.0, 0.0, 50.0, 100.0, 50.0, 127,
@@ -103,7 +103,7 @@ pruef(abs(float(neu['dt:colorbalancergb#0']['vibrance']) - 0.25) < 1e-6, "Dynami
 w = pe.quick_read(neu, 'dt')
 pruef(abs(w['highlights'] - 40) < 1e-3 and abs(w['vibrance'] - 25) < 1e-3, f"Rueckgelesen: {w}")
 
-print("=== 3b. darktable: Modul nur in einem Keyframe wird weich ueberblendet ===")
+print("=== 3b. darktable: Modul nur in einem Keyframe wird weich überblendet ===")
 kf1, _g, _ = pe.schnell_profil(dt, {'shadows': 50, 'vibrance': 30}, None, 'dt')
 kf2 = {pe.DT_STAPEL: {'reihenfolge': ''}}
 for t, soll in ((0.0, 30.0), (0.25, 22.5), (0.5, 15.0), (0.75, 7.5), (1.0, 0.0)):
@@ -122,12 +122,12 @@ m = pe.interpolate_arp_dicts(kf2, kf1, 0.5)
 pruef(abs(float(m['dt:shadhi#0']['shadows']) - 15.0) < 1e-4, "umgekehrte Richtung")
 # Ein Modul, das sich nicht neutral stellen laesst, schaltet weiter um
 pruef(pe.dt_neutral_gegenstueck('dt:sharpen#0', kf1.get('dt:sharpen#0') or {'~modversion': '1'}) is None,
-      "Schaerfen hat keinen Nullwert und darf nicht ergaenzt werden")
+      "Schärfen hat keinen Nullwert und darf nicht ergänzt werden")
 aus = dict(kf1['dt:shadhi#0']); aus['~enabled'] = '0'
 pruef(pe.dt_neutral_gegenstueck('dt:shadhi#0', aus) is None,
       "ein ausgeschaltetes Modul bleibt, wie es ist")
 
-print("=== 4. Naeherung ===")
+print("=== 4. Näherung ===")
 rng = np.random.default_rng(3)
 B, H = 400, 240
 x = np.linspace(0, 1, B, dtype=np.float32)
@@ -146,7 +146,7 @@ an_kante = t[:, 190:199].mean() / bild[:, 190:199].mean()
 weit_weg = t[:, 20:60].mean() / bild[:, 20:60].mean()
 pruef(abs(an_kante - weit_weg) < 0.05, f"Hof an der Kante: {an_kante:.3f} gegen {weit_weg:.3f}")
 an_kante = pm.tiefen_lichter(bild, 60, 0)[:, 201:210].mean() / bild[:, 201:210].mean()
-pruef(abs(an_kante - 1) < 0.06, f"Aufhellung strahlt ueber die Kante: {an_kante:.3f}")
+pruef(abs(an_kante - 1) < 0.06, f"Aufhellung strahlt über die Kante: {an_kante:.3f}")
 pruef(pm.tiefen_lichter(bild, 0, 0) is not None and
       np.array_equal(pm.tiefen_lichter(bild, 0, 0), bild), "ohne Regler muss das Bild bleiben")
 # Dynamik: blasse Farben gewinnen mehr als satte, Grau bleibt grau
@@ -159,7 +159,7 @@ zb = abstand(pm.dynamik(blass, 40)) / abstand(blass)
 zs = abstand(pm.dynamik(satt, 40)) / abstand(satt)
 pruef(zb > zs > 1.0, f"Dynamik: blass x{zb:.2f}, satt x{zs:.2f}")
 pruef(np.allclose(pm.dynamik(grau, 40), grau, atol=1e-5), "Grau bekommt Farbe")
-pruef(np.array_equal(pm.dynamik(blass, 0), blass), "Dynamik 0 veraendert das Bild")
+pruef(np.array_equal(pm.dynamik(blass, 0), blass), "Dynamik 0 verändert das Bild")
 pruef(abstand(pm.dynamik(blass, -60)) < abstand(blass), "negative Dynamik muss entsaettigen")
 # vorschau_rechnen nimmt die neuen Regler mit
 v0 = pm.vorschau_rechnen(bild, 5500, 1.0, {})
@@ -170,7 +170,7 @@ pruef(v2[rechts].mean() < v0[rechts].mean() - 10, "Vorschau ignoriert die Lichte
 src = open(os.path.join(PROJEKT, "purelapse_main.py"), encoding="utf-8").read()
 na = src[src.index("    def _naeherung"):src.index("    def _echt_zeigen")]
 pruef(all(f"'{k}'" in na for k in ('shadows', 'highlights', 'vibrance')),
-      "die Naeherung auf dem Bild der Engine kennt die neuen Regler nicht")
+      "die Näherung auf dem Bild der Engine kennt die neuen Regler nicht")
 
 print("=== 5. Automatik ===")
 auto = pm.auto_optimieren
@@ -186,7 +186,7 @@ w_d, g_d = auto(szene_bild(dunkel=0.4, hell=0.0), iso=100)
 pruef(w_d.get('shadows', 0) >= 30, f"viel Dunkles braucht Aufhellung: {w_d}")
 w_h, g_h = auto(szene_bild(dunkel=0.0, hell=0.3), iso=100)
 pruef(w_h.get('highlights', 0) >= 30, f"viel Helles braucht Zeichnung: {w_h}")
-pruef(w_h.get('shadows', 0) < w_d.get('shadows', 0), "ohne Dunkles keine Aufhellung noetig")
+pruef(w_h.get('shadows', 0) < w_d.get('shadows', 0), "ohne Dunkles keine Aufhellung nötig")
 w_n, g_n = auto(szene_bild(dunkel=0.8, hell=0.02), iso=100)
 pruef(w_n.get('shadows', 0) <= 15, f"eine Nacht darf nicht grau werden: {w_n}")
 pruef(any("Nacht" in x for x in g_n), f"die Nacht wird nicht genannt: {g_n}")

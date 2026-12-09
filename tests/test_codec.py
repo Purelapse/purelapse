@@ -2,9 +2,9 @@
 # -*- coding: utf-8 -*-
 import os  # fuer die Pfade der Pruefumgebung
 """
-Pruefungen fuer die Codec-Tabelle, den Encoder-Selbsttest und den
-Ausgabepfad. Laeuft ohne Qt: die betroffenen Codestuecke werden aus
-purelapse_main.py herausgeschnitten und einzeln ausgefuehrt.
+Pruefungen für die Codec-Tabelle, den Encoder-Selbsttest und den
+Ausgabepfad. Läuft ohne Qt: die betroffenen Codestuecke werden aus
+purelapse_main.py herausgeschnitten und einzeln ausgeführt.
 """
 import io, os, re, ast, sys, shutil, tempfile, subprocess, collections
 import numpy as np
@@ -43,7 +43,7 @@ print("=== 1. Tabelle ===")
 pruef(len(VC) == 11, "elf Codecs erwartet")
 pruef([c["enc"] for c in VC[:5]] ==
       ["libx264", "h264_nvenc", "libx265", "hevc_nvenc", "prores_ks"],
-      "Reihenfolge der Indizes 0-4 darf sich nie aendern (gespeicherte Profile)")
+      "Reihenfolge der Indizes 0-4 darf sich nie ändern (gespeicherte Profile)")
 for i, c in enumerate(VC):
     for feld in ("label", "enc", "args", "pix", "pre", "vf", "ext", "mult", "hw", "fb"):
         pruef(feld in c, f"Codec {i}: Feld {feld} fehlt")
@@ -53,7 +53,7 @@ for i, c in enumerate(VC):
 pruef(len({c["label"] for c in VC}) == len(VC), "Beschriftungen nicht eindeutig")
 pruef(VC[4]["ext"] == ".mov", "ProRes muss in .mov landen, MP4 kann es nicht")
 pruef(all(c["ext"] == ".mp4" for i, c in enumerate(VC) if i != 4),
-      "ausser ProRes gehoert alles in .mp4")
+      "außer ProRes gehört alles in .mp4")
 pruef(ns["codec_def"](99)["enc"] == "libx264", "unbekannter Index -> libx264")
 pruef(ns["codec_def"](None)["enc"] == "libx264", "None -> libx264")
 pruef(ns["codec_def"](-1)["enc"] == "libx264", "negativer Index -> libx264")
@@ -100,7 +100,7 @@ pruef(knoten == [(os.path.join(dw, "renderD128"), "nvidia"),
                  (os.path.join(dw, "renderD129"), "intel")],
       f"Hersteller aus /sys gelesen, card0 ist kein Render-Knoten: {knoten}")
 os.remove(os.path.join(dw, "renderD129"))
-pruef(len(ns["dri_knoten"](sw, dw)) == 1, "ohne Geraetedatei kein Knoten")
+pruef(len(ns["dri_knoten"](sw, dw)) == 1, "ohne Gerätedatei kein Knoten")
 pruef(ns["dri_knoten"]("/gibt/es/nicht", dw) == [], "ohne /sys (Windows) leere Liste")
 # Nach der Nummer sortieren, nicht nach dem Namen
 sw2 = _tf.mkdtemp(); dw2 = _tf.mkdtemp()
@@ -122,10 +122,10 @@ open(offen, "w").close(); open(zu, "w").close()
 os.chmod(zu, 0o000)
 # Das geht auch als root: eine Datei, die es nicht gibt, ist nie nutzbar
 pruef(not ns["dri_nutzbar"](os.path.join(sperr, "renderD999")),
-      "ein Knoten ohne Geraetedatei gilt als nutzbar")
+      "ein Knoten ohne Gerätedatei gilt als nutzbar")
 pruef(ns["find_dri_device"]('qsv', [(os.path.join(sperr, "renderD999"), "intel"),
                                     (offen, "intel")]) == offen,
-      "ein Knoten ohne Geraetedatei wird dem vorhandenen vorgezogen")
+      "ein Knoten ohne Gerätedatei wird dem vorhandenen vorgezogen")
 # Diese vier gehen nur dort, wo sich ein wirklich unlesbarer Knoten
 # herstellen laesst: Windows kennt kein geteuid(), und chmod schaltet
 # dort nur das Schreibschutz-Bit; als root ist ohnehin alles lesbar.
@@ -160,7 +160,7 @@ pruef(ns["vaapi_treiber_fehlt"]('intel', [leer]), "fehlender Intel-Treiber nicht
 pruef(not ns["vaapi_treiber_fehlt"]('intel', [voll]), "vorhandener Intel-Treiber nicht gefunden")
 pruef(not ns["vaapi_treiber_fehlt"]('amd', [voll]), "vorhandener AMD-Treiber nicht gefunden")
 pruef(not ns["vaapi_treiber_fehlt"]('etwas-unbekanntes', [leer]),
-      "ueber eine unbekannte Karte darf nichts behauptet werden")
+      "über eine unbekannte Karte darf nichts behauptet werden")
 pruef(ns["qsv_laufzeit_fehlt"]([leer]), "fehlende QuickSync-Laufzeit nicht erkannt")
 pruef(not ns["qsv_laufzeit_fehlt"]([lib]), "vorhandene QuickSync-Laufzeit nicht gefunden")
 # LIBVA_DRIVERS_PATH geht allem vor
@@ -187,7 +187,7 @@ pruef(ns["distribution"](os.path.join(dist, "gibtsnicht")) == "",
 intel_nvidia = [("/dev/dri/renderD128", "intel"), ("/dev/dri/renderD129", "nvidia")]
 nur_nvidia = [("/dev/dri/renderD128", "nvidia")]
 pruef(ns["treiber_diagnose"]('nvenc', intel_nvidia, 'debian') == "",
-      "NVENC laeuft nicht ueber VA-API und darf nichts melden")
+      "NVENC läuft nicht über VA-API und darf nichts melden")
 pruef(ns["treiber_diagnose"]('qsv', [], 'debian') == "",
       "ohne Knotenliste keine Behauptung")
 if os.name == 'nt':
@@ -195,9 +195,9 @@ if os.name == 'nt':
     # treiber_diagnose() von vornherein den Mund, statt ueber Treiber zu
     # reden, die es auf diesem System gar nicht gibt.
     pruef(ns["treiber_diagnose"]('qsv', nur_nvidia, 'debian') == "",
-          "unter Windows darf nichts ueber VA-API-Treiber behauptet werden")
+          "unter Windows darf nichts über VA-API-Treiber behauptet werden")
     pruef(ns["treiber_diagnose"]('vaapi', intel_nvidia, 'debian') == "",
-          "unter Windows darf nichts ueber VA-API-Treiber behauptet werden")
+          "unter Windows darf nichts über VA-API-Treiber behauptet werden")
 else:
     satz = ns["treiber_diagnose"]('qsv', nur_nvidia, 'debian')
     pruef("QuickSync gibt es nur von Intel" in satz, f"ohne Intel: {satz!r}")
@@ -212,7 +212,7 @@ pruef(ns["PAKETE"]['debian']['intel'] == "intel-media-va-driver-non-free"
 pruef(ns["PAKETE"]['arch']['intel'] == "intel-media-driver",
       "Arch-Paketname stimmt nicht")
 pruef(set(ns["PAKETE"]) == {'debian', 'arch'},
-      "fuer eine Distribution ohne gesicherte Namen darf keiner geraten werden")
+      "für eine Distribution ohne gesicherte Namen darf keiner geraten werden")
 
 print("=== 1b. FFmpeg-Auswahl ===")
 kand = ns["ffmpeg_kandidaten"]()
@@ -231,7 +231,7 @@ for i, c in enumerate(VC):
         pruef(erg, f"{c['label']} muss hier laufen")
     print(f"  [{i}] {c['label']:<34} {'OK' if erg else 'nein: ' + grund.splitlines()[0][:52]}")
 erg, grund = ns["probe_encoder"](4711)
-pruef(erg, "Unsinn-Index muss auf libx264 pruefen und bestehen")
+pruef(erg, "Unsinn-Index muss auf libx264 prüfen und bestehen")
 
 print("=== 3. FFmpeg-Befehl ===")
 blk = schnitt("    def _build_ffmpeg_cmd", "    def _get_output_video_path")
@@ -249,8 +249,8 @@ for i, c in enumerate(VC):
               f"Codec {i}: {a} muss vor -i stehen")
     pruef("@DRI@" not in cmd, f"Codec {i}: Platzhalter im Befehl")
     if c["vf"]:
-        pruef(cmd.index("-vf") > cmd.index("-i"), f"Codec {i}: -vf gehoert nach -i")
-        pruef(cmd.index("-vf") < cmd.index("-c:v"), f"Codec {i}: -vf gehoert vor -c:v")
+        pruef(cmd.index("-vf") > cmd.index("-i"), f"Codec {i}: -vf gehört nach -i")
+        pruef(cmd.index("-vf") < cmd.index("-c:v"), f"Codec {i}: -vf gehört vor -c:v")
     # bgr24 beschreibt die Eingabe, c['pix'] die Ausgabe
     pf = [k for k, a in enumerate(cmd) if a == "-pix_fmt"]
     pruef(cmd[pf[0] + 1] == "bgr24", f"Codec {i}: Eingabeformat nicht bgr24")
@@ -339,8 +339,8 @@ pruef(src.count("ffmpeg_proc.stderr") == 0,
 pruef(src.count("ffmpeg_proc = self._start_encoder(") == 3,
       "nicht alle drei Encoder-Starts gehen ueber _start_encoder")
 pruef(src.count("self._finish_encoder(ffmpeg_proc)") == 3,
-      "nicht alle drei Encoder-Abschluesse pruefen den Fehlercode")
-pruef(src.count("ffmpeg_proc.wait()") == 0, "roher wait() ohne Fehlerpruefung uebrig")
+      "nicht alle drei Encoder-Abschluesse prüfen den Fehlercode")
+pruef(src.count("ffmpeg_proc.wait()") == 0, "roher wait() ohne Fehlerpruefung übrig")
 # Vorabtest steht vor jeder Arbeit in _launch
 launch = schnitt("    def _launch(self, params, banner):", "    def _start_plain")
 pruef(launch.index("_preflight_codec") < launch.index("self._log_leeren()"),
@@ -348,7 +348,7 @@ pruef(launch.index("_preflight_codec") < launch.index("self._log_leeren()"),
 pruef(launch.index("_preflight_codec") < launch.index("Worker(params)"),
       "_preflight_codec muss vor dem Start des Workers stehen")
 pruef("self.cmb_engine.setEnabled(False)" in launch,
-      "Engine-Auswahl wird waehrend eines Laufs nicht gesperrt")
+      "Engine-Auswahl wird während eines Laufs nicht gesperrt")
 pruef("self.cmb_engine.setEnabled(True)" in
       schnitt("    def _enable_buttons", "    def _queue_refresh"),
       "Engine-Auswahl wird nach dem Lauf nicht wieder freigegeben")
@@ -371,7 +371,7 @@ pruef(_kopf and _version and _version.group(1) == _kopf[0],
 pruef(src.count("codec_idx == 0") == 0 and src.count("crf_vals[qual_idx]") == 0,
       "alte if/elif-Codecauswahl noch vorhanden")
 
-print("=== 7. Doppelte Definitionen und Schluessel ===")
+print("=== 7. Doppelte Definitionen und Schlüssel ===")
 tree = ast.parse(src)
 for knoten in ast.walk(tree):
     if isinstance(knoten, (ast.ClassDef, ast.Module)):
@@ -383,7 +383,7 @@ for knoten in ast.walk(tree):
         schl = [k.value for k in knoten.keys
                 if isinstance(k, ast.Constant) and isinstance(k.value, str)]
         doppelt = [n for n, c in collections.Counter(schl).items() if c > 1]
-        pruef(not doppelt, f"Zeile {knoten.lineno}: doppelte Schluessel -> {doppelt[:5]}")
+        pruef(not doppelt, f"Zeile {knoten.lineno}: doppelte Schlüssel -> {doppelt[:5]}")
 
 print("=== 8. Beschriftungen und Uebersetzung ===")
 labels = [c["label"] for c in VC]

@@ -106,7 +106,7 @@ TRANSLATIONS = {
     ("So geht es: in Telegram @BotFather anschreiben, /newbot senden und "
      "einen Namen vergeben - er antwortet mit dem Bot-Token. Dann dem "
      "neuen Bot eine beliebige Nachricht schicken und hier "
-     "\u201eChat-ID ermitteln\u201c druecken."):
+     "\u201eChat-ID ermitteln\u201c drücken."):
         ("How it works: in Telegram, message @BotFather, send /newbot and "
          "choose a name - it replies with the bot token. Then send any "
          "message to your new bot and press \u201cFind chat ID\u201d here."),
@@ -200,15 +200,15 @@ TRANSLATIONS = {
     "TT_IRESET": "Zurücksetzen …\nLöscht Arbeitsdateien im Bilderordner, um sauber neu zu beginnen.\nWas gelöscht wird, wählst du im nächsten Fenster.",
     "TT_ISETTINGS": "Einstellungen …\nEngine, Rechenkerne, Nachkalibrierung, Design und Sprache.",
     "TT_FORMAT": "JPG rechnet direkt und schnell. RAW gibt die Bilder an die Engine weiter und erlaubt Keyframes.",
-    "TT_RAWSTEP": "Pass 1 misst die Helligkeit und legt die Korrektur in den Sidecar-Dateien ab.\nPass 2 laesst die Engine entwickeln, verteilt die Keyframe-Profile und baut das Video.",
+    "TT_RAWSTEP": "Pass 1 misst die Helligkeit und legt die Korrektur in den Sidecar-Dateien ab.\nPass 2 lässt die Engine entwickeln, verteilt die Keyframe-Profile und baut das Video.",
     "TT_SCENE": "Gleichbleibend lässt den Lichtverlauf, wie er ist.\nSonnenaufgang und Sonnenuntergang erzwingen einen nie fallenden bzw. nie steigenden Verlauf.\nBei Sequenzen mit einem Buckel im Licht gehört das auf Gleichbleibend.",
     "TT_SETTINGS": "Engine, Rechenkerne, Nachkalibrierung, Design und Sprache.",
     "TT_QOPEN": "Zeigt die eingereihten Aufträge und arbeitet sie als Stapel ab.",
     "TT_LOG": "Blendet die ausführlichen Meldungen des Programms ein oder aus.\nBei einem Fehler öffnet sich das Protokoll von selbst.",
     "TT_MORE": "Rohfassung ohne Bearbeitung erzeugen oder zwei fertige Videos vergleichen.",
-    "TT_SMOOTH": "Breite der Glaettung. Niedrig entfernt nur schnelles Flackern,\nhoch formt auch den Lichtverlauf um. Ab 85% blendet der Regler\nstufenlos in eine reine Ausgleichsgerade ueber.",
+    "TT_SMOOTH": "Breite der Glättung. Niedrig entfernt nur schnelles Flackern,\nhoch formt auch den Lichtverlauf um. Ab 85% blendet der Regler\nstufenlos in eine reine Ausgleichsgerade über.",
     "TT_EV": "Verschiebt die Zielhelligkeit der gesamten Sequenz.",
-    "TT_ROI": "Beschraenkt die Helligkeitsmessung auf einen Bildbereich.\nSinnvoll, wenn Sonne, Lampen oder bewegte Objekte die Messung stoeren.",
+    "TT_ROI": "Beschränkt die Helligkeitsmessung auf einen Bildbereich.\nSinnvoll, wenn Sonne, Lampen oder bewegte Objekte die Messung stören.",
     "TT_CORES": "Anzahl der Rechenkerne, die die Engine benutzen darf.",
     "Unterordner": "Subfolders",
     "Masken zwischen Keyframes:": "Masks between keyframes:",
@@ -268,7 +268,7 @@ TRANSLATIONS = {
                   "gefunden wurden und ob sie geführt werden."),
     "TT_KFFILTER": ("Zeigt in der Bildleiste nur die als Keyframe\n"
                     "markierten Bilder. Praktisch, um die gesetzten\n"
-                    "Stuetzstellen zu pruefen, ohne durch tausend\n"
+                    "Stützstellen zu prüfen, ohne durch tausend\n"
                     "Vorschaubilder zu rollen.\n\n"
                     "Die Bilder werden nur ausgeblendet, nicht entfernt -\n"
                     "die Verbindung zum Diagramm bleibt dadurch erhalten."),
@@ -280,90 +280,90 @@ TRANSLATIONS = {
                  "Automatisch richtet sich nach Kernzahl und freiem\n"
                  "Arbeitsspeicher. Jede Instanz braucht rund 2 bis 3 GB.\n"
                  "Bei wenig Speicher auf 1 oder 2 stellen.\n\n"
-                 "Bei Darktable hoechstens 4 Prozesse - darktable-cli braucht\n"
+                 "Bei Darktable höchstens 4 Prozesse - darktable-cli braucht\n"
                  "mehr Speicher (rund 3 GB je Prozess), und mehr bringt auf\n"
                  "einer Grafikkarte nichts."),
-    "TT_ARTCLI": "Ausfuehrbare Datei der Entwicklungs-Engine. Wird fuer Pass 2 benoetigt.",
+    "TT_ARTCLI": "Ausführbare Datei der Entwicklungs-Engine. Wird für Pass 2 benötigt.",
     "TT_ENGINE": "ART, RawTherapee oder Darktable. ART und RawTherapee teilen sich\n"
                  "Kommandozeile und Profilformat (.arp bzw. .pp3). Darktable nutzt\n"
-                 "die .xmp, die es selbst beim Import schreibt - Purelapse traegt die\n"
-                 "Korrektur in die wirksame Belichtung ein und uebertraegt in Pass 2\n"
+                 "die .xmp, die es selbst beim Import schreibt - Purelapse trägt die\n"
+                 "Korrektur in die wirksame Belichtung ein und überträgt in Pass 2\n"
                  "den Modulstapel der Keyframes; eigene Bearbeitungen bleiben erhalten.\n"
                  "Pro Ordner muss man sich festlegen; liegen bereits Begleitdateien\n"
                  "vor, stellt Purelapse beim Einlesen selbst um.\n\n"
                  "Lightroom (XMP): Lightroom Classic hat keine Kommandozeile.\n"
-                 "Purelapse schreibt Belichtung und Keyframe-Uebergaenge in die\n"
+                 "Purelapse schreibt Belichtung und Keyframe-Übergänge in die\n"
                  "XMP-Dateien; Lightroom liest sie ein und exportiert, aus dem\n"
                  "Export baut Purelapse das Video - mit Feinabgleich.\n\n"
                  "RapidRAW: Purelapse arbeitet mit den .rrdata-Dateien und\n"
                  "entwickelt mit \u201eRapidRAW export\u201c (ab RapidRAW 1.6), ohne\n"
-                 "dass sich RapidRAW oeffnet. Keyframes in RapidRAW bearbeiten und\n"
+                 "dass sich RapidRAW öffnet. Keyframes in RapidRAW bearbeiten und\n"
                  "mit 5 Sternen markieren.",
-    "TT_CALIB": "Purelapse misst das Ergebnis der Engine und schreibt die verbleibende\nAbweichung in die Sidecars zurueck, dann entwickelt die Engine erneut.\nAb Runde 2 nur noch die tatsaechlich geaenderten Bilder.\nEin Durchgang genuegt in aller Regel.",
-    "TT_CAMPATH": "Legt den 16:9 Ausschnitt fuer das erste und das letzte Bild fest.\nDazwischen faehrt die Kamera weich von A nach B.",
+    "TT_CALIB": "Purelapse misst das Ergebnis der Engine und schreibt die verbleibende\nAbweichung in die Sidecars zurück, dann entwickelt die Engine erneut.\nAb Runde 2 nur noch die tatsächlich geänderten Bilder.\nEin Durchgang genügt in aller Regel.",
+    "TT_CAMPATH": "Legt den 16:9 Ausschnitt für das erste und das letzte Bild fest.\nDazwischen fährt die Kamera weich von A nach B.",
     "TT_STAB": "Gleicht Verwacklungen zwischen den Bildern aus. Kostet etwas Bildrand.",
     "TT_ERSTES": "Zum ersten Bild",
     "TT_LETZTES": "Zum letzten Bild",
-    "TT_STARTBILD": "Das gewaehlte Bild wird das erste des Arbeitsgangs. Alle Bilder\n"
-                    "davor bleiben in Pass 1, Pass 2 und im Video aussen vor.\n"
-                    "Zuruecknehmen: das allererste Bild waehlen und noch einmal klicken.\n"
+    "TT_STARTBILD": "Das gewählte Bild wird das erste des Arbeitsgangs. Alle Bilder\n"
+                    "davor bleiben in Pass 1, Pass 2 und im Video außen vor.\n"
+                    "Zurücknehmen: das allererste Bild wählen und noch einmal klicken.\n"
                     "Danach Pass 1 neu laufen lassen.",
-    "TT_ENDBILD": "Das gewaehlte Bild wird das letzte des Arbeitsgangs. Alle Bilder\n"
-                  "danach bleiben aussen vor.\n"
-                  "Zuruecknehmen: das allerletzte Bild waehlen und noch einmal klicken.\n"
+    "TT_ENDBILD": "Das gewählte Bild wird das letzte des Arbeitsgangs. Alle Bilder\n"
+                  "danach bleiben außen vor.\n"
+                  "Zurücknehmen: das allerletzte Bild wählen und noch einmal klicken.\n"
                   "Danach Pass 1 neu laufen lassen.",
     "TT_ARPTPL": "Vollständiges, in der Engine gespeichertes Profil.\n"
                  "Purelapse setzt darin nur die Belichtung und lässt alles andere unangetastet.\n"
                  "Liegt bereits ein von der Engine geschriebenes Profil im Bilderordner,\n"
                  "wird das automatisch benutzt.",
-    "TT_DIAG": "Legt im Ordner Purelapse Messprotokolle und Pruefberichte an:\n"
+    "TT_DIAG": "Legt im Ordner Purelapse Messprotokolle und Prüfberichte an:\n"
                "purelapse_pass1.csv, purelapse_pass2.csv, purelapse_profiles.csv,\n"
                "purelapse_arp_check.log und purelapse_art.log.\n\n"
-               "Nur fuer die Fehlersuche gedacht. Im Normalbetrieb aus lassen -\n"
+               "Nur für die Fehlersuche gedacht. Im Normalbetrieb aus lassen -\n"
                "Warnungen erscheinen ohnehin im Log-Fenster.",
     "TT_TELEFON": "Legt neben das fertige Video eine zweite, kleine Fassung mit\n"
-                  "\"_Telefon\" im Namen - gleiche Laenge, gleicher Bildausschnitt,\n"
-                  "aber hoechstens 1080p, 30 Bilder je Sekunde und H.264.\n\n"
+                  "\"_Telefon\" im Namen - gleiche Länge, gleicher Bildausschnitt,\n"
+                  "aber höchstens 1080p, 30 Bilder je Sekunde und H.264.\n\n"
                   "Das spielt jedes Telefon ab, und Dienste wie WhatsApp rechnen\n"
                   "am wenigsten daran herum. Aus 1,3 GB werden so meist 80 bis\n"
                   "200 MB.\n\n"
-                  "Das Hauptvideo bleibt unveraendert; die Umwandlung laeuft erst,\n"
+                  "Das Hauptvideo bleibt unverändert; die Umwandlung läuft erst,\n"
                   "wenn es fertig ist, und dauert ein paar Minuten.",
     "TT_TIFF16": "Die Engine entwickelt in Pass 2 nach 16-Bit-TIFF statt nach JPG, und\n"
-                 "das Video wird durchgehend in 16 Bit gerechnet. Feine Verlaeufe im\n"
+                 "das Video wird durchgehend in 16 Bit gerechnet. Feine Verläufe im\n"
                  "Himmel bleiben dadurch frei von Stufen - vor allem zusammen mit\n"
                  "HEVC 10 Bit oder ProRes.\n\n"
                  "Braucht ein Vielfaches an Platz: bei 24 Megapixeln etwa 120 MB je\n"
-                 "Bild, bei 1000 Bildern also rund 120 GB. Purelapse prueft vorher,\n"
+                 "Bild, bei 1000 Bildern also rund 120 GB. Purelapse prüft vorher,\n"
                  "ob der Platz reicht.",
     "TT_SCHNELL": "Ein grobes Video in kurzer Zeit, aus den eingebetteten Vorschaubildern\n"
-                  "der Kamera, mit der Glaettung aus dem Diagramm und dem eingestellten\n"
+                  "der Kamera, mit der Glättung aus dem Diagramm und dem eingestellten\n"
                   "Bildausschnitt.\n\n"
                   "Nur zur ersten Beurteilung: keine Engine, keine Keyframes, keine\n"
-                  "Schnelleinstellungen, keine Effekte, hoechstens 1280 Pixel breit.\n"
-                  "Das Video oeffnet sich nach dem Erstellen von selbst.",
-    "TT_DENOISE": "Rauschminderung, staerker bei hohen ISO-Werten.",
-    "TT_REVERSE": "Spielt die Sequenz rueckwaerts ab.",
+                  "Schnelleinstellungen, keine Effekte, höchstens 1280 Pixel breit.\n"
+                  "Das Video öffnet sich nach dem Erstellen von selbst.",
+    "TT_DENOISE": "Rauschminderung, stärker bei hohen ISO-Werten.",
+    "TT_REVERSE": "Spielt die Sequenz rückwärts ab.",
     "TT_TEL": "Blendet Uhrzeit, ISO, Blende und Belichtungszeit ins Bild ein.",
     "TT_ASTRO": "Entfernt Satellitenspuren, indem jedes Bild mit seinen beiden Nachbarn verglichen wird.",
-    "TT_HOTPIX": "Beseitigt defekte Sensorpixel.\nBei RAW uebernimmt das die Engine (bei Darktable das Modul \u201eHotpixel\u201c).\nBei JPG sucht Purelapse zuerst die Punkte, die in der ganzen Sequenz\nan derselben Stelle auffallen - Sterne und Motivdetails bleiben\ndadurch unangetastet.",
-    "TT_RESET": "Loescht Arbeitsdateien im Bilderordner, um sauber neu zu beginnen.\nWas geloescht wird, waehlst du im naechsten Fenster.",
-    "TT_LANG": "Sprache der Oberflaeche.",
+    "TT_HOTPIX": "Beseitigt defekte Sensorpixel.\nBei RAW übernimmt das die Engine (bei Darktable das Modul \u201eHotpixel\u201c).\nBei JPG sucht Purelapse zuerst die Punkte, die in der ganzen Sequenz\nan derselben Stelle auffallen - Sterne und Motivdetails bleiben\ndadurch unangetastet.",
+    "TT_RESET": "Löscht Arbeitsdateien im Bilderordner, um sauber neu zu beginnen.\nWas gelöscht wird, wählst du im nächsten Fenster.",
+    "TT_LANG": "Sprache der Oberfläche.",
     "TT_FADE": "Blendet den Videoanfang aus Schwarz auf und das Ende nach Schwarz ab.",
-    "TT_BLUR": "Mittelt mehrere Bilder zu einem Videoframe. Erzeugt weiche Bewegung,\nkostet aber zeitliche Schaerfe.",
-    "TT_START": "Startet den gewaehlten Arbeitsschritt.",
-    "TT_PLAIN": "Erzeugt den Zeitraffer ohne jede Bildbearbeitung.\nNur Ordner, Bildrate, Aufloesung, Codec und Qualitaet werden beachtet.\nDeflicker, Keyframes, Motion Blur, Denoise und Stabilisierung bleiben aus.\nDient als Referenz zum Vergleich.",
-    "TT_QADD": "Legt den aktuellen Ordner mit allen Einstellungen als Auftrag ab.\nDanach kannst du den naechsten Ordner einlesen und ebenfalls einreihen.",
-    "TT_QRUN": "Arbeitet alle offenen Auftraege nacheinander ab.\nAbbrechen haelt den Stapel an; beim naechsten Start geht es an\nderselben Stelle weiter, bereits entwickelte Bilder bleiben erhalten.",
-    "TT_PREVIEW": "Entwickelt fuenf ueber die Sequenz verteilte Bilder mit den\naktuellen Einstellungen und zeigt sie an. Bei RAW laeuft dafuer\ndie Engine, deshalb muss Pass 1 vorher gelaufen sein.\nSpart einen kompletten Fehldurchlauf.",
-    "TT_OPENDIR": "Oeffnet den Ordner, in dem das fertige Video liegt,\nim Dateimanager des Systems.",
-    "TT_ENTFLACKERN": "Grundschalter fuer den Helligkeitsausgleich.\nOhne Haken baut Purelapse den Zeitraffer mit der Helligkeit, die die\nKamera aufgenommen hat. Keyframes, Kamerafahrt, Telemetrie und Effekte\nwirken trotzdem. Bei RAW bereitet Pass 1 dann nur die Profile vor.",
-    "TT_NACHT": "Laesst die Nacht eines 24-Stunden-Zeitraffers aus dem Video.\nGemessen wird die Helligkeit der Szene (Bild und Belichtung aus den\nEXIF-Daten) in Blenden unter dem Tageslicht der Serie. Die Grenze\nsteht auch als gestrichelte Linie im Diagramm und laesst sich dort\nverschieben. Entflackert wird weiter die ganze Serie, damit die\nDaemmerung stimmt.",
-    "TT_COMPARE": "Stellt zwei fertige Videos gegenueber - nebeneinander oder\nals geteiltes Bild mit Schnitt durch die Mitte.",
-    "TT_SUN": "Breiten- und Laengengrad des Aufnahmeortes plus Zeitzonen-Offset\n"
-              "zur Aufnahmezeit (z.B. 2 fuer MESZ). Zeigt den Sonnenstand als\n"
-              "Zusatzkurve - hilfreich, um Keyframes an den Daemmerungsgrenzen\n"
-              "(gepunktete Linien: buergerlich/nautisch/astronomisch) zu setzen.\n"
+    "TT_BLUR": "Mittelt mehrere Bilder zu einem Videoframe. Erzeugt weiche Bewegung,\nkostet aber zeitliche Schärfe.",
+    "TT_START": "Startet den gewählten Arbeitsschritt.",
+    "TT_PLAIN": "Erzeugt den Zeitraffer ohne jede Bildbearbeitung.\nNur Ordner, Bildrate, Auflösung, Codec und Qualität werden beachtet.\nDeflicker, Keyframes, Motion Blur, Denoise und Stabilisierung bleiben aus.\nDient als Referenz zum Vergleich.",
+    "TT_QADD": "Legt den aktuellen Ordner mit allen Einstellungen als Auftrag ab.\nDanach kannst du den nächsten Ordner einlesen und ebenfalls einreihen.",
+    "TT_QRUN": "Arbeitet alle offenen Aufträge nacheinander ab.\nAbbrechen hält den Stapel an; beim nächsten Start geht es an\nderselben Stelle weiter, bereits entwickelte Bilder bleiben erhalten.",
+    "TT_PREVIEW": "Entwickelt fünf über die Sequenz verteilte Bilder mit den\naktuellen Einstellungen und zeigt sie an. Bei RAW läuft dafür\ndie Engine, deshalb muss Pass 1 vorher gelaufen sein.\nSpart einen kompletten Fehldurchlauf.",
+    "TT_OPENDIR": "Öffnet den Ordner, in dem das fertige Video liegt,\nim Dateimanager des Systems.",
+    "TT_ENTFLACKERN": "Grundschalter für den Helligkeitsausgleich.\nOhne Haken baut Purelapse den Zeitraffer mit der Helligkeit, die die\nKamera aufgenommen hat. Keyframes, Kamerafahrt, Telemetrie und Effekte\nwirken trotzdem. Bei RAW bereitet Pass 1 dann nur die Profile vor.",
+    "TT_NACHT": "Lässt die Nacht eines 24-Stunden-Zeitraffers aus dem Video.\nGemessen wird die Helligkeit der Szene (Bild und Belichtung aus den\nEXIF-Daten) in Blenden unter dem Tageslicht der Serie. Die Grenze\nsteht auch als gestrichelte Linie im Diagramm und lässt sich dort\nverschieben. Entflackert wird weiter die ganze Serie, damit die\nDämmerung stimmt.",
+    "TT_COMPARE": "Stellt zwei fertige Videos gegenüber - nebeneinander oder\nals geteiltes Bild mit Schnitt durch die Mitte.",
+    "TT_SUN": "Breiten- und Längengrad des Aufnahmeortes plus Zeitzonen-Offset\n"
+              "zur Aufnahmezeit (z.B. 2 für MESZ). Zeigt den Sonnenstand als\n"
+              "Zusatzkurve - hilfreich, um Keyframes an den Dämmerungsgrenzen\n"
+              "(gepunktete Linien: bürgerlich/nautisch/astronomisch) zu setzen.\n"
               "Hat keinen Einfluss auf die Deflicker-Berechnung selbst.",
 }
 TRANSLATIONS_TT_EN = {
@@ -537,11 +537,11 @@ TRANSLATIONS_TT_EN = {
 # Darktable liest .xmp-Dateien nur beim ersten Import. Wo Purelapse
 # Sterne setzt, muss Darktable deshalb ausdruecklich nachladen.
 DT_KEYFRAME_HINWEIS = {
-    'de': ("Darktable und Keyframes: Purelapse uebertraegt alle Module der "
-           "Keyframes in die Bilder dazwischen. Zahlenwerte - Weissabgleich, "
-           "Schaerfe, Saettigung, Kontrast, Filmic/Sigmoid und viele mehr - "
-           "werden weich ueberblendet; Schalter, Auswahllisten und Masken "
-           "kommen vom naeheren Keyframe. Damit nichts springt, in allen "
+    'de': ("Darktable und Keyframes: Purelapse überträgt alle Module der "
+           "Keyframes in die Bilder dazwischen. Zahlenwerte - Weißabgleich, "
+           "Schärfe, Sättigung, Kontrast, Filmic/Sigmoid und viele mehr - "
+           "werden weich überblendet; Schalter, Auswahllisten und Masken "
+           "kommen vom näheren Keyframe. Damit nichts springt, in allen "
            "Keyframes dieselben Module verwenden: am einfachsten den Verlauf "
            "des ersten Keyframes auf die anderen kopieren (Strg+Umschalt+C, "
            "dann Strg+Umschalt+V) und danach nur die Werte anpassen."),
@@ -562,8 +562,8 @@ DT_STERNE_HINWEIS = {
            "Darktable unter Einstellungen \u2192 Speicherung \u201ebeim Start "
            "nach aktualisierten XMP-Dateien suchen\u201c einschalten, Darktable "
            "neu starten und bei der Abfrage \u201eXMP \u2192 Bibliothek\u201c "
-           "waehlen. Einmalig geht es auch so: die Bilder im Leuchttisch "
-           "entfernen (nicht loeschen) und den Ordner neu importieren."),
+           "wählen. Einmalig geht es auch so: die Bilder im Leuchttisch "
+           "entfernen (nicht löschen) und den Ordner neu importieren."),
     'en': ("darktable and stars: darktable reads the .xmp files only when an "
            "image is first imported; after that its own library applies. To "
            "make the stars set here appear in darktable: enable \u201clook for "

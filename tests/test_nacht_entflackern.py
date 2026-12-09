@@ -47,7 +47,7 @@ pruef(nur_bild[60:70].mean() > s_auto[60:70].mean() + 5,
       "ohne EXIF misst nur das Bild - das ist hier zu hell, also muss EXIF zaehlen")
 luecken = auto_ev.copy(); luecken[55:58] = np.nan
 s_l = pm.szenen_helligkeit(auto_bild, luecken)
-pruef(np.all(np.isfinite(s_l)) and abs(s_l[56] - s_auto[56]) < 0.5, "fehlende EXIF-Werte werden aus den Nachbarn ergaenzt")
+pruef(np.all(np.isfinite(s_l)) and abs(s_l[56] - s_auto[56]) < 0.5, "fehlende EXIF-Werte werden aus den Nachbarn ergänzt")
 pruef(pm.szenen_helligkeit([], []).size == 0, "leere Serie")
 
 print("=== 2. Nachtmaske ===")
@@ -56,7 +56,7 @@ strecken = pm.nacht_strecken(m)
 pruef(len(strecken) == 1, f"genau eine Nachtstrecke erwartet: {strecken}")
 a, b = strecken[0]
 pruef(42 <= a <= 48 and 82 <= b <= 88, f"Nacht von {a} bis {b}")
-pruef(not m[:40].any() and not m[90:].any(), "Tag faellt weg")
+pruef(not m[:40].any() and not m[90:].any(), "Tag fällt weg")
 # Ausreisser: Scheinwerfer in der Nacht, Wolke am Tag, Zappeln an der Grenze
 stoer = fest.copy()
 stoer[65:67] = 0.0          # zwei helle Nachtbilder
@@ -66,8 +66,8 @@ stoer[44:48] = -7.0 + rng.normal(0, 0.4, 4)
 m2 = pm.nacht_maske(stoer, -7.0)
 pruef(len(pm.nacht_strecken(m2)) == 1, f"Ausreisser zerstueckeln die Nacht: {pm.nacht_strecken(m2)}")
 pruef(m2[65] and m2[66] and not m2[10] and not m2[11], "Inseln gehen nicht in ihrer Umgebung auf")
-pruef(not pm.nacht_maske(fest, -14.0).any(), "Grenze unter allem: nichts faellt weg")
-pruef(pm.nacht_maske(fest, None).sum() == 0, "ohne Grenze faellt nichts weg")
+pruef(not pm.nacht_maske(fest, -14.0).any(), "Grenze unter allem: nichts fällt weg")
+pruef(pm.nacht_maske(fest, None).sum() == 0, "ohne Grenze fällt nichts weg")
 alles = pm.nacht_maske(np.full(20, -12.0), -7.0)
 pruef(alles.all(), "eine Serie ganz aus Nacht bleibt Nacht")
 pruef(pm.datei_stamm("/a/b/IMG_0001.NEF") == "IMG_0001" and pm.datei_stamm("x.y.jpg") == "x.y", "Dateistamm")
@@ -153,12 +153,12 @@ pruef(e.ok(), f"Pass 2 ohne Pass 1: {meld(e)[:150]}")
 pruef(all(os.path.exists(pe.sidecar(f)) for f in df), "Profile fehlen")
 # Wieder mit Entflackern: Pass 1 setzt den Vermerk zurueck
 e = lauf(parameter(orr, dr, raw_mode='pass1', make_video=False, art_cli_path=RT_CLI))
-pruef(e.ok() and pm.modus_lesen(orr) is True, "Pass 1 mit Entflackern setzt den Vermerk nicht zurueck")
+pruef(e.ok() and pm.modus_lesen(orr) is True, "Pass 1 mit Entflackern setzt den Vermerk nicht zurück")
 comp = float(pe.read_arp_dict(pe.sidecar(kf))['Exposure']['Compensation'])
 neu_basis = pm.load_base_ev(orr)[os.path.basename(kf)]
 pruef(abs(comp - (neu_basis + eigene)) < 0.002, f"Keyframe nach dem Zurueckschalten: {comp:.3f} statt {neu_basis + eigene:.3f}")
 
-print("=== 5. Oberflaeche ===")
+print("=== 5. Oberfläche ===")
 fen = pm.MainWindow()
 fen.cmb_engine.setCurrentIndex(1); fen.txt_art_path.setText(RT_CLI); fen.rb_raw.setChecked(True)
 fen._set_folder(of)
@@ -169,18 +169,18 @@ fen._go_step('smooth')
 pruef(fen._step_done('smooth'), "Pass 1 mit Entflackern gilt nicht als erledigt")
 fen.chk_entflackern.setChecked(False)
 pruef(not fen.box_deflicker.isEnabled() and not fen.cmb_calib.isEnabled(), "Deflicker-Regler bleiben frei")
-pruef("Profile vorbereiten" in fen.step_buttons['smooth'].text(), f"Schritt heisst: {fen.step_buttons['smooth'].text()}")
+pruef("Profile vorbereiten" in fen.step_buttons['smooth'].text(), f"Schritt heißt: {fen.step_buttons['smooth'].text()}")
 pruef(not fen._step_done('smooth'), "Pass 1 lief MIT Entflackern - darf jetzt nicht erledigt sein")
 pruef("ohne Entflackern" in fen.zusammenfassung(), f"Zusammenfassung: {fen.zusammenfassung()}")
 pruef(pm.ordner_optionen(orr)['entflackern'] is False, "nicht je Ordner gemerkt")
 fen._set_folder(of)
-pruef(fen.chk_entflackern.isChecked(), "der Schalter wandert in den naechsten Ordner mit")
+pruef(fen.chk_entflackern.isChecked(), "der Schalter wandert in den nächsten Ordner mit")
 fen._set_folder(orr)
 pruef(not fen.chk_entflackern.isChecked(), "beim Zurueckkehren vergessen")
 p = fen._collect_params()
 pruef(p and p['entflackern'] is False and p['nacht_auslassen'] == [], f"Parameter: {p and p.get('entflackern')}")
 fen.chk_entflackern.setChecked(True)
-pruef(pm.ordner_optionen(orr) == {'entflackern': True, 'nacht': None, 'masken': 'aus', 'unterordner': False}, "Standard wird nicht wieder geloescht")
+pruef(pm.ordner_optionen(orr) == {'entflackern': True, 'nacht': None, 'masken': 'aus', 'unterordner': False}, "Standard wird nicht wieder gelöscht")
 # Nacht: die Kurve des Ordners kennt keine Nacht - Helligkeit nachstellen
 nn = len(fen.tiles)
 pruef(nn == 52 and len(fen.luma_history) == 52, f"Kacheln {nn}, Kurve {len(fen.luma_history)}")
@@ -197,7 +197,7 @@ pruef(len(fen._nacht_baender) == 1 and fen._nacht_baender[0].getRegion() == (24.
       f"Nachtstreifen: {[b.getRegion() for b in fen._nacht_baender]}")
 p = fen._collect_params()
 pruef(p and len(p['nacht_auslassen']) == 12 and len(p['files']) == 52,
-      "die Nacht reist nicht als Parameter mit (oder die Dateien fehlen fuer die Messung)")
+      "die Nacht reist nicht als Parameter mit (oder die Dateien fehlen für die Messung)")
 pruef(f"Nacht entfernt (12" in fen.zusammenfassung() or fen.step != 'render', "")
 fen._go_step('render'); fen._update_summary()
 pruef("Nacht entfernt (12" in fen.zusammenfassung(), f"Zusammenfassung: {fen.zusammenfassung()}")
@@ -224,10 +224,10 @@ pruef([pm.datei_stamm(f) for f in noetig] ==
       f"Tag plus 12 Bilder Saum an jedem Nachtrand: {len(noetig)} Bilder")
 pruef(pm.dateien_fuer_messung(d100, [], saum=12) == d100, "ohne Nacht bleibt alles")
 pruef(pm.dateien_fuer_messung(d100, weg, saum=0) ==
-      [f for f in d100 if pm.datei_stamm(f) not in weg], "ohne Saum faellt die ganze Nacht weg")
+      [f for f in d100 if pm.datei_stamm(f) not in weg], "ohne Saum fällt die ganze Nacht weg")
 kurz = [pm.datei_stamm(f) for f in d100[40:50]]
 pruef(pm.dateien_fuer_messung(d100, kurz, saum=12) == d100,
-      "eine kurze Nacht laeuft ganz mit - der Saum deckt sie ab")
+      "eine kurze Nacht läuft ganz mit - der Saum deckt sie ab")
 zwei = [pm.datei_stamm(f) for f in d100[10:40] + d100[60:95]]
 n2 = [pm.datei_stamm(f) for f in pm.dateien_fuer_messung(d100, zwei, saum=5)]
 pruef(all(pm.datei_stamm(d100[i]) in n2 for i in list(range(10, 15)) + list(range(35, 40))
@@ -251,7 +251,7 @@ pruef(any("26 von 100 Bildern werden weder gemessen" in z for z in e.log),
       f"Protokoll sagt nicht, was ausgelassen wird: {[z for z in e.log if 'Nacht' in z][:2]}")
 mit_profil = {pm.datei_stamm(f) for f in dn if os.path.exists(pe.sidecar(f))}
 pruef(mit_profil == {pm.datei_stamm(f) for f in dn[:52] + dn[78:]},
-      f"Profile nur fuer die noetigen Bilder: {len(mit_profil)}")
+      f"Profile nur für die noetigen Bilder: {len(mit_profil)}")
 pruef(len(pm.load_base_ev(orn)) == 74, f"Basiswerte: {len(pm.load_base_ev(orn))}")
 e = lauf(parameter(orn, dn, raw_mode='pass2', art_cli_path=RT_CLI, nacht_auslassen=lang,
                    calib_rounds=1))

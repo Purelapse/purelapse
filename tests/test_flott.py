@@ -44,7 +44,7 @@ open(zweites, "wb").write(b"roh")
 pruef(pe.check_is_keyframe(zweites + ".pp3") is False, "ohne Stern: nein")
 open(zweites + ".xmp", 'w').write('<x><xmp:Rating>5</xmp:Rating></x>')
 pruef(pe.check_is_keyframe(zweites + ".pp3") is True,
-      "neue Begleitdatei faellt auf")
+      "neue Begleitdatei fällt auf")
 # Schnell genug: tausend Fragen zur selben Datei
 t0 = time.perf_counter()
 for _ in range(1000):
@@ -60,7 +60,7 @@ src = open(pm.__file__, encoding='utf-8').read()
 teil = src.split("    def _muell_runde_laufen")[1].split("\n    def ")[0]
 pruef("gc.collect(0)" in teil and "gc.collect()" in teil,
       "junge Generation oft, alles selten")
-pruef("% 30" in teil, "einmal je Minute vollstaendig (30 x 2 s)")
+pruef("% 30" in teil, "einmal je Minute vollständig (30 x 2 s)")
 takt = src.split("    def _muell_einsammeln")[1].split("\n    def ")[0]
 pruef("timeout.connect(self._muell_runde_laufen)" in takt,
       "der Zeitgeber ruft die Runde, nicht mehr gc.collect selbst")

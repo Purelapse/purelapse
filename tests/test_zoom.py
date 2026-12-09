@@ -27,7 +27,7 @@ def hoehe(img):
 h0, h1, h2 = hoehe(glatt), hoehe(jpg), hoehe(stufig)
 print(f"   Kurvenhoehe: glatt {h0}, JPEG {h1}, stufig {h2}")
 pruef(h2 > 0 and abs(h1 - h0) <= 0.12 * h0, f"JPEG verschiebt die Skala: {h0} -> {h1}")
-pruef(h2 >= 0.6 * h0, f"stufige Tonwerte druecken die Kurven: {h0} -> {h2}")
+pruef(h2 >= 0.6 * h0, f"stufige Tonwerte drücken die Kurven: {h0} -> {h2}")
 pruef(pm.histogramm_bild(None, 380, 86).shape == (86, 380, 3), "leeres Bild")
 print("=== Zoom ===")
 z = pm.ZoomBild()

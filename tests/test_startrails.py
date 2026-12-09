@@ -16,7 +16,7 @@ def pruef(b, t):
 
 staemme = [f"S_{i:02d}" for i in range(20)]
 
-print("=== Einstellungen pruefen ===")
+print("=== Einstellungen prüfen ===")
 pruef(pm.sternspuren_normal(None) is None and pm.sternspuren_normal({}) is None
       and pm.sternspuren_normal({'ende': 'S_05'}) is None, "ohne Start keine Star Trails")
 d = pm.sternspuren_normal({'start': 'S_03'})
@@ -54,7 +54,7 @@ open(pfad, "w").write("{kaputt")
 pruef(pm.sternspuren_laden(o) is None, "kaputte Datei bricht nicht")
 pm.sternspuren_speichern(o, {'start': 'S_04'})
 pm.sternspuren_speichern(o, None)
-pruef(not os.path.exists(pfad) and pm.sternspuren_laden(o) is None, "entfernen loescht die Datei")
+pruef(not os.path.exists(pfad) and pm.sternspuren_laden(o) is None, "entfernen löscht die Datei")
 pm.sternspuren_speichern(o, None)
 pruef(True, "doppelt entfernen bricht nicht")
 
@@ -69,7 +69,7 @@ aus = []
 for i, s in enumerate(staemme[:12]):
     b = punkt(i)
     aus.append(sp.bild(b, b.copy(), s))
-pruef(all((aus[i] == punkt(i)).all() for i in range(3)), "vor dem Start unveraendert")
+pruef(all((aus[i] == punkt(i)).all() for i in range(3)), "vor dem Start unverändert")
 pruef(aus[3][30, 5 + 12, 0] == 200 and (aus[3][30, :5 + 12] == 10).all(), "am Start: nur der eine Stern")
 pruef(all(aus[8][30, 5 + k * 4, 0] == 200 for k in range(3, 9)) and aus[8][30, 5 + 2 * 4, 0] == 10,
       "am Ende: Spur vom Start bis zum End-Keyframe, nichts davor")
@@ -79,7 +79,7 @@ b = punkt(4)
 sp2 = pm.SternSpuren({'start': 'S_03'}, staemme, 25)
 sp2.bild(punkt(3), punkt(3), 'S_03')
 r = sp2.bild(b, b, 'S_04')
-pruef((b == punkt(4)).all() and r is not b, "Eingangsbild bleibt unberuehrt")
+pruef((b == punkt(4)).all() and r is not b, "Eingangsbild bleibt unberührt")
 
 print("=== Rechnen: Kometenschweif ===")
 sp = pm.SternSpuren({'start': 'S_00', 'art': 'komet', 'schweif': 4}, staemme, 25)
@@ -107,7 +107,7 @@ pruef(r.dtype == np.uint16 and all(r[30, 5 + k * 4, 0] == 60000 for k in range(5
 pruef(not pm.SternSpuren(None, staemme, 25).aktiv and not pm.SternSpuren({'start': 'X'}, staemme, 25).aktiv,
       "ohne Einstellung: aus")
 b = punkt(1)
-pruef(pm.SternSpuren(None, staemme, 25).bild(b, b, 'S_01') is b, "aus: Bild geht unveraendert durch")
+pruef(pm.SternSpuren(None, staemme, 25).bild(b, b, 'S_01') is b, "aus: Bild geht unverändert durch")
 
 print("=== Im Video (Bildstrecke) ===")
 bilder = []
@@ -137,7 +137,7 @@ pruef(n == 20 and len(mit) == 20, "gleich viele Bilder")
 pruef(all((mit[i] == ohne[i]).all() for i in range(5)), "vor dem Start-Keyframe wie ohne")
 pruef(all(mit[12][180, 20 + k * 30, 0] > 200 for k in range(5, 13)) and mit[12][180, 20 + 4 * 30, 0] < 60,
       "am End-Keyframe die ganze Spur ab dem Start")
-pruef(all((mit[i] == ohne[i]).all() for i in range(13, 20)), "danach laeuft das Video normal weiter")
+pruef(all((mit[i] == ohne[i]).all() for i in range(13, 20)), "danach läuft das Video normal weiter")
 pruef(any("Star Trails von S_05 bis S_12" in l for l in logs), f"Protokoll: {logs}")
 n, bis, _ = lauf_(sternspuren={'start': 'S_05'})
 pruef(all(bis[19][180, 20 + k * 30, 0] > 200 for k in range(5, 20)), "ohne Ende bis zum letzten Bild")
@@ -146,12 +146,12 @@ pruef(all(aus_[12][180, 20 + k * 30, 0] > 200 for k in range(5, 13)),
       "mit Motion Blur: Spur trotzdem voll hell (Blur wirkt im Spurbereich nicht)")
 n, rueck, _ = lauf_(sternspuren={'start': 'S_05', 'ende': 'S_12', 'ausklingen': 0}, reverse_play=True)
 pruef(n == 20 and all((rueck[i] == ohne[19 - i]).all() for i in range(7)),
-      "rueckwaerts: zuerst normal ...")
+      "rückwärts: zuerst normal ...")
 pruef(all(rueck[14][180, 20 + k * 30, 0] > 200 for k in range(5, 13)), "... dann die Spur ...")
 pruef(all((rueck[i] == ohne[19 - i]).all() for i in range(15, 20)), "... dann wieder normal")
 n, kl, _ = lauf_(sternspuren={'start': 'S_05', 'ende': 'S_12', 'ausklingen': 2.0}, fps='2')
 pruef(kl[13][180, 20 + 6 * 30, 0] > 60 and kl[17][180, 20 + 6 * 30, 0] < 40
-      and (kl[18] == ohne[18]).all(), "Ausklingen ueber 2 s (4 Bilder), dann normal")
+      and (kl[18] == ohne[18]).all(), "Ausklingen über 2 s (4 Bilder), dann normal")
 
 print("=== Dialog „Keyframe einstellen…“ ===")
 class W:
@@ -190,7 +190,7 @@ pruef("S_04" in d.lbl_spur.text and "16 Bilder" in d.lbl_spur.text, d.lbl_spur.t
 pruef(not d.spn_spur_schweif.frei, "Schweiflaenge nur beim Kometenschweif")
 d.cmb_spur_art.idx = 1; d.spn_spur_schweif.wert = 12; d._spur_geaendert()
 pruef(d.sternspuren()['art'] == 'komet' and d.sternspuren()['schweif'] == 12 and d.spn_spur_schweif.frei,
-      "Kometenschweif gewaehlt")
+      "Kometenschweif gewählt")
 e = dialog('S_10', d.sternspuren())
 pruef(not e.btn_spur_start.an and not e.btn_spur_ende.an, "anderer Keyframe: weder Start noch Ende")
 e._spur_ende(True)
@@ -204,13 +204,13 @@ pruef(f.sternspuren()['start'] == 'S_02' and f.sternspuren()['ende'] == 'S_10', 
 g = dialog('S_12', f.sternspuren())
 g._spur_start(True)
 pruef(g.sternspuren()['start'] == 'S_12' and g.sternspuren()['ende'] is None,
-      "Start hinter das Ende verlegt: das Ende faellt weg")
+      "Start hinter das Ende verlegt: das Ende fällt weg")
 h = dialog('S_12', g.sternspuren())
-pruef(h.btn_spur_start.an, "beim Oeffnen am Start-Keyframe: Start gedrueckt")
+pruef(h.btn_spur_start.an, "beim Öffnen am Start-Keyframe: Start gedrückt")
 h._spur_start(False)
 pruef(h.sternspuren() is None and not h.cmb_spur_art.frei, "Start loesen entfernt die Star Trails")
 k = dialog('S_10', {'start': 'S_02', 'ende': 'S_10'})
-pruef(k.btn_spur_ende.an, "beim Oeffnen am End-Keyframe: Ende gedrueckt")
+pruef(k.btn_spur_ende.an, "beim Öffnen am End-Keyframe: Ende gedrückt")
 k._spur_ende(False)
 pruef(k.sternspuren() == pm.sternspuren_normal({'start': 'S_02'}), "Ende loesen: wieder bis zum Schluss")
 

@@ -64,7 +64,7 @@ pruef(src.count("cv2.imdecode(") == 1 and "cv2.imdecode(roh, flags)" in kern,
       "cv2.imdecode wird nur noch an einer Stelle aufgerufen")
 pruef("except cv2.error" in kern, "auch eine Zusicherung von OpenCV wird abgefangen")
 mess = src.split("luma_vals, b_vals, g_vals, r_vals, valid_files")[1].split("if not entflackern")[0]
-pruef("unlesbar.append(f)" in mess and "aussen vor" in mess,
+pruef("unlesbar.append(f)" in mess and "außen vor" in mess,
       "die Messung benennt uebersprungene Dateien im Protokoll")
 
 print(f"\n{OK} Pruefungen bestanden, {FEHL} fehlgeschlagen")

@@ -2,8 +2,8 @@
 # -*- coding: utf-8 -*-
 import os  # fuer die Pfade der Pruefumgebung
 """
-Pruefungen fuer Zeitanzeige, Lichterwarnung und die Schnelleinstellungen
-der Keyframes. Laeuft ohne Qt.
+Pruefungen für Zeitanzeige, Lichterwarnung und die Schnelleinstellungen
+der Keyframes. Läuft ohne Qt.
 """
 import io, os, re, ast, sys, time, shutil, collections
 
@@ -82,17 +82,17 @@ exec(schnitt(src, "CLIP_SCHWELLE_VORSCHAU", "# =================================
 la = ns2["lichter_auswerten"]
 anz, ges, schl = la([0.0, 0.001, 0.02, 0.5, 0.004], 0.005)
 pruef((anz, ges) == (2, 5), f"Zaehlung falsch: {anz}/{ges}")
-pruef(schl[0] == (3, 0.5), f"nicht nach Staerke sortiert: {schl}")
+pruef(schl[0] == (3, 0.5), f"nicht nach Stärke sortiert: {schl}")
 pruef(schl[1] == (2, 0.02), f"zweiter Platz falsch: {schl}")
 pruef(la([], 0.005) == (0, 0, []), "leere Liste")
 pruef(la([0.0] * 100, 0.005)[0] == 0, "nichts geklippt -> keine Treffer")
 pruef(la([1.0] * 100, 0.005)[0] == 100, "alles geklippt")
 pruef(len(la([0.9] * 80, 0.005)[2]) == 25, "Liste nicht auf 25 begrenzt")
 anz, ges, _ = la([0.01, None, "x", 0.02], 0.005)
-pruef((anz, ges) == (2, 2), f"Unsinn-Werte nicht uebersprungen: {anz}/{ges}")
+pruef((anz, ges) == (2, 2), f"Unsinn-Werte nicht übersprungen: {anz}/{ges}")
 # Genau an der Schwelle zaehlt nicht als Treffer
 pruef(la([0.005], 0.005)[0] == 0, "Wert genau auf der Schwelle")
-pruef(la([0.0051], 0.005)[0] == 1, "Wert knapp ueber der Schwelle")
+pruef(la([0.0051], 0.005)[0] == 1, "Wert knapp über der Schwelle")
 pruef(ns2["CLIP_SCHWELLE_RAW"] < ns2["CLIP_SCHWELLE_VORSCHAU"],
       "die RAW-Schwelle muss strenger sein als die der Vorschau")
 pruef("def _zeige_lichter" in src and "def _pruefe_lichter" in src,
@@ -109,12 +109,12 @@ pruef("lbl_clip" in src and src.count("self.lbl_clip") >= 6,
 pruef("def _style_clip" in src, "Einfaerbung fehlt")
 # Die Meldung muss sagen, woher sie kommt - Vorschau ist keine Diagnose
 zeige = schnitt(src, "def _zeige_lichter", "def _style_clip")
-pruef("vorlaeufig" in zeige, "vorlaeufige Messung wird nicht gekennzeichnet")
+pruef("vorläufig" in zeige, "vorläufige Messung wird nicht gekennzeichnet")
 pruef("Sensordaten" in zeige, "genaue Messung wird nicht benannt")
 pruef("quelle == 'raw'" in zeige, "Quelle wird nicht unterschieden")
 
 # ============================================================== 3. Profilschluessel
-print("=== 3. Schnelleinstellungen: Schluessel ===")
+print("=== 3. Schnelleinstellungen: Schlüssel ===")
 import purelapse_engines as pe
 pruef(pe.ENGINES['art']['wb_custom'] == "CustomTemp",
       "ART erwartet CustomTemp (src/engine/procparams.cc)")
@@ -133,7 +133,7 @@ for gewuenscht in ('wb_temp', 'brightness', 'saturation', 'sharpen',
                    'denoise_l', 'contrast'):
     pruef(gewuenscht in ids, f"Regler {gewuenscht} fehlt")
 pruef('exposure' not in ids and 'compensation' not in ids,
-      "die Belichtungskorrektur gehoert dem Deflicker und darf nicht dabei sein")
+      "die Belichtungskorrektur gehört dem Deflicker und darf nicht dabei sein")
 
 for e in ('art', 'rt'):
     pe.set_engine(e)
@@ -145,7 +145,7 @@ for e in ('art', 'rt'):
               f"{e}/{d['id']}: Neutralwert ausserhalb des Bereichs")
         pruef(d['ui_min'] >= d['min'] - 1e-9 and d['ui_max'] <= d['max'] + 1e-9,
               f"{e}/{d['id']}: Reglerbereich sprengt die Engine-Grenzen")
-        pruef(d['sec'] and d['key'], f"{e}/{d['id']}: Sektion/Schluessel leer")
+        pruef(d['sec'] and d['key'], f"{e}/{d['id']}: Sektion/Schlüssel leer")
 # Die bekannten Unterschiede zwischen den Engines
 pe.set_engine('art')
 a = {d['id']: (d['sec'], d['key']) for d in pe.quick_defs()}
@@ -153,8 +153,8 @@ pe.set_engine('rt')
 r = {d['id']: (d['sec'], d['key']) for d in pe.quick_defs()}
 pruef(a['brightness'] == ('Luminance Curve', 'Brightness'), f"ART Helligkeit: {a['brightness']}")
 pruef(r['brightness'] == ('Exposure', 'Brightness'), f"RT Helligkeit: {r['brightness']}")
-pruef(a['saturation'] == ('Saturation', 'Saturation'), f"ART Saettigung: {a['saturation']}")
-pruef(r['saturation'] == ('Exposure', 'Saturation'), f"RT Saettigung: {r['saturation']}")
+pruef(a['saturation'] == ('Saturation', 'Saturation'), f"ART Sättigung: {a['saturation']}")
+pruef(r['saturation'] == ('Exposure', 'Saturation'), f"RT Sättigung: {r['saturation']}")
 pruef(a['denoise_l'] == ('Denoise', 'Luminance'), f"ART Entrauschen: {a['denoise_l']}")
 pruef(r['denoise_l'] == ('Directional Pyramid Denoising', 'Luma'),
       f"RT Entrauschen: {r['denoise_l']}")
@@ -163,7 +163,7 @@ pruef(r['contrast'] == ('Exposure', 'Contrast'), f"RT Kontrast: {r['contrast']}"
 pe.set_engine('dt')
 pruef(sorted(d['id'] for d in pe.quick_defs()) == ['brightness', 'contrast', 'highlights',
                                                     'saturation', 'shadows', 'sharpen', 'vibrance'],
-      "Darktable: alle Regler ausser Weissabgleich und Entrauschen erwartet")
+      "Darktable: alle Regler außer Weißabgleich und Entrauschen erwartet")
 
 # ============================================================== 4. Lesen/Schreiben
 print("=== 4. Schnelleinstellungen: Lesen und Schreiben ===")
@@ -187,11 +187,11 @@ art_profil = {
     'Channel Mixer': {'Green': '0;1000;0'},
 }
 vorh, fehlt = pe.quick_available(art_profil)
-pruef(len(vorh) == 11 and not fehlt, f"vollstaendiges ART-Profil: {len(vorh)}/{len(fehlt)}")
+pruef(len(vorh) == 11 and not fehlt, f"vollständiges ART-Profil: {len(vorh)}/{len(fehlt)}")
 w = pe.quick_read(art_profil)
 pruef(w['wb_temp'] == 5200.0, f"Temperatur gelesen: {w['wb_temp']}")
 pruef(w['denoise_c'] == 15.0, f"Chrominanz gelesen: {w['denoise_c']}")
-pruef(w['sharpen'] == 200.0, f"Schaerfe gelesen: {w['sharpen']}")
+pruef(w['sharpen'] == 200.0, f"Schärfe gelesen: {w['sharpen']}")
 
 # Fehlende Sektion -> Regler gesperrt, nicht stillschweigend geschrieben
 duenn = {k: v for k, v in art_profil.items() if k not in ('Denoise', 'Saturation')}
@@ -206,21 +206,21 @@ geschrieben = pe.quick_apply(p, {'wb_temp': 7400, 'saturation': 22,
                                  'denoise_l': 35, 'brightness': -8})
 pruef(p['White Balance']['Temperature'] == '7400', f"Temperatur: {p['White Balance']['Temperature']}")
 pruef(p['White Balance']['Setting'] == 'CustomTemp',
-      f"ART-Weissabgleich: {p['White Balance']['Setting']}")
-pruef(p['Saturation']['Saturation'] == '22', "Saettigung nicht geschrieben")
+      f"ART-Weißabgleich: {p['White Balance']['Setting']}")
+pruef(p['Saturation']['Saturation'] == '22', "Sättigung nicht geschrieben")
 pruef(p['Saturation']['Enabled'] == 'true', "Sektion nicht eingeschaltet")
 pruef(p['Denoise']['Luminance'] == '35', "Entrauschen nicht geschrieben")
 pruef(p['Denoise']['Enabled'] == 'true', "Denoise nicht eingeschaltet")
 pruef(p['Luminance Curve']['Brightness'] == '-8', "Helligkeit nicht geschrieben")
 # Nicht uebergebene Regler bleiben unberuehrt
-pruef(p['Sharpening']['Amount'] == '200', "Schaerfe wurde angefasst, ohne gefragt zu sein")
-pruef(p['Sharpening']['Enabled'] == 'false', "Schaerfe-Sektion eingeschaltet ohne Grund")
-pruef(p['Denoise']['Chrominance'] == '15', "Chrominanz veraendert")
+pruef(p['Sharpening']['Amount'] == '200', "Schärfe wurde angefasst, ohne gefragt zu sein")
+pruef(p['Sharpening']['Enabled'] == 'false', "Schärfe-Sektion eingeschaltet ohne Grund")
+pruef(p['Denoise']['Chrominance'] == '15', "Chrominanz verändert")
 # Die Belichtung des Deflickers bleibt stehen
 pruef(p['Exposure']['Compensation'] == '0.450',
       "die Deflicker-Belichtung wurde ueberschrieben")
 # Ganzzahlfelder bleiben ganzzahlig - daran war ART schon einmal gescheitert
-pruef(p['Channel Mixer']['Green'] == '0;1000;0', "Ganzzahlliste veraendert")
+pruef(p['Channel Mixer']['Green'] == '0;1000;0', "Ganzzahlliste verändert")
 for sec, key, wert in geschrieben:
     pruef('.' not in wert or key in ('Green',),
           f"[{sec}] {key} = {wert} hat unerwartet eine Kommastelle")
@@ -240,7 +240,7 @@ pe.quick_apply(p3b, {'wb_green': 1.2})
 pruef(p3b['White Balance']['Green'] == '1.200', "immer drei Stellen")
 p4 = {k: dict(v) for k, v in art_profil.items()}
 pruef(pe.quick_apply(p4, {}) == [], "leere Uebergabe darf nichts schreiben")
-pruef(p4 == art_profil, "leere Uebergabe hat das Profil veraendert")
+pruef(p4 == art_profil, "leere Uebergabe hat das Profil verändert")
 p5 = {k: dict(v) for k, v in art_profil.items()}
 pe.quick_apply(p5, {'wb_temp': 'quatsch', 'saturation': 10})
 pruef(p5['White Balance']['Temperature'] == '5200', "Unsinn-Wert wurde geschrieben")
@@ -270,7 +270,7 @@ pruef(q['Directional Pyramid Denoising']['Enabled'] == 'true',
 pruef(q['Exposure']['Compensation'] == '0.2', "RT Belichtung ueberschrieben")
 
 # ============================================================== 5. Datei-Rundlauf
-print("=== 5. Rundlauf ueber eine echte Datei ===")
+print("=== 5. Rundlauf über eine echte Datei ===")
 ordner = os.path.join(SCRATCH, "quicktest")
 shutil.rmtree(ordner, ignore_errors=True)
 os.makedirs(ordner)
@@ -285,7 +285,7 @@ pe.write_arp_dict(pfad, gelesen)
 nach = pe.read_arp_dict(pfad)
 pruef(nach['White Balance']['Temperature'] == '7400', "Temperatur ueberlebt die Datei nicht")
 pruef(nach['White Balance']['Setting'] == 'CustomTemp', "Setting ueberlebt nicht")
-pruef(nach['Saturation']['Saturation'] == '22', "Saettigung ueberlebt nicht")
+pruef(nach['Saturation']['Saturation'] == '22', "Sättigung ueberlebt nicht")
 pruef(list(nach.keys())[0] == 'Version', "[Version] nach dem Schreiben verrutscht")
 pruef(nach['Channel Mixer']['Green'] == '0;1000;0', "Ganzzahlliste beschaedigt")
 # Pass 1 darf die Schnelleinstellungen nicht wegwerfen
@@ -294,7 +294,7 @@ danach = pe.read_arp_dict(pfad)
 pruef(danach['White Balance']['Temperature'] == '7400',
       "Pass 1 hat die Schnelleinstellung ueberschrieben")
 pruef(danach['Saturation']['Saturation'] == '22',
-      "Pass 1 hat die Saettigung ueberschrieben")
+      "Pass 1 hat die Sättigung ueberschrieben")
 pruef(danach['Exposure']['Compensation'] == '-0.317',
       f"Pass 1 hat die Belichtung nicht gesetzt: {danach['Exposure'].get('Compensation')}")
 # Interpolation auf ein Nachbarbild traegt die Werte weiter
@@ -305,7 +305,7 @@ pruef(abs(float(mitte['White Balance']['Temperature']) - (7400 + 5200) / 2) < 1.
 pruef(mitte['White Balance']['Setting'] == 'CustomTemp',
       f"interpoliertes Setting falsch: {mitte['White Balance']['Setting']}")
 pruef(abs(float(mitte['Saturation']['Saturation']) - 11.0) < 0.6,
-      f"Saettigung nicht interpoliert: {mitte['Saturation']['Saturation']}")
+      f"Sättigung nicht interpoliert: {mitte['Saturation']['Saturation']}")
 pruef('Compensation' not in mitte.get('Exposure', {}),
       "die Interpolation darf die Belichtung nicht anfassen")
 pruef(mitte['Channel Mixer']['Green'] == '0;1000;0',
@@ -338,7 +338,7 @@ for anteil, erwartet in ((0.0, ('true', '200')), (0.4, ('true', '200')),
 pruef(('Sharpening', 'Enabled') in pe.nicht_ueberblendbar(kf_an, kf_aus),
       f"harter Wechsel nicht gemeldet: {pe.nicht_ueberblendbar(kf_an, kf_aus)}")
 pruef(len(pe.nicht_ueberblendbar(kf_an, kf_aus)) == 1,
-      "die Zahlen der gesprungenen Sektion werden zusaetzlich aufgezaehlt")
+      "die Zahlen der gesprungenen Sektion werden zusätzlich aufgezaehlt")
 # Steht im ausgeschalteten Keyframe die Nullstellung (200 ist ART-Grundwert
 # der Schaerfe), ist "aus" dasselbe wie "wirkungslos" - dann darf weiter
 # weich ueberblendet und nichts gemeldet werden.
@@ -398,20 +398,20 @@ pruef(_gelesen == {'Version': {'AppVersion': '1.25'},
       f"Kommentarzeilen landen im Profil: {_gelesen}")
 
 # ============================================================== 6. Oberflaeche
-print("=== 6. Oberflaeche ===")
+print("=== 6. Oberfläche ===")
 pruef("class QuickLookDialog" in src, "Dialog fehlt")
 dlg = schnitt(src, "class QuickLookDialog", "class GalleryWorker")
 pruef("quick_available(" in dlg, "Dialog fragt nicht, was das Profil kennt")
 pruef("quick_read(" in dlg, "Dialog liest die vorhandenen Werte nicht")
-pruef("chk.setChecked(" in dlg, "kein Haekchen je Regler")
-pruef("Nicht verfuegbar" in dlg, "gesperrte Regler werden nicht erklaert")
-pruef("def werte" in dlg, "Dialog gibt keine Werte zurueck")
-pruef("if chk.isChecked()" in dlg, "Dialog gibt auch nicht angekreuzte Werte zurueck")
+pruef("chk.setChecked(" in dlg, "kein Häkchen je Regler")
+pruef("Nicht verfügbar" in dlg, "gesperrte Regler werden nicht erklaert")
+pruef("def werte" in dlg, "Dialog gibt keine Werte zurück")
+pruef("if chk.isChecked()" in dlg, "Dialog gibt auch nicht angekreuzte Werte zurück")
 oef = schnitt(src, "def _open_quick_dialog", "def _on_tile_selected")
 pruef("schnell_profil(" in oef and "write_arp_dict(pfad, profil)" in oef, "Werte werden nicht ins Profil geschrieben")
 pruef("write_arp_dict(" in oef, "Profil wird nicht gespeichert")
 pruef("read_arp_dict(pfad)" in oef, "es wird nicht nachgelesen")
-pruef("fehlgeschlagen" in oef, "ein stiller Fehlschlag wuerde nicht auffallen")
+pruef("fehlgeschlagen" in oef, "ein stiller Fehlschlag würde nicht auffallen")
 pruef("profile_is_complete" in oef, "duennes Profil wird nicht abgefangen")
 pruef("find_arp_template" in oef, "ohne Basisprofil gibt es keinen Ausweg")
 flt = schnitt(src, "def _on_filter_keyframes", "def _keyframe_zeilen")
@@ -425,14 +425,14 @@ pruef("getattr(self, '_busy', False)" in src, "_busy ungesichert gelesen")
 pruef('"btn_kf_filter", "btn_kf_edit", "lbl_clip"' in src,
       "neue Bedienelemente nicht in der Waisen-Wache")
 ub = schnitt(src, "def _update_kf_buttons", "def _open_quick_dialog")
-pruef("eng('kind') in ('ini', 'darktable', 'lightroom', 'rapidraw')" in ub, "Knopf nicht fuer Darktable freigegeben")
+pruef("eng('kind') in ('ini', 'darktable', 'lightroom', 'rapidraw')" in ub, "Knopf nicht für Darktable freigegeben")
 # Der Darktable-Fall muss sich von selbst erklaeren - genau daran ist der
 # Knopf zuletzt stillschweigend haengengeblieben.
 pruef("Darktable" in ub, "der Darktable-Fall wird dem Nutzer nicht erklaert")
 pruef("Noch kein Keyframe markiert" in ub,
-      "der haeufigste Fall - kein Keyframe - wird nicht erklaert")
+      "der häufigste Fall - kein Keyframe - wird nicht erklaert")
 
-print("=== 7. Doppelte Definitionen und Schluessel ===")
+print("=== 7. Doppelte Definitionen und Schlüssel ===")
 for datei, txt in (("purelapse_main.py", src), ("purelapse_engines.py", eng_src)):
     tree = ast.parse(txt)
     for kn in ast.walk(tree):
@@ -445,7 +445,7 @@ for datei, txt in (("purelapse_main.py", src), ("purelapse_engines.py", eng_src)
             sch = [k.value for k in kn.keys
                    if isinstance(k, ast.Constant) and isinstance(k.value, str)]
             d = [n for n, c in collections.Counter(sch).items() if c > 1]
-            pruef(not d, f"{datei} Zeile {kn.lineno}: doppelte Schluessel -> {d[:5]}")
+            pruef(not d, f"{datei} Zeile {kn.lineno}: doppelte Schlüssel -> {d[:5]}")
 
 print(f"\n{'='*52}\n{ok_n} Pruefungen bestanden, {fail_n} fehlgeschlagen")
 sys.exit(1 if fail_n else 0)

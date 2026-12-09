@@ -28,14 +28,14 @@ def merke(a, b):
     alt(a, b); gesehen.append(f.lade_schirm.isVisible())
 f._on_gallery_progress = merke
 f._refresh_preview()
-pruef(gesehen and all(gesehen), f"Ladeschirm waehrend des Ladens: {gesehen[:3]}")
+pruef(gesehen and all(gesehen), f"Ladeschirm während des Ladens: {gesehen[:3]}")
 pruef(not f.lade_schirm.isVisible(), "Ladeschirm nach dem Neueinlesen sichtbar")
 # 2) neu: oeffnet den Ordnerdialog
 g = pm.MainWindow(); aufgerufen = []
 g._browse = lambda: aufgerufen.append(1)
 _basis.ANTWORTEN['StartDialog'] = lambda dlg: dlg._waehle('neu')
 g._startauswahl()
-pruef(aufgerufen == [1] and not g.tiles, "Neu beginnen oeffnet keine Ordnerauswahl")
+pruef(aufgerufen == [1] and not g.tiles, "Neu beginnen öffnet keine Ordnerauswahl")
 # 3) ohne Ordner
 h = pm.MainWindow()
 _basis.ANTWORTEN['StartDialog'] = lambda dlg: dlg._waehle(None)

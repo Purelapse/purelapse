@@ -38,7 +38,7 @@ a = fenster()
 zeigen(a)
 pruef(schleier.isVisible(), "modaler Dialog dunkelt nicht ab")
 weg(a)
-pruef(not schleier.isVisible(), "Schleier bleibt nach dem Schliessen stehen")
+pruef(not schleier.isVisible(), "Schleier bleibt nach dem Schließen stehen")
 
 print("=== 3. Verschachtelt: Rueckfrage aus einem Dialog ===")
 a, b = fenster(), fenster()
@@ -62,14 +62,14 @@ zeigen(fenster_modal)
 pruef(schleier.isVisible(), "fenstermodaler Dialog dunkelt nicht ab")
 weg(fenster_modal)
 
-print("=== 5. Kein doppelter Schleier ueber dem Ladeschirm ===")
+print("=== 5. Kein doppelter Schleier über dem Ladeschirm ===")
 f.lade_schirm.show()
 a = fenster(); zeigen(a)
-pruef(not schleier.isVisible(), "Schleier liegt zusaetzlich ueber dem Ladeschirm")
+pruef(not schleier.isVisible(), "Schleier liegt zusätzlich über dem Ladeschirm")
 f.lade_schirm.hide(); weg(a)
 print("=== 6. Hauptfenster noch nicht sichtbar ===")
 f.hide(); a = fenster(); zeigen(a)
-pruef(not schleier.isVisible(), "Schleier ueber einem unsichtbaren Fenster")
+pruef(not schleier.isVisible(), "Schleier über einem unsichtbaren Fenster")
 weg(a); f.show()
 
 print("=== 7. Native Dateidialoge: halten() ===")
@@ -83,7 +83,7 @@ try:
         raise ValueError("Test")
 except ValueError:
     pass
-pruef(not schleier.isVisible() and ab._halten == 0, "Ausnahme in halten() laesst den Schleier stehen")
+pruef(not schleier.isVisible() and ab._halten == 0, "Ausnahme in halten() lässt den Schleier stehen")
 src = open(os.path.join(PROJEKT, "purelapse_main.py"), encoding="utf-8").read()
 for fn in ("_browse_art_cli", "_browse_arp_template"):
     rumpf = src.split(f"    def {fn}(self")[1].split("\n    def ")[0]

@@ -12,7 +12,7 @@ f = pm.MainWindow(); f.cmb_engine.setCurrentIndex(1); f.txt_art_path.setText(RT_
 pruef(f._referenzbild() == d[0], "ohne Bereich nicht das erste Bild")
 f.list_widget.setCurrentRow(9); f._setze_bereich('start')
 f.list_widget.setCurrentRow(3)
-pruef(f._referenzbild() == d[9], f"Bild ausserhalb des Bereichs gewaehlt: {f._referenzbild()}")
+pruef(f._referenzbild() == d[9], f"Bild ausserhalb des Bereichs gewählt: {f._referenzbild()}")
 f.list_widget.setCurrentRow(25)
 pruef(f._referenzbild() == d[25], "gewaehltes Bild im Bereich wird nicht genommen")
 gesehen = []

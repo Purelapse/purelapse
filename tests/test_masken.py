@@ -28,14 +28,14 @@ pruef(k and abs(k[0] - 10) < 1e-9 and abs(k[1]) < 1e-9 and abs(k[2] - 10) < 1e-9
 pruef(pe._kreis_durch((0, 0), (10, 10), (20, 20)) is None, "drei Punkte auf einer Geraden: kein Kreis")
 pruef(pe._kreis_durch((0, 0), (10, 1e-9), (20, 0)) is None, "fast gerade: kein riesiger Kreis")
 pruef(pe._winkel_diff(350, 10) == 20 and pe._winkel_diff(10, 350) == -20, "Winkel auf dem kurzen Weg")
-pruef(pe._winkel_diff(0, 180) == 180 and pe._winkel_diff(170, -170) == 20, "Winkel ueber 180")
+pruef(pe._winkel_diff(0, 180) == 180 and pe._winkel_diff(170, -170) == 20, "Winkel über 180")
 
 M, R = (1500.0, 1200.0), 800.0
 stuetzen = [(0, radial(auf_kreis(*M, R, 200), 350, 100)), (50, radial(auf_kreis(*M, R, 240), 0, 140)),
             (100, radial(auf_kreis(*M, R, 280), 10, 120))]
 b = pe.MaskenBahn(stuetzen, 'bogen')
 for bild, f in stuetzen:
-    pruef(b.an(bild)['punkte'] == f['punkte'], f"Bogen laeuft genau durch den Keyframe {bild}")
+    pruef(b.an(bild)['punkte'] == f['punkte'], f"Bogen läuft genau durch den Keyframe {bild}")
 abst = [math.hypot(b.an(i)['punkte'][0][0] - M[0], b.an(i)['punkte'][0][1] - M[1]) for i in range(0, 101, 5)]
 pruef(max(abs(a - R) for a in abst) < 1e-6, f"drei Keyframes: alles auf dem Kreis ({min(abst):.3f}..{max(abst):.3f})")
 w25 = math.degrees(math.atan2(b.an(25)['punkte'][0][1] - M[1], b.an(25)['punkte'][0][0] - M[0])) % 360
@@ -74,7 +74,7 @@ bp = pe.MaskenBahn(pfad, 'bogen')
 mitte = bp.an(20)['punkte']
 soll = verschoben(gedreht(form0, -10))
 pruef(max(math.hypot(a[0] - s[0], a[1] - s[1]) for a, s in zip(mitte, soll)) < 0.5,
-      "Pfad, gedreht um einen Punkt: in der Mitte genau halb gedreht, Form unveraendert")
+      "Pfad, gedreht um einen Punkt: in der Mitte genau halb gedreht, Form unverändert")
 
 print("=== RapidRAW: Masken lesen und schreiben ===")
 pe.set_engine('rr')
@@ -120,7 +120,7 @@ pruef(abs(pk[0]['x'] - (verschoben(gedreht(form0, 0))[0][0] + 5)) < 1e-9
       "Pfad zurueckgeschrieben: Knoten verschoben")
 pruef(abs(pk[0]['inX'] + 20.0) < 1e-9 and abs(pk[0]['outX'] - 20.0) < 1e-9, "Griffe bleiben relativ zum Knoten")
 pruef(json.loads(prof['rr']['masks'])[2]['subMasks'][0]['parameters']['lines'][0]['brushSize'] == 40,
-      "Pinsel unberuehrt")
+      "Pinsel unberührt")
 pruef(pe.masken_formen({'rr': {'masks': 'kaputt'}}) == {} and pe.masken_formen({}) == {}, "kaputte/fehlende Masken")
 
 print("=== RapidRAW: ganzer Lauf ===")
@@ -160,8 +160,8 @@ pk = masken_von(10)['m-band']['subMasks'][0]['parameters']['points']
 soll = verschoben(gedreht(form0, -10))
 pruef(max(math.hypot(q['x'] - s[0], q['y'] - s[1]) for q, s in zip(pk, soll)) < 0.5, "Bild 10: Pfad halb gedreht")
 pruef(masken_von(9)['m-pinsel'] == masken_von(0)['m-pinsel'] and masken_von(11)['m-pinsel'] == masken_von(20)['m-pinsel'],
-      "Pinsel kommt wie bisher vom naeheren Keyframe")
-pruef('m-hor' in masken_von(5) and masken_von(5)['m-hor'] == masken_von(0)['m-hor'], "Horizont (nur 1 Keyframe hintereinander) unveraendert")
+      "Pinsel kommt wie bisher vom näheren Keyframe")
+pruef('m-hor' in masken_von(5) and masken_von(5)['m-hor'] == masken_von(0)['m-hor'], "Horizont (nur 1 Keyframe hintereinander) unverändert")
 
 e = lauf(parameter(o, d, raw_mode='pass2', make_video=False, engine='rr', art_cli_path=RR_CLI,
                    masken_fuehrung='gerade'))
@@ -191,7 +191,7 @@ pruef(e.ok() and any("„Milchstraße“: nur in 2 Keyframe(s) hintereinander - 
                      for z in e.log), f"zwei Keyframes, Bogen: Hinweis ({[z for z in e.log if 'Maske' in z][:2]})")
 m9 = {m['id']: m for m in json.load(open(pe.sidecar(d2[9]), encoding="utf-8"))['adjustments']['masks']}
 m0 = {m['id']: m for m in json.load(open(pe.sidecar(d2[0]), encoding="utf-8"))['adjustments']['masks']}
-pruef(m9['m-mw']['subMasks'] == m0['m-mw']['subMasks'], "zwei Keyframes, Bogen: Lage wie ohne Fuehrung")
+pruef(m9['m-mw']['subMasks'] == m0['m-mw']['subMasks'], "zwei Keyframes, Bogen: Lage wie ohne Führung")
 
 print("=== RapidRAW: in jedem Keyframe einzeln gezeichnet (eigene Kennungen) ===")
 o6 = os.path.join(ARBEIT, "masken_rr_einzeln")
@@ -223,8 +223,8 @@ for i, kf_nah in ((5, 0), (15, 20), (25, 20), (35, 40)):
     p_ = mm['subMasks'][0]['parameters']
     pruef(abs(math.hypot(p_['centerX'] - M[0], p_['centerY'] - M[1]) - R) < 0.01,
           f"einzeln gezeichnet, Bild {i}: auf dem Bogen")
-    pruef(mm['id'] == f'id-{KF.index(kf_nah)}', f"Bild {i}: Kennung des naeheren Keyframes ({mm['id']})")
-pruef(abs(m6(10)['Mask 2']['adjustments']['exposure'] - 4.5) < 1e-6, "Regler der Maske ueber den Namen weich")
+    pruef(mm['id'] == f'id-{KF.index(kf_nah)}', f"Bild {i}: Kennung des näheren Keyframes ({mm['id']})")
+pruef(abs(m6(10)['Mask 2']['adjustments']['exposure'] - 4.5) < 1e-6, "Regler der Maske über den Namen weich")
 
 print("=== RapidRAW: erster Keyframe anders benannt (wie im Ordner 2) ===")
 def anders_kf(i):
@@ -238,7 +238,7 @@ pruef(len(plan7['bericht']) == 1 and plan7['bericht'][0]['keyframes'] == 3 and p
       f"anders benannt, aber die einzige radiale Maske: dieselbe ({plan7['bericht']})")
 pruef(plan7['bericht'][0]['name'] == "Mask 2 / Mask 1", f"Name zeigt beide: {plan7['bericht'][0]['name']}")
 f5 = pe.masken_fuer_bild(plan7, 5)
-pruef(list(f5) == ['rr:a0/s0'], f"Bild 5 schreibt in die Maske seines naeheren Keyframes: {list(f5)}")
+pruef(list(f5) == ['rr:a0/s0'], f"Bild 5 schreibt in die Maske seines näheren Keyframes: {list(f5)}")
 pruef(list(pe.masken_fuer_bild(plan7, 15)) == ['rr:b1/s1'], "Bild 15: Maske des Keyframes 20")
 # Farbe der Maske aendert sich von Keyframe zu Keyframe (anders benannt):
 # sie geht mit ueber, statt in der Mitte zu springen
@@ -267,8 +267,8 @@ for i, soll_t in ((5, 32.5), (10, 15.0), (15, -2.5)):
     pruef(abs(m9(i)['adjustments']['temperature'] - soll_t) < 1e-6,
           f"Bild {i}: Farbtemperatur der Maske weich {m9(i)['adjustments']['temperature']} (soll {soll_t})")
 hue10 = m9(10)['adjustments']['colorGrading']['global']['hue']
-pruef(abs(hue10 - 0) < 1e-6 or abs(hue10 - 360) < 1e-6, f"Farbton 350 -> 10 ueber 0: Bild 10 bei {hue10}")
-pruef(m9(5)['id'] == 'a0' and m9(15)['id'] == 'b1', "Kennung jeweils vom naeheren Keyframe")
+pruef(abs(hue10 - 0) < 1e-6 or abs(hue10 - 360) < 1e-6, f"Farbton 350 -> 10 über 0: Bild 10 bei {hue10}")
+pruef(m9(5)['id'] == 'a0' and m9(15)['id'] == 'b1', "Kennung jeweils vom näheren Keyframe")
 
 # zwei radiale in einem Keyframe: nicht zusammenraten
 zwei = [(kf, {'rr': {'masks': json.dumps(anders_kf(i) + ([maske('z', "Mask 3", [dict(sub_radial(1, 1, 0.0), id='z')])] if i == 1 else []))}})
@@ -310,7 +310,7 @@ gr = pe.read_arp_dict(pe.sidecar(d3[10]))['Gradient']
 pruef(abs(abs(float(gr['Degree'])) - 175) < 0.01, f"RT Verlaufsfilter: 170 -> 180 auf dem kurzen Weg: {gr['Degree']}")
 gr = pe.read_arp_dict(pe.sidecar(d3[30]))['Gradient']
 pruef(abs(abs(float(gr['Degree'])) - 175) < 0.01 and gr['CenterX'] == '10', f"RT Verlaufsfilter: 180 -> -170: {gr}")
-pruef(pm.bild_masse(d3[0]) == (300, 200), f"Bildgroesse fuer die Umrechnung: {pm.bild_masse(d3[0])}")
+pruef(pm.bild_masse(d3[0]) == (300, 200), f"Bildgroesse für die Umrechnung: {pm.bild_masse(d3[0])}")
 pruef(pm.bild_masse(os.path.join(o3, "fehlt.NEF")) is None, "Bildgroesse: unlesbar -> None")
 
 print("=== ART: ganzer Lauf ===")
@@ -424,7 +424,7 @@ pruef(roh_li and roh_li[0].get('{http://darktable.sf.net/}mask_points').startswi
 pin = [li for li in ET_.fromstring(pe.read_arp_dict(d5[10] + ".xmp")[pe.DT_STAPEL]['masks_history']).iter()
        if li.get('{http://darktable.sf.net/}mask_id') == '444']
 pruef(pin and pe.dt_params_lesen(pin[0].get('{http://darktable.sf.net/}mask_points')) == struct.pack('<10fi', *([0.5] * 10), 0),
-      "darktable: Pinsel unberuehrt")
+      "darktable: Pinsel unberührt")
 
 print("=== Lightroom ===")
 pruef(not pe.masken_unterstuetzt('lr'), "Lightroom: ohne Maskenfuehrung")
@@ -486,7 +486,7 @@ pruef("„Milchstraße“: 3 Keyframes – folgt einem Bogen" in w2.lbl_masken.t
 w2._on_scan_done(0, 1, [], [os.path.join(o, "keins.NEF")], 0)
 pruef("Noch keine Keyframes" in w2.lbl_masken.text(), f"ohne Keyframes: eigener Hinweis ({w2.lbl_masken.text()!r})")
 
-print("=== Keyframe-Dialog schliesst ohne zu warten ===")
+print("=== Keyframe-Dialog schließt ohne zu warten ===")
 class Faden:
     def __init__(self): self.abgebrochen = False; self.finished = Sig_()
     def abbrechen(self): self.abgebrochen = True
@@ -507,7 +507,7 @@ try:
     gewartet = ""
 except AssertionError as fehler:
     gewartet = str(fehler)
-pruef(not gewartet, f"Abbrechen schliesst sofort: {gewartet}")
+pruef(not gewartet, f"Abbrechen schließt sofort: {gewartet}")
 pruef(all(f.abgebrochen for f in ql._echt_alle) and all(f in pm.NACHLAUFENDE_FAEDEN for f in ql._echt_alle),
       "Engine abgebrochen, Faeden laufen im Hintergrund zu Ende")
 for f in ql._echt_alle:
@@ -569,7 +569,7 @@ print("=== Maskenbahn ansehen: Fenster ===")
 pe.set_engine('rr')
 dlg = pm.MaskenBahnDialog(None, d, 'bogen', 'de')
 pruef(dlg.slider.value() == 0 and dlg.nummer == 0, "startet beim ersten Keyframe")
-pruef(getattr(dlg.slider, '_max', None) == len(d) - 1, "Schieberegler ueber alle Bilder")
+pruef(getattr(dlg.slider, '_max', None) == len(d) - 1, "Schieberegler über alle Bilder")
 dlg.slider.setValue(10); dlg.zeigen(10)
 pruef("Bild 11 von 41" in dlg.lbl_bild.text() and len(dlg.flaeche.umrisse) == 2, f"Bild 11: {dlg.lbl_bild.text()}")
 pruef(10 in dlg._bilder or dlg.flaeche.hintergrund is not None, "Vorschaubild geladen")
@@ -578,11 +578,11 @@ mitte_bogen = dlg.flaeche.umrisse[0][1][0][0]
 dlg.cmb_modus.setCurrentIndex(0); dlg._planen()
 pruef(dlg.modus() == 'gerade' and dlg.flaeche.umrisse[0][1][0][0] != mitte_bogen, "gerade/Bogen im Fenster umschaltbar")
 dlg._keyframe(1)
-pruef(dlg.nummer == 20 and "★" in dlg.lbl_bild.text(), "zum naechsten Keyframe")
+pruef(dlg.nummer == 20 and "★" in dlg.lbl_bild.text(), "zum nächsten Keyframe")
 dlg._keyframe(-1)
 pruef(dlg.nummer == 0, "zum vorherigen Keyframe")
 dlg.zeigen(500)
-pruef(dlg.nummer == len(d) - 1, "Spulen ueber das Ende hinaus: letztes Bild")
+pruef(dlg.nummer == len(d) - 1, "Spulen über das Ende hinaus: letztes Bild")
 dlg.zeigen(5); dlg._abspielen()
 pruef(dlg.nummer == 6, "Abspielen: naechstes Bild")
 class Taste:
@@ -591,7 +591,7 @@ class Taste:
 dlg.keyPressEvent(Taste(QtCore.Qt.Key_Left))
 pruef(dlg.nummer == 5, "Pfeil links")
 dlg.keyPressEvent(Taste(QtCore.Qt.Key_PageDown))
-pruef(dlg.nummer == 20, "Bild ab: naechster Keyframe")
+pruef(dlg.nummer == 20, "Bild ab: nächster Keyframe")
 pruef("✓ „Milchstraße“: 3 Keyframes" in dlg.lbl_masken.text() and "„Horizont“: nur" in dlg.lbl_masken.text(),
       f"Masken im Fenster: {dlg.lbl_masken.text()}")
 dlg.reject()

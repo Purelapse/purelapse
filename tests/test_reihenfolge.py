@@ -64,7 +64,7 @@ pruef(lauf.index("folge = reihenfolge_nach_zeit") < lauf.index("tasks = [[f, sel
 pruef("self.reihenfolge.emit" in lauf, "die neue Reihenfolge geht ans Fenster")
 fenster = src.split("    def _on_reihenfolge")[1].split("\n    def ")[0]
 pruef("self._jpg_files = list(jpg)" in fenster and "self._nef_files = list(nef)" in fenster,
-      "das Fenster uebernimmt sie - davon lebt der spaetere Lauf")
+      "das Fenster übernimmt sie - davon lebt der spaetere Lauf")
 pruef("Aufnahmezeit" in fenster and "capture time" in fenster,
       "und sagt es im Protokoll, deutsch wie englisch")
 
@@ -72,7 +72,7 @@ print("=== Zwischenbilder behalten ihren Unterordner ===")
 jpg = src.split("    def _run_jpg")[1].split("\n    def ")[0]
 pruef('kennung_datei(out_dir, datei_stamm(f), ".jpg")' in jpg
       and "os.path.basename(f))" not in jpg.split("def speichern")[1].split("\n\n")[0],
-      "der JPG-Ablauf legt ueber die Kennung ab, nicht ueber den Dateinamen")
+      "der JPG-Ablauf legt über die Kennung ab, nicht über den Dateinamen")
 o = os.path.join(ARBEIT, "kennung"); shutil.rmtree(o, ignore_errors=True); os.makedirs(o)
 ziel = pm.kennung_datei(o, "2019-09-15/08-24-45", ".jpg")
 ziel2 = pm.kennung_datei(o, "2019-09-16/08-24-45", ".jpg")

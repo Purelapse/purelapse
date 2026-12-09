@@ -37,11 +37,11 @@ for text, soll in (
     pruef(ist == soll, f"englisch: {text!r} -> {ist!r}, erwartet {soll!r}")
     pruef(pm.status_kurz(text, 'de') == pm.status_kurz(text), "deutsch haengt an der Voreinstellung")
 pruef(pm.status_kurz(pm.fortschritt_text("Entwicklung", 5, 9, start), 'de') == "Entwicklung  ·  5 von 9",
-      "deutsche Statuszeile veraendert")
+      "deutsche Statuszeile verändert")
 pruef(pm.status_sprache("Unbekannter Schritt", 'en') == "Unbekannter Schritt", "Unbekanntes wird verfaelscht")
 # Die Ablaufanzeige erkennt die Phase weiter am deutschen Anfang
 pruef(pm.status_zerlegen(pm.fortschritt_text("Analysiere RAWs", 3, 10, start, lang='en'))[:3]
-      == ("Analysiere RAWs", 3, 10), "englische Zeitangaben stoeren das Zerlegen")
+      == ("Analysiere RAWs", 3, 10), "englische Zeitangaben stören das Zerlegen")
 schirm = pm.LadeSchirm(None)
 schirm.zeige("/tmp/x", 'en')
 schirm.stand(5, 56, pm.fortschritt_text("Reading images", 5, 56, start, lang='en'))
@@ -63,21 +63,21 @@ pruef(e2.ok() and e2.fertig[0].startswith("Finished video:"), f"Pass 2 fertig: {
 deutsche_status = [s for s in e1.status + e2.status if deutsch(pm.status_kurz(s, 'en'))]
 pruef(not deutsche_status, f"deutsche Statuszeilen: {[pm.status_kurz(s, 'en') for s in deutsche_status[:4]]}")
 e_de = lauf(parameter(o2, d2, raw_mode='pass1', make_video=False, art_cli_path=RT_CLI))
-pruef(e_de.ok() and e_de.fertig[0].startswith("Pass 1 abgeschlossen"), "deutsche Fertig-Meldung veraendert")
+pruef(e_de.ok() and e_de.fertig[0].startswith("Pass 1 abgeschlossen"), "deutsche Fertig-Meldung verändert")
 
 ablauf = pm.Ablauf(['analyse', 'schreiben'])
 text = pm.telegram_bericht(True, o2, "Pass 1, 24 frames", ablauf, e1.fertig[0], None, 'en')
 pruef(not deutsch(text), f"Telegram-Bericht mit deutschem Text:\n{text}")
 pruef(pm.telegram_senden("", "1", "x", lang='en')[1] == "No bot token entered.", "Telegram: fehlender Token")
 pruef(pm.telegram_senden("T", "", "x", lang='en')[1] == "No chat ID entered.", "Telegram: fehlende Chat-ID")
-pruef(pm.telegram_senden("", "1", "x")[1] == "Kein Bot-Token eingetragen.", "Telegram deutsch veraendert")
+pruef(pm.telegram_senden("", "1", "x")[1] == "Kein Bot-Token eingetragen.", "Telegram deutsch verändert")
 
 print("=== 3. Tooltips, Listen, Platzhalter ===")
 for tab in (tx.TRANSLATIONS, tx.TRANSLATIONS_TT_EN):
     roh = [k for k, v in tab.items() if isinstance(v, str) and "\\n" in v]
     pruef(not roh, f"Tooltips mit sichtbarem \\n: {roh}")
 tt_de = {k for k in tx.TRANSLATIONS if k.startswith("TT_")}
-pruef(tt_de == set(tx.TRANSLATIONS_TT_EN), f"Tooltip-Schluessel ungleich: {tt_de ^ set(tx.TRANSLATIONS_TT_EN)}")
+pruef(tt_de == set(tx.TRANSLATIONS_TT_EN), f"Tooltip-Schlüssel ungleich: {tt_de ^ set(tx.TRANSLATIONS_TT_EN)}")
 pm.save_lang('en')
 f = pm.MainWindow()
 pruef(f.lang == 'en', "Sprache nicht englisch")
@@ -91,7 +91,7 @@ pruef(not deutsch(f.txt_tg_chat.placeholderText()) and not deutsch(f.txt_tg_toke
       f"Telegram-Platzhalter: {f.txt_tg_chat.placeholderText()!r}")
 f._apply_language('de')
 pruef(f.cmb_blur.itemText(0) == "Aus (1 Bild)" and f.btn_erstes.toolTip() == "Zum ersten Bild",
-      "zurueck auf Deutsch klappt nicht")
+      "zurück auf Deutsch klappt nicht")
 f._apply_language('en')
 f._set_folder(o)
 pruef(f.lbl_count.text().startswith("Folder selected") or not deutsch(f.lbl_count.text()),
@@ -108,11 +108,22 @@ bild = np.full((60, 90, 3), 0.18)
 _, grund_en = pm.auto_optimieren(bild, iso=3200, lang='en')
 _, grund_de = pm.auto_optimieren(bild, iso=3200)
 pruef(grund_en and not any(deutsch(g) for g in grund_en), f"Schnelleinstellungen: {grund_en[:3]}")
-pruef(len(grund_en) == len(grund_de) and any("Weissabgleich" in g for g in grund_de), "deutsche Begruendung veraendert")
+pruef(len(grund_en) == len(grund_de) and any("Weißabgleich" in g for g in grund_de), "deutsche Begruendung verändert")
 ref = {'Version': {'AppVersion': '5.9'}, 'Exposure': {'Contrast': '0'}}
 befund = pe.validate_arp({'Exposure': {'Contrast': 'x'}}, ref, "IMG_1.NEF", lang='en')
-pruef(befund and not any(deutsch(b) for b in befund), f"Profilpruefung: {befund}")
-pruef(any("fehlt" in b for b in pe.validate_arp({'Exposure': {}}, ref, "IMG_1.NEF")), "Profilpruefung deutsch")
+pruef(befund and not any(deutsch(b) for b in befund), f"Profilprüfung: {befund}")
+pruef(any("fehlt" in b for b in pe.validate_arp({'Exposure': {}}, ref, "IMG_1.NEF")), "Profilprüfung deutsch")
+
+print("=== 4b. Sprachwechsel erneuert erzeugte Texte ===")
+# Texte, die aus dem Zustand zusammengesetzt werden, stehen nicht in der
+# Uebersetzungstabelle. _apply_language() muss sie selbst noch einmal
+# erzeugen, sonst bleiben sie nach einem Sprachwechsel deutsch - mitten
+# in einer sonst englischen Oberflaeche.
+_quelle = open(os.path.join(PROJEKT, "purelapse_main.py"), encoding="utf-8").read()
+_teil = _quelle[_quelle.index("def _apply_language"):_quelle.index("def _on_lang_changed")]
+for aufruf in ("self.zusammenfassung()", "self._recount_keyframes()",
+               "self._update_kf_buttons()", "self._pruefe_farbstich()"):
+    pruef(aufruf in _teil, f"_apply_language() erneuert {aufruf} nicht")
 
 print("=== 5. Empfehlungen in den Auswahllisten ===")
 # Jede deutsche Zeile mit "(empfohlen)" braucht ihre englische Fassung,

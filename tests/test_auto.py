@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 import os  # fuer die Pfade der Pruefumgebung
 """
-Pruefungen fuer das automatische Optimieren, das Histogramm, das
+Pruefungen für das automatische Optimieren, das Histogramm, das
 Uebernehmen von anderen Keyframes und die Keyframe-Marken im Diagramm.
 """
 import io, os, ast, sys, math, shutil, collections
@@ -51,9 +51,9 @@ pruef(isinstance(w, dict) and isinstance(g, list), "falsche Rueckgabeform")
 pruef(len(g) >= 3, f"zu wenig Begruendung: {g}")
 pruef(all(isinstance(x, str) and x for x in g), "leere Begruendung")
 pruef('wb_temp' not in w and 'wb_green' not in w,
-      "der Weissabgleich darf nicht angefasst werden")
-pruef(any("Weissabgleich" in x for x in g),
-      "dass der Weissabgleich bleibt, muss gesagt werden")
+      "der Weißabgleich darf nicht angefasst werden")
+pruef(any("Weißabgleich" in x for x in g),
+      "dass der Weißabgleich bleibt, muss gesagt werden")
 
 print("=== 2. Helligkeit ===")
 w_d, _ = auto(testbild(mittel=0.04, spanne=0.08), iso=100)
@@ -94,7 +94,7 @@ for probe in (0.02, 0.1, 0.3, 0.8, 2.0):
     pruef(0 <= w_x.get('contrast', 0) <= ns["AUTO_KONTRAST_MAX"],
           f"Kontrast ausserhalb der Grenze bei Spanne {probe}")
 
-print("=== 4. Saettigung: nicht altbacken ===")
+print("=== 4. Sättigung: nicht altbacken ===")
 grau = testbild(mittel=0.3, spanne=0.3, buntheit=0.0)
 bunt = testbild(mittel=0.3, spanne=0.3, buntheit=0.55)
 # Gibt es die Dynamik, uebernimmt sie die Farbe; die Saettigung bleibt.
@@ -102,7 +102,7 @@ w_g, _ = auto(grau, iso=100)
 w_b, gb = auto(bunt, iso=100)
 pruef(w_g.get('vibrance', 0) > 0, f"graues Bild braucht Dynamik: {w_g}")
 pruef('saturation' not in w_g and 'saturation' not in w_b,
-      f"neben der Dynamik darf die Saettigung nicht mitlaufen: {w_g} {w_b}")
+      f"neben der Dynamik darf die Sättigung nicht mitlaufen: {w_g} {w_b}")
 pruef(w_b['vibrance'] < w_g['vibrance'],
       "ein farbkraeftiges Bild darf nicht genauso viel Dynamik bekommen")
 for probe in (0.0, 0.2, 0.5, 0.9):
@@ -120,26 +120,26 @@ for probe in (0.0, 0.2, 0.5, 0.9):
     w_x, _ = auto(testbild(mittel=0.3, spanne=0.3, buntheit=probe), iso=100,
                   erlaubt=ohne_dyn)
     pruef(0 <= w_x.get('saturation', 0) <= ns["AUTO_SAETTIGUNG_MAX"],
-          f"Saettigung ausserhalb der Grenze bei Buntheit {probe}")
+          f"Sättigung ausserhalb der Grenze bei Buntheit {probe}")
 # Kontrast und Saettigung duerfen nicht beide voll aufdrehen
 w_k, _ = auto(testbild(mittel=0.25, spanne=0.05, buntheit=0.0), iso=100,
               erlaubt=ohne_dyn)
 pruef(not (w_k.get('contrast', 0) >= ns["AUTO_KONTRAST_MAX"]
            and w_k.get('saturation', 0) >= ns["AUTO_SAETTIGUNG_MAX"]),
-      "Kontrast und Saettigung gleichzeitig am Anschlag - genau das sieht alt aus")
+      "Kontrast und Sättigung gleichzeitig am Anschlag - genau das sieht alt aus")
 
-print("=== 5. Schaerfe und Entrauschen ===")
+print("=== 5. Schärfe und Entrauschen ===")
 glatt = testbild(mittel=0.3, spanne=0.3, struktur=0.0)
 rauh = testbild(mittel=0.3, spanne=0.3, struktur=0.06)
 w_gl, _ = auto(glatt, iso=100)
 w_ra, _ = auto(rauh, iso=100)
 pruef(w_gl.get('sharpen', 0) > 0 and w_ra.get('sharpen', 0) > 0,
-      "Schaerfe muss immer vorgeschlagen werden - darum geht es ja")
+      "Schärfe muss immer vorgeschlagen werden - darum geht es ja")
 pruef(w_ra['sharpen'] >= w_gl['sharpen'],
       f"strukturreiches Motiv vertraegt mehr: {w_gl['sharpen']} vs {w_ra['sharpen']}")
 for wv in (w_gl, w_ra):
     pruef(ns["AUTO_SCHAERFE_GLATT"] <= wv['sharpen'] <= ns["AUTO_SCHAERFE_DETAIL"],
-          f"Schaerfe ausserhalb des Rahmens: {wv['sharpen']}")
+          f"Schärfe ausserhalb des Rahmens: {wv['sharpen']}")
 en = ns["_entrauschen_aus_iso"]
 pruef(en(100)[0] == 0 and en(200)[0] == 0, "ISO 100-200 braucht kein Entrauschen")
 werte = [en(i)[0] for i in (200, 400, 800, 1600, 3200, 6400, 25600)]
@@ -252,9 +252,9 @@ pruef("histogramm_bild(" in zeich, "das Histogramm wird nicht mitgezeichnet")
 pruef("def resizeEvent" in dlg, "die Vorschau waechst nicht mit dem Fenster")
 pruef("def _vorschau_neu_skalieren" in dlg, "keine Anpassung an die Anzeigegroesse")
 sk = schnitt(src, "    def _vorschau_neu_skalieren", "    def resizeEvent")
-pruef("min(voll_b, platz_b" in sk, "es wird ueber die geladene Groesse hinaus skaliert")
+pruef("min(voll_b, platz_b" in sk, "es wird über die geladene Groesse hinaus skaliert")
 pruef("INTER_AREA" in sk, "beim Verkleinern falsches Verfahren")
-pruef("self.resize(940, 860)" in dlg, "der Dialog startet nicht groesser")
+pruef("self.resize(940, 860)" in dlg, "der Dialog startet nicht größer")
 pruef(ns["VORSCHAU_BREITE"] >= 1000, "die Ladebreite reicht zum Zoomen nicht")
 
 print("=== 10. Von anderem Keyframe uebernehmen ===")
@@ -263,15 +263,15 @@ pruef("cmb_uebernehmen" in dlg, "keine Auswahlliste")
 ue = schnitt(src, "    def _uebernehmen", "    def _automatisch")
 pruef("quick_read(fremd)" in ue, "das fremde Profil wird nicht gelesen")
 pruef("abs(wert - float(d['neutral']))" in ue,
-      "Neutralwerte wuerden die eigene Arbeit ueberschreiben")
-pruef("continue" in ue, "es wird ohne Auswahl uebernommen")
+      "Neutralwerte würden die eigene Arbeit überschreiben")
+pruef("continue" in ue, "es wird ohne Auswahl übernommen")
 pruef("self._vorschau_zeichnen()" in ue, "nach dem Uebernehmen fehlt das Bild")
 pruef("andere=andere" in src, "dem Dialog werden keine anderen Keyframes gegeben")
 pruef("if i == ziel" in src, "das eigene Bild steht mit in der Liste")
 pruef("os.path.exists(sc)" in src, "Keyframes ohne Profil landen in der Liste")
 
 print("=== 11. Keyframe-Marken im Diagramm ===")
-pruef("def _kf_linie" in src, "keine eigene Methode fuer die Marke")
+pruef("def _kf_linie" in src, "keine eigene Methode für die Marke")
 kl = schnitt(src, "    def _kf_linie", "    def _setze_symbole")
 pruef("stift(blass(farbe, 0.32), 2)" in kl,
       "die Marke ist weiterhin nur ein Pixel breit oder nicht mehr durchscheinend")
@@ -294,7 +294,7 @@ for kn in ast.walk(tree):
         sch = [k.value for k in kn.keys
                if isinstance(k, ast.Constant) and isinstance(k.value, str)]
         d = [n for n, c in collections.Counter(sch).items() if c > 1]
-        pruef(not d, f"Zeile {kn.lineno}: doppelte Schluessel -> {d[:4]}")
+        pruef(not d, f"Zeile {kn.lineno}: doppelte Schlüssel -> {d[:4]}")
 
 print(f"\n{'='*52}\n{ok_n} Pruefungen bestanden, {fail_n} fehlgeschlagen")
 sys.exit(1 if fail_n else 0)

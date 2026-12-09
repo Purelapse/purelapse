@@ -31,7 +31,7 @@ r = pm.raster_bereich(100 * H, 3 * H, 3 * B, 894)
 # Zeilen 100 bis 103 sichtbar, je eine Zeile Vorlauf: 99 bis 104
 pruef(r[0] == 99 * 3 and r[-1] == 105 * 3 - 1 and len(r) == 18, f"mitten: {r[0]} .. {r[-1]} ({len(r)})")
 r = pm.raster_bereich(10 ** 6, 3 * H, 3 * B, 894)
-pruef(r == [] or max(r) <= 893, "unten ueber das Ende hinaus")
+pruef(r == [] or max(r) <= 893, "unten über das Ende hinaus")
 r = pm.raster_bereich(297 * H, 3 * H, 3 * B, 894)
 pruef(r and r[-1] == 893, f"letzte Zeile: {r[-3:]}")
 pruef(pm.raster_bereich(0, 400, 50, 10) == list(range(5)), "schmaler als eine Kachel: eine Spalte")
@@ -93,7 +93,7 @@ rumpf = src.split("    def _browse(self):")[1].split("\n    def ")[0]
 pruef("OrdnerDialog(" in rumpf and "getExistingDirectory" not in rumpf, "Hauptfenster nutzt den neuen Dialog nicht")
 dlg_src = src.split("class OrdnerDialog")[1].split("\nclass ")[0]
 pruef("0.7" in dlg_src and "DontUseNativeDialog" in dlg_src and "ShowDirsOnly" in dlg_src, "Groesse oder Optionen fehlen")
-pruef("l.wait(" in dlg_src, "Lader werden beim Schliessen nicht abgewartet")
+pruef("l.wait(" in dlg_src, "Lader werden beim Schließen nicht abgewartet")
 f = pm.MainWindow()
 f._browse()     # Pruefstand: Dialog wird abgebrochen, nichts passiert
 pruef(f.target_dir == "", "abgebrochene Ordnerwahl setzt einen Ordner")

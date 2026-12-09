@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 import os  # fuer die Pfade der Pruefumgebung
-"""Startbild / Endbild: Bilder davor und danach bleiben aussen vor."""
+"""Startbild / Endbild: Bilder davor und danach bleiben außen vor."""
 import os, sys, glob
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pruefstand"))
 from stand import *
@@ -50,6 +50,6 @@ o2 = os.path.join(ARBEIT, "bereich2"); d2, _ = szene(o2, n=60); f._set_folder(o2
 pruef(len(f._arbeitsdateien()) == 60 and not f.lbl_bereich.isVisible(), "Bereich wandert in einen anderen Ordner")
 # zuruecknehmen
 f._set_folder(o); f.list_widget.setCurrentRow(0); f._setze_bereich('start'); f.list_widget.setCurrentRow(N - 1); f._setze_bereich('ende')
-pruef(len(f._arbeitsdateien()) == N and not f.lbl_bereich.isVisible() and not any(t.get('draussen') for t in f.tiles), "Zuruecknehmen")
+pruef(len(f._arbeitsdateien()) == N and not f.lbl_bereich.isVisible() and not any(t.get('draussen') for t in f.tiles), "Zurücknehmen")
 pruef(o not in pm.lade_bereiche(), "zurueckgenommener Bereich bleibt gespeichert")
 print(f"{OK} Pruefungen bestanden, {FEHL} fehlgeschlagen")

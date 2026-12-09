@@ -49,8 +49,8 @@ pruef(w0 == {'brightness': 0.0, 'contrast': 0.0, 'highlights': 0.0, 'shadows': 0
              'vibrance': 0.0, 'saturation': 0.0, 'sharpen': 200.0}, f"Ausgangswerte: {w0}")
 neu, geschrieben, _ = pe.schnell_profil(prof, {'brightness': 20, 'contrast': -10, 'saturation': 35, 'sharpen': 300})
 pruef(len(geschrieben) == 4, f"{geschrieben}")
-pruef(abs(float(neu['dt:colorbalancergb#0']['saturation_global']) - 0.35) < 1e-6, "Saettigung")
-pruef(abs(float(neu['dt:sharpen#0']['amount']) - 0.75) < 1e-6, "Schaerfe")
+pruef(abs(float(neu['dt:colorbalancergb#0']['saturation_global']) - 0.35) < 1e-6, "Sättigung")
+pruef(abs(float(neu['dt:sharpen#0']['amount']) - 0.75) < 1e-6, "Schärfe")
 pe.write_arp_dict(k + ".xmp", neu)
 d, e = eintraege(k + ".xmp")
 cb = [x for x in e if x['operation'] == 'colorbalancergb']
@@ -62,8 +62,8 @@ pruef(d.get('{http://ns.adobe.com/xap/1.0/}Rating') == '1' or 'Rating' in str(d.
 pruef(d.get(D + 'auto_presets_applied') == '1', "Keyframe: Grundeinstellungen sind schon drin")
 w1 = pe.quick_read(pe.read_arp_dict(k + ".xmp"))
 pruef(all(abs(w1[x] - y) < 1e-3 for x, y in (('brightness', 20), ('contrast', -10), ('saturation', 35), ('sharpen', 300))), f"Rueckgelesen: {w1}")
-pruef(pe.read_arp_dict(k + ".xmp")['dt:temperature#0']['red'].startswith('0.522'), "Weissabgleich des Keyframes verloren")
-pruef(pe.read_arp_dict(k + ".xmp")['Exposure']['Compensation'] == '0.700', "Belichtung veraendert")
+pruef(pe.read_arp_dict(k + ".xmp")['dt:temperature#0']['red'].startswith('0.522'), "Weißabgleich des Keyframes verloren")
+pruef(pe.read_arp_dict(k + ".xmp")['Exposure']['Compensation'] == '0.700', "Belichtung verändert")
 
 print("=== Echte Vorschau ===")
 fake = os.path.join(o, "darktable-cli")

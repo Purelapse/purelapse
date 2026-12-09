@@ -7,7 +7,7 @@
 > ⚠️ **Beta-Version.** Purelapse wird aktiv entwickelt. Bitte Originalbilder
 > sichern und Fehler als [Issue](https://github.com/purelapse/purelapse/issues) melden.
 
-![Purelapse: Bildleiste, Helligkeitsverlauf und Einstellungen](docs/screenshot.jpg)
+![Purelapse: Bildleiste, Helligkeitsverlauf und Einstellungen](docs/screenshot-de.jpg)
 
 **Vorher – nachher:** links unbearbeitet, rechts mit Purelapse
 

@@ -46,7 +46,7 @@ pruef(pm.telegram_laden() == {'an': True, 'token': 'GUT:123', 'chat': '4711'}, "
 # Unter Windows gibt es keine Unix-Rechte; dort schuetzt das Benutzerprofil
 # (%APPDATA%) die Datei.
 if os.name != 'nt':
-    pruef(stat.S_IMODE(os.stat(pe.konfig_pfad()).st_mode) == 0o600, "Konfiguration ist fuer andere lesbar")
+    pruef(stat.S_IMODE(os.stat(pe.konfig_pfad()).st_mode) == 0o600, "Konfiguration ist für andere lesbar")
 
 print("=== Im Fenster ===")
 o = os.path.join(ARBEIT, "telegram"); d, _ = szene(o, n=60)

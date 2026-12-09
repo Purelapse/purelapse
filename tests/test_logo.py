@@ -92,7 +92,7 @@ pruef(ka[0] == ('M', 500.0, 46.0) and ka[-2] == ('L', 1120.0, 46.0) and ka[-1] =
       f"beginnt und endet auf der Linie: {ka}")
 d1, d2 = [x for x in ka if x[0] == 'C']
 pruef(d1[6] == 0.0 and d2[2] == 0.0 and ka[3] == ('L', 1066.0, 0.0),
-      "steigt auf volle Hoehe und laeuft oben ueber den Text")
+      "steigt auf volle Hoehe und läuft oben über den Text")
 pruef(d1[2] == 46.0 and d1[4] == 0.0 and d2[2] == 0.0 and d2[4] == 46.0,
       "waagerechte Tangenten: die Linie knickt weder unten noch oben")
 pruef(abs(d1[5] - 554.0) < 1e-9 and abs(ka[3][1] - (1120.0 - 54.0)) < 1e-9,
@@ -102,7 +102,7 @@ pruef(all(b[0] >= a[0] - 1e-9 and b[1] <= a[1] + 1e-9 for a, b in zip(punkte, pu
       "die Lasche steigt stetig an")
 eng = pm.karte_form(0.0, 100.0, True, niedrig=0.0, hoch=46.0, uebergang=54.0)
 pruef(eng[2][5] == 30.0 and eng[3] == ('L', 70.0, 0.0),
-      f"schmaler Schritt: Schwung hoechstens 30 % ({eng})")
+      f"schmaler Schritt: Schwung höchstens 30 % ({eng})")
 flach = pm.karte_form(10.0, 200.0, False, niedrig=0.0, hoch=46.0)
 pruef(all(abs(teil[2] - 46.0) < 1e-9 for teil in flach if teil[0] in ('M', 'L')),
       f"die anderen Schritte bleiben auf der Linie: {flach}")
@@ -116,7 +116,7 @@ oben = max(p[1] for p in
            [bez((0.0, float(pm.KARTE_HOCH)), cc[1:3], cc[3:5], cc[5:7], i / 400) for i in range(401)]
            if p[0] >= pm.KARTE_TEXT)
 pruef(oben + 2 <= (pm.KARTE_HOCH - 14) / 2.0,
-      f"der Text beginnt hinter dem Schwung und laeuft nicht aus der Karte (Oberkante {oben:.1f})")
+      f"der Text beginnt hinter dem Schwung und läuft nicht aus der Karte (Oberkante {oben:.1f})")
 stil = pm.build_stylesheet(T)
 pruef(f"padding: 8px 12px 8px {pm.KARTE_TEXT}px" in stil
       and "QPushButton#step:checked {{".replace('{{', '{') in stil

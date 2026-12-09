@@ -1055,7 +1055,7 @@ def strip_rank(arp_data):
 QUICK_CONTROLS = [
     dict(id='wb_temp',    de="Farbtemperatur",  en="Colour temperature",
          einheit=" K",  dezimal=0, ui_min=2000,  ui_max=12000, schritt=50),
-    dict(id='wb_green',   de="Gruenabgleich",   en="Green balance",
+    dict(id='wb_green',   de="Grünabgleich",   en="Green balance",
          einheit="",    dezimal=3, ui_min=0.6,   ui_max=1.8,   schritt=0.005),
     # RapidRAW regelt den Weissabgleich relativ zum Wert der Kamera, nicht
     # in Kelvin: eine Einheit sind 1,5 Mired (src/utils/whiteBalance.ts,
@@ -1067,7 +1067,7 @@ QUICK_CONTROLS = [
     dict(id='wb_rel',     de="Farbtemperatur (relativ)",
          en="Colour temperature (relative)",
          einheit="",    dezimal=0, ui_min=-100,  ui_max=100,   schritt=1),
-    dict(id='wb_tint',   de="Toenung Gruen/Magenta", en="Tint green/magenta",
+    dict(id='wb_tint',   de="Tönung Grün/Magenta", en="Tint green/magenta",
          einheit="",    dezimal=0, ui_min=-100,  ui_max=100,   schritt=1),
     dict(id='brightness', de="Helligkeit",      en="Brightness",
          einheit="",    dezimal=0, ui_min=-100,  ui_max=100,   schritt=1),
@@ -1079,9 +1079,9 @@ QUICK_CONTROLS = [
          einheit="",    dezimal=0, ui_min=0,     ui_max=100,   schritt=1),
     dict(id='vibrance',   de="Dynamik",         en="Vibrance",
          einheit="",    dezimal=0, ui_min=-100,  ui_max=100,   schritt=1),
-    dict(id='saturation', de="Saettigung",      en="Saturation",
+    dict(id='saturation', de="Sättigung",      en="Saturation",
          einheit="",    dezimal=0, ui_min=-100,  ui_max=100,   schritt=1),
-    dict(id='sharpen',    de="Schaerfe",        en="Sharpening",
+    dict(id='sharpen',    de="Schärfe",        en="Sharpening",
          einheit="",    dezimal=0, ui_min=1,     ui_max=1000,  schritt=5),
     dict(id='denoise_l',  de="Entrauschen Helligkeit", en="Denoise luminance",
          einheit="",    dezimal=0, ui_min=0,     ui_max=100,   schritt=1),
@@ -1223,12 +1223,12 @@ HL_OPTIONEN = {
              "mischt die Lichter weich aus - ruhig, verliert etwas Zeichnung",
              "blends the highlights out softly - calm, loses some detail"),
             ("Color", "Farbe", "Colour",
-             "rechnet den fehlenden Kanal aus den anderen - fuer Sonne und "
+             "rechnet den fehlenden Kanal aus den anderen - für Sonne und "
              "Wolken meist die beste Wahl",
              "reconstructs the missing channel from the others - usually the "
              "best choice for sun and clouds"),
             ("Balanced", "Ausgewogen", "Balanced",
-             "wie Farbe, nur zurueckhaltender",
+             "wie Farbe, nur zurückhaltender",
              "like Colour, only more restrained")],
     'rt': [("Off", "aus", "off", "ausgeschaltet", "switched off"),
            ("Blend", "Blend", "Blend",
@@ -1238,7 +1238,7 @@ HL_OPTIONEN = {
             "rechnet den fehlenden Kanal aus den anderen",
             "reconstructs the missing channel from the others"),
            ("Coloropp", "Farbfortsetzung", "Colour propagation",
-            "setzt die Farbe aus der Umgebung fort - fuer einen Sonnenball "
+            "setzt die Farbe aus der Umgebung fort - für einen Sonnenball "
             "meist die beste Wahl",
             "continues the colour from the surroundings - usually the best "
             "choice for a solar disc")],
@@ -1855,7 +1855,7 @@ def validate_arp(profile, reference, name, lang='de'):
     for sec in profile:
         if sec not in reference:
             issues.append(f"{name}: section [{sec}] is extra" if en
-                          else f"{name}: Sektion [{sec}] ist zusaetzlich vorhanden")
+                          else f"{name}: Sektion [{sec}] ist zusätzlich vorhanden")
     ref_order = [s for s in reference if s in profile]
     own_order = [s for s in profile if s in reference]
     if ref_order != own_order:
@@ -2384,15 +2384,15 @@ DT_TECHNIK = {'rawprepare', 'demosaic', 'colorin', 'colorout', 'gamma',
               'flip', 'mask_manager', 'finalscale'}
 
 DT_MODULNAMEN = {
-    'temperature': "Weissabgleich", 'channelmixerrgb': "Farbkalibrierung",
-    'exposure': "Belichtung", 'sharpen': "Schaerfen",
+    'temperature': "Weißabgleich", 'channelmixerrgb': "Farbkalibrierung",
+    'exposure': "Belichtung", 'sharpen': "Schärfen",
     'colorbalancergb': "Farbbalance RGB", 'filmicrgb': "Filmic RGB",
     'sigmoid': "Sigmoid", 'basecurve': "Basiskurve",
     'toneequal': "Tonwert-Equalizer", 'bilat': "Lokaler Kontrast",
     'highlights': "Lichter-Rekonstruktion", 'vibrance': "Dynamik",
-    'velvia': "Velvia", 'colisa': "Kontrast Helligkeit Saettigung",
+    'velvia': "Velvia", 'colisa': "Kontrast Helligkeit Sättigung",
     'hazeremoval': "Dunstentfernung", 'shadhi': "Schatten und Lichter",
-    'denoiseprofile': "Entrauschen (Profil)", 'diffuse': "Diffuse/Schaerfen",
+    'denoiseprofile': "Entrauschen (Profil)", 'diffuse': "Diffuse/Schärfen",
     'vignette': "Vignettierung", 'graduatednd': "Verlaufsfilter",
     'colorzones': "Farbzonen", 'rgbcurve': "RGB-Kurve",
     'tonecurve': "Gradationskurve", 'rgblevels': "RGB-Tonwerte",
@@ -2400,7 +2400,7 @@ DT_MODULNAMEN = {
     'ashift': "Perspektive", 'crop': "Zuschneiden", 'flip': "Ausrichtung",
     'colorin': "Eingabefarbprofil", 'colorout': "Ausgabefarbprofil",
     'demosaic': "Entrastern", 'rawprepare': "RAW-Vorbereitung",
-    'basicadj': "Grundeinstellungen", 'grain': "Koernung",
+    'basicadj': "Grundeinstellungen", 'grain': "Körnung",
     'colorcontrast': "Farbkontrast", 'atrous': "Kontrast-Equalizer",
     'blurs': "Weichzeichner", 'soften': "Weichzeichnen", 'bloom': "Bloom",
     'lowlight': "Low-Light-Sicht", 'monochrome': "Monochrom",

@@ -53,7 +53,7 @@ def sektion(op, v, roh):
               '~blendop_version': '13', '~blendop_params': 'x'})
     return s
 
-print("=== Weissabgleich ueberblenden ===")
+print("=== Weißabgleich überblenden ===")
 sek = pe.DT_SEK + "temperature#0"
 a = sektion('temperature', 4, struct.pack('<ffffi', 2.0, 1.0, 1.5, 1.0, 2))
 b = sektion('temperature', 4, struct.pack('<ffffi', 2.4, 1.0, 1.1, 1.0, 2))
@@ -69,7 +69,7 @@ pruef(m['preset'] == '2', f"Anzeige vom neueren Keyframe: {m['preset']}")
 m, harte = pe.dt_sektion_mischen(sek, c, a, 0.25)
 pruef(not harte and m['~modversion'] == '4' and m['preset'] == '2', f"v3 naeher: {harte} {m.get('preset')}")
 
-print("=== Belichtung ueberblenden 6 + 7 ===")
+print("=== Belichtung überblenden 6 + 7 ===")
 sek = pe.DT_SEK + "exposure#0"
 e6 = sektion('exposure', 6, struct.pack('<iffffi', 0, 0.0, 0.2, 50.0, -4.0, 0))
 e7 = sektion('exposure', 7, struct.pack('<iffffii', 0, 0.0, 0.6, 50.0, -4.0, 0, 1))

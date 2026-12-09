@@ -25,7 +25,7 @@ def sichtbar(ordner, endung="*.jpg"):
     return flackern(ev), len(fs)
 
 print("=== B1 Messung ohne ausgebrannte Flaechen ===")
-for name, kw, grenze in (("kleine Sonne", dict(sonne=True), 0.002), ("grosse Sonne", dict(sonne=True, sonne_r=45), 0.002),
+for name, kw, grenze in (("kleine Sonne", dict(sonne=True), 0.002), ("große Sonne", dict(sonne=True, sonne_r=45), 0.002),
                          ("heller Himmel", dict(hell=2.6), 0.002), ("ohne Sonne", {}, 0.002)):
     o = os.path.join(ARBEIT, "bb_" + name.replace(" ", "_")); d, _ = szene(o, n=40, **kw)
     pe.set_engine('rt')
@@ -52,7 +52,7 @@ pruef(pm._args_x26x("20")[:2] == ["-preset", "slow"], "x264 nicht slow")
 pruef("p6" in pm._args_nvenc("20"), "nvenc nicht p6")
 zehn = [i for i, c in enumerate(pm.VIDEO_CODECS) if "10 Bit" in c['label']]
 pruef(len(zehn) == 2 and zehn[0] == 9 and pm.VIDEO_CODECS[10]['fb'] == 9, "10-Bit-Codecs")
-pruef(pm._probe_mit("ffmpeg", 9)[0], "HEVC 10 Bit CPU laeuft nicht")
+pruef(pm._probe_mit("ffmpeg", 9)[0], "HEVC 10 Bit CPU läuft nicht")
 
 print("=== B4 16-Bit-Zwischenbilder ===")
 o = os.path.join(ARBEIT, "bb_16"); d, _ = szene(o, n=30, sonne=True)
@@ -109,7 +109,7 @@ pruef(abs(ersetzt16 - ersetzt8) <= 5 and ersetzt8 < 100,
 # Zurueck auf JPG: Bilder werden neu entwickelt, keine TIFFs im Film
 e = lauf(parameter(o, d, raw_mode='pass2', art_cli_path=RT_CLI, tiff16=False))
 pruef(e.ok() and len(glob.glob(os.path.join(o, "Purelapse", "Deflickered_JPG", "*.jpg"))) == 30, "Rueckweg zu JPG")
-pruef(any("entwickle" in z.lower() or "Entwicklung" in z for z in e.log) and not any("uebersprungen" in z for z in e.log),
+pruef(any("entwickle" in z.lower() or "Entwicklung" in z for z in e.log) and not any("übersprungen" in z for z in e.log),
       "beim Formatwechsel wird nicht neu entwickelt")
 # Platzpruefung
 w = pm.Worker(parameter(o, d, tiff16=True))

@@ -5,7 +5,7 @@ os.environ.pop("QT_QPA_PLATFORM_PLUGIN_PATH", None)
 """
 PURELAPSE - GUI (Linux)
 ================================
-Grafische Oberflaeche fuer den JPG-, ART/RawTherapee- und Darktable-RAW-
+Grafische Oberfläche für den JPG-, ART/RawTherapee- und Darktable-RAW-
 Zeitraffer-Workflow.
 Features: ROI, Export, Astro-Clean, Visueller 16:9 Keyframe-Crop, Sonnenstand.
 """
@@ -68,7 +68,7 @@ import purelapse_design as design
 # === VERSIONSNUMMER ===
 # "-beta": oeffentliche Testversion. Fuer die erste stabile Ausgabe das
 # Anhaengsel entfernen (siehe CHANGELOG.md).
-VERSION = "2.50.0-beta"
+VERSION = "2.51.0-rc.1"
 # ======================
 
 # Startbild und Endbild je Ordner: was davor und danach liegt, bleibt im
@@ -1369,7 +1369,7 @@ def auto_optimieren(basis_linear, iso=100, erlaubt=None, lang='de'):
                 f"Brightness {werte['brightness']:+.0f}: midtone is "
                 f"{mittel:.2f}, target {AUTO_HELLIGKEIT_ZIEL:.2f}")
         else:
-            sag(f"Helligkeit unveraendert: Mittelton {mittel:.2f} passt bereits",
+            sag(f"Helligkeit unverändert: Mittelton {mittel:.2f} passt bereits",
                 f"Brightness unchanged: midtone {mittel:.2f} already fits")
 
     def jetzt():
@@ -1406,7 +1406,7 @@ def auto_optimieren(basis_linear, iso=100, erlaubt=None, lang='de'):
                 f"{100 * hell_anteil:.0f} % of the image is bright, "
                 f"brightest areas at {p99:.2f}")
         else:
-            sag(f"Lichter unveraendert: nur {100 * hell_anteil:.0f} % "
+            sag(f"Lichter unverändert: nur {100 * hell_anteil:.0f} % "
                 "des Bildes sind hell",
                 f"Highlights unchanged: only {100 * hell_anteil:.0f} % "
                 "of the image is bright")
@@ -1428,17 +1428,17 @@ def auto_optimieren(basis_linear, iso=100, erlaubt=None, lang='de'):
             werte['shadows'] = round(tiefen)
             zusatz_de = zusatz_en = ""
             if nacht:
-                zusatz_de, zusatz_en = " (Nachtszene, zurueckhaltend)", \
+                zusatz_de, zusatz_en = " (Nachtszene, zurückhaltend)", \
                     " (night scene, restrained)"
             elif iso_zahl >= 1600:
-                zusatz_de = f" (wegen ISO {iso_zahl:.0f} gedaempft)"
+                zusatz_de = f" (wegen ISO {iso_zahl:.0f} gedämpft)"
                 zusatz_en = f" (damped because of ISO {iso_zahl:.0f})"
             sag(f"Tiefen aufhellen {werte['shadows']:.0f}: "
                 f"{100 * dunkel_anteil:.0f} % des Bildes sind dunkel" + zusatz_de,
                 f"Lift shadows {werte['shadows']:.0f}: "
                 f"{100 * dunkel_anteil:.0f} % of the image is dark" + zusatz_en)
         else:
-            sag(f"Tiefen unveraendert: nur {100 * dunkel_anteil:.0f} % "
+            sag(f"Tiefen unverändert: nur {100 * dunkel_anteil:.0f} % "
                 "des Bildes sind dunkel",
                 f"Shadows unchanged: only {100 * dunkel_anteil:.0f} % "
                 "of the image is dark")
@@ -1494,7 +1494,7 @@ def auto_optimieren(basis_linear, iso=100, erlaubt=None, lang='de'):
                     + (" (capped so the shadows stay open)"
                        if gedeckelt else ""))
         else:
-            sag(f"Kontrast unveraendert: Histogramm nutzt schon {spanne:.2f} der Skala",
+            sag(f"Kontrast unverändert: Histogramm nutzt schon {spanne:.2f} der Skala",
                 f"Contrast unchanged: histogram already uses {spanne:.2f} of the range")
 
     # ---- Farbe: Dynamik vor Saettigung --------------------------------
@@ -1508,13 +1508,13 @@ def auto_optimieren(basis_linear, iso=100, erlaubt=None, lang='de'):
         sag(f"Dynamik {werte['vibrance']:+.0f}: Farbabstand liegt bei {bunt:.2f}",
             f"Vibrance {werte['vibrance']:+.0f}: colour spread is {bunt:.2f}")
         if darf('saturation'):
-            sag("Saettigung unveraendert - die Dynamik hebt blasse Farben, "
+            sag("Sättigung unverändert - die Dynamik hebt blasse Farben, "
                 "ohne satte ins Grelle zu treiben",
                 "Saturation unchanged - vibrance lifts muted colours "
                 "without pushing saturated ones into garishness")
     elif darf('saturation'):
         if bunt >= 0.28:
-            sag(f"Saettigung unveraendert: Bild ist mit {bunt:.2f} schon farbkraeftig",
+            sag(f"Sättigung unverändert: Bild ist mit {bunt:.2f} schon farbkräftig",
                 f"Saturation unchanged: at {bunt:.2f} the image is already colourful")
         else:
             anteil = (0.28 - bunt) / 0.28
@@ -1525,9 +1525,9 @@ def auto_optimieren(basis_linear, iso=100, erlaubt=None, lang='de'):
             if sat >= 2.0:
                 werte['saturation'] = round(sat)
                 gedaempft = werte.get('contrast', 0) > 10
-                sag(f"Saettigung {werte['saturation']:+.0f}: "
+                sag(f"Sättigung {werte['saturation']:+.0f}: "
                     f"Farbabstand liegt bei {bunt:.2f}"
-                    + (" (wegen des Kontrasts gedaempft)" if gedaempft else ""),
+                    + (" (wegen des Kontrasts gedämpft)" if gedaempft else ""),
                     f"Saturation {werte['saturation']:+.0f}: "
                     f"colour spread is {bunt:.2f}"
                     + (" (damped because of the contrast)" if gedaempft else ""))
@@ -1541,9 +1541,9 @@ def auto_optimieren(basis_linear, iso=100, erlaubt=None, lang='de'):
                   + (AUTO_SCHAERFE_DETAIL - AUTO_SCHAERFE_GLATT) * anteil)
         werte['sharpen'] = int(round(scharf))
         ruhig = anteil < 0.34
-        sag(f"Schaerfe {werte['sharpen']}: Strukturmass {struktur:.3f}"
-            + (" (ruhiges Motiv, zurueckhaltend)" if ruhig
-               else " (viel Struktur, traegt mehr)"),
+        sag(f"Schärfe {werte['sharpen']}: Strukturmaß {struktur:.3f}"
+            + (" (ruhiges Motiv, zurückhaltend)" if ruhig
+               else " (viel Struktur, trägt mehr)"),
             f"Sharpening {werte['sharpen']}: structure measure {struktur:.3f}"
             + (" (calm subject, restrained)" if ruhig
                else " (lots of structure, takes more)"))
@@ -1566,7 +1566,7 @@ def auto_optimieren(basis_linear, iso=100, erlaubt=None, lang='de'):
     if anteil > 0.15 and am_bild > 0.0002:
         werte['_hl'] = True
         sag(f"Lichter rekonstruieren: {100 * anteil:.0f} % der "
-            "hellsten Stellen sind rosa verfaerbt",
+            "hellsten Stellen sind rosa verfärbt",
             f"Reconstruct highlights: {100 * anteil:.0f} % of the "
             "brightest areas are tinted pink")
     elif anteil > 0:
@@ -1575,7 +1575,7 @@ def auto_optimieren(basis_linear, iso=100, erlaubt=None, lang='de'):
             f"Highlights fine: only {100 * anteil:.0f} % of the "
             "brightest areas show a colour cast")
 
-    sag("Weissabgleich unveraendert - aus einem Bild laesst sich "
+    sag("Weißabgleich unverändert - aus einem Bild lässt sich "
         "nicht entscheiden, ob die Farbstimmung gewollt ist",
         "White balance unchanged - a single image cannot tell whether "
         "the colour mood is intended")
@@ -2529,7 +2529,7 @@ def treiber_diagnose(hw, knoten=None, distro=None, lang='de'):
             name = HERSTELLER_NAME.get(hersteller, hersteller)
             paket = _paket(hersteller, distro)
             fehlt.append((f"the VA-API driver for the {name} chip" if en else
-                          f"der VA-API-Treiber fuer die Grafikeinheit von {name}")
+                          f"der VA-API-Treiber für die Grafikeinheit von {name}")
                          + ((f" (package {paket})" if en else f" (Paket {paket})")
                             if paket else ""))
     if hw == 'qsv' and qsv_laufzeit_fehlt():
@@ -4484,8 +4484,8 @@ def write_check_log(target_dir, filename, header, issues, checked):
     try:
         with open(pl_datei(target_dir, filename, anlegen=True), "w", encoding="utf-8") as f:
             f.write(header + "\n")
-            f.write(f"Geprueft: {checked} Profile\n")
-            f.write(f"Auffaelligkeiten: {len(issues)}\n\n")
+            f.write(f"Geprüft: {checked} Profile\n")
+            f.write(f"Auffälligkeiten: {len(issues)}\n\n")
             if not issues:
                 f.write("Keine Abweichungen gefunden. Die Profile entsprechen "
                         "formal dem Original.\n")
@@ -4988,7 +4988,7 @@ class ResetDialog(QtWidgets.QDialog):
         groups = self._scan()
         layout = QtWidgets.QVBoxLayout(self)
         info = QtWidgets.QLabel(
-            "Waehle aus, was im Bilderordner geloescht werden soll.<br>"
+            "Wähle aus, was im Bilderordner gelöscht werden soll.<br>"
             "<b>Deine RAW- und JPG-Dateien werden nie angetastet.</b>" if de else
             "Choose what to delete in the image folder.<br>"
             "<b>Your RAW and JPG files are never touched.</b>")
@@ -5005,7 +5005,7 @@ class ResetDialog(QtWidgets.QDialog):
                        "Developed images in the Purelapse/Deflickered_JPG folder"),
             # Generisch statt "ART"/".arp und .xmp" hart codiert, damit der
             # Text zur jeweils aktiven Engine (ART/RawTherapee/Darktable) passt.
-            'sidecars': (f"Sidecars ({eng('ext')} und .xmp) - LOESCHT DEINE "
+            'sidecars': (f"Sidecars ({eng('ext')} und .xmp) - Löscht DEINE "
                          f"{eng('label').upper()}-BEARBEITUNGEN UND KEYFRAMES",
                          f"Sidecars ({eng('ext')} and .xmp) - DELETES YOUR "
                          f"{eng('label').upper()} EDITS AND KEYFRAMES"),
@@ -5022,7 +5022,7 @@ class ResetDialog(QtWidgets.QDialog):
             self.boxes[key] = cb
         layout.addSpacing(6)
         hint = QtWidgets.QLabel(
-            "Ohne Sidecars bleiben Keyframes und Bearbeitungen erhalten; es genuegt dann,"
+            "Ohne Sidecars bleiben Keyframes und Bearbeitungen erhalten; es genügt dann,"
             " Pass 1 und Pass 2 erneut laufen zu lassen." if de else
             "Leaving the sidecars keeps your keyframes and edits; running pass 1 and"
             " pass 2 again is then enough.")
@@ -5031,7 +5031,7 @@ class ResetDialog(QtWidgets.QDialog):
         layout.addWidget(hint)
         btn = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok |
                                          QtWidgets.QDialogButtonBox.Cancel)
-        btn.button(QtWidgets.QDialogButtonBox.Ok).setText("Loeschen" if de else "Delete")
+        btn.button(QtWidgets.QDialogButtonBox.Ok).setText("Löschen" if de else "Delete")
         btn.accepted.connect(self._confirm)
         btn.rejected.connect(self.reject)
         layout.addWidget(btn)
@@ -5071,11 +5071,11 @@ class ResetDialog(QtWidgets.QDialog):
         if 'sidecars' in chosen:
             warn = ("Damit gehen alle vorgenommenen Bearbeitungen und alle "
                     "Keyframe-Markierungen unwiderruflich verloren.\n\n"
-                    f"Insgesamt {n} Dateien loeschen?" if self._de else
+                    f"Insgesamt {n} Dateien löschen?" if self._de else
                     "This permanently removes every edit and all keyframe "
                     f"marks.\n\nDelete {n} files in total?")
         else:
-            warn = (f"{n} Dateien loeschen?" if self._de else f"Delete {n} files?")
+            warn = (f"{n} Dateien löschen?" if self._de else f"Delete {n} files?")
         ok = QtWidgets.QMessageBox.warning(
             self, "Zuruecksetzen" if self._de else "Reset", warn,
             QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
@@ -5110,7 +5110,7 @@ class CompareDialog(QtWidgets.QDialog):
         self.setWindowFlags(self.windowFlags() & ~QtCore.Qt.WindowContextHelpButtonHint)
         lay = QtWidgets.QVBoxLayout(self)
         info = QtWidgets.QLabel(
-            "Stellt zwei bereits erzeugte Videos gegenueber. Ueblich ist die "
+            "Stellt zwei bereits erzeugte Videos gegenüber. Üblich ist die "
             "Rohfassung links und das bearbeitete Ergebnis rechts." if de else
             "Places two finished videos next to each other. Usually the untouched "
             "version on the left and the processed result on the right.")
@@ -5123,9 +5123,9 @@ class CompareDialog(QtWidgets.QDialog):
         lay.addWidget(QtWidgets.QLabel("Darstellung:" if de else "Layout:"))
         self.cmb_style = QtWidgets.QComboBox()
         self.cmb_style.addItems(
-            ["Nebeneinander (beide Videos vollstaendig)",
-             "Geteiltes Bild (linke Haelfte / rechte Haelfte)",
-             "Wandernde Grenze (die Grenze faehrt hin und her)"] if de else
+            ["Nebeneinander (beide Videos vollständig)",
+             "Geteiltes Bild (linke Hälfte / rechte Hälfte)",
+             "Wandernde Grenze (die Grenze fährt hin und her)"] if de else
             ["Side by side (both videos in full)",
              "Split screen (left half / right half)",
              "Moving boundary (the boundary sweeps back and forth)"])
@@ -5143,7 +5143,7 @@ class CompareDialog(QtWidgets.QDialog):
         art = konfig_lesen('vergleich', 'bewegung', standard='lr')
         self.cmb_bewegung.setCurrentIndex(WANDER_ARTEN.index(art) if art in WANDER_ARTEN else 0)
         self.lbl_periode = QtWidgets.QLabel(
-            "Eine Runde (hin und zurueck bzw. eine Umdrehung):" if de else
+            "Eine Runde (hin und zurück bzw. eine Umdrehung):" if de else
             "One round (there and back, or one turn):")
         self.spn_periode = QtWidgets.QSpinBox()
         self.spn_periode.setRange(2, 60)
@@ -5218,7 +5218,7 @@ class CompareDialog(QtWidgets.QDialog):
                     os.path.join(self.start_dir, "Vergleich.mp4"), flt)
             else:
                 path, _ = QtWidgets.QFileDialog.getOpenFileName(
-                    self, "Video waehlen" if self._de else "Select video", self.start_dir, flt)
+                    self, "Video wählen" if self._de else "Select video", self.start_dir, flt)
         if path:
             edit.setText(path)
             if not self.txt_out.text():
@@ -5229,7 +5229,7 @@ class CompareDialog(QtWidgets.QDialog):
         if not (os.path.isfile(a) and os.path.isfile(b)):
             QtWidgets.QMessageBox.warning(
                 self, "Fehlt" if self._de else "Missing",
-                "Bitte beide Videos auswaehlen." if self._de else "Please select both videos.")
+                "Bitte beide Videos auswählen." if self._de else "Please select both videos.")
             return
         if not o:
             QtWidgets.QMessageBox.warning(
@@ -5538,7 +5538,7 @@ class OrdnerDialog(QtWidgets.QFileDialog):
                 wieviel = (f"{unten}" if ganz else f"mehr als {unten}")
                 self.lbl_v_info.setText(self._t(
                     f"Keine Bilder in diesem Ordner - aber {wieviel} in den "
-                    "Unterordnern.\nDiesen Ordner waehlen und dann den Schalter "
+                    "Unterordnern.\nDiesen Ordner wählen und dann den Schalter "
                     "„Unterordner“ setzen.",
                     f"No images in this folder - but {wieviel} in the subfolders."
                     "\nChoose this folder and then set the “Subfolders” "
@@ -6328,8 +6328,8 @@ class QuickLookDialog(QtWidgets.QDialog):
         kopf = QtWidgets.QLabel(self._t(
             f"Die Werte gehen in das {eng('ext')}-Profil dieses Keyframes. "
             f"{eng('label')} entwickelt danach damit, und die Keyframe-"
-            "Interpolation traegt sie weich auf die Nachbarbilder weiter.\n"
-            "Die Belichtung bleibt ausgenommen - die gehoert dem Deflicker.",
+            "Interpolation trägt sie weich auf die Nachbarbilder weiter.\n"
+            "Die Belichtung bleibt ausgenommen - die gehört dem Deflicker.",
             f"The values go into this keyframe's {eng('ext')} profile. "
             f"{eng('label')} then develops with them, and keyframe "
             "interpolation carries them smoothly to the neighbouring "
@@ -6358,9 +6358,9 @@ class QuickLookDialog(QtWidgets.QDialog):
         self.lbl_histogramm.setAlignment(QtCore.Qt.AlignCenter)
         self.lbl_histogramm.setFixedHeight(HISTOGRAMM_HOEHE)
         self.lbl_histogramm.setToolTip(self._t(
-            "Verteilung von Rot, Gruen und Blau im Vorschaubild.\n"
-            "Ein blauer Streifen links heisst: Tiefen laufen zu.\n"
-            "Ein roter Streifen rechts heisst: Lichter brennen aus.",
+            "Verteilung von Rot, Grün und Blau im Vorschaubild.\n"
+            "Ein blauer Streifen links heißt: Tiefen laufen zu.\n"
+            "Ein roter Streifen rechts heißt: Lichter brennen aus.",
             "Distribution of red, green and blue in the preview.\n"
             "A blue bar on the left means shadows are being crushed.\n"
             "A red bar on the right means highlights are blowing out."))
@@ -6389,14 +6389,14 @@ class QuickLookDialog(QtWidgets.QDialog):
         self.chk_echt.setToolTip(self._t(
             f"{eng('label')} entwickelt das Bild selbst, mit genau dem "
             "Profil, das beim Speichern geschrieben wird. Die Vorschau "
-            "zeigt damit, was Pass 2 aus diesem Bild macht - auch Schaerfe "
+            "zeigt damit, was Pass 2 aus diesem Bild macht - auch Schärfe "
             "und Entrauschen.\n\n"
-            "Das dauert je Aenderung ein paar Sekunden. Waehrend man einen "
-            "Regler bewegt, steht kurz eine Naeherung da; sobald der Regler "
+            "Das dauert je Änderung ein paar Sekunden. Während man einen "
+            "Regler bewegt, steht kurz eine Näherung da; sobald der Regler "
             "ruht, kommt das echte Bild.\n\n"
-            "Ohne Haekchen bleibt es bei der Naeherung."
+            "Ohne Häkchen bleibt es bei der Näherung."
             + ("" if self._cli else
-               f"\n\nNicht verfuegbar: der Pfad zu {eng('bin')} fehlt, "
+               f"\n\nNicht verfügbar: der Pfad zu {eng('bin')} fehlt, "
                "oder das Bild ist kein RAW."),
             f"{eng('label')} develops the image itself, with exactly the "
             "profile that is written on saving. The preview therefore "
@@ -6482,13 +6482,13 @@ class QuickLookDialog(QtWidgets.QDialog):
                 if idx >= 0:
                     self.cmb_hl.setCurrentIndex(idx)
             hinweis_hl = self._t(
-                "Gegen ausgebrannte Lichter, die farbig statt weiss werden "
+                "Gegen ausgebrannte Lichter, die farbig statt weiß werden "
                 "- der rosa Sonnenball.\n\n"
-                "Grund: im Kern der Sonne steht Gruen zuerst am Anschlag, "
-                "und die Faktoren des Weissabgleichs heben Rot und Blau "
+                "Grund: im Kern der Sonne steht Grün zuerst am Anschlag, "
+                "und die Faktoren des Weißabgleichs heben Rot und Blau "
                 "danach weiter an. Eine negative Belichtung hilft dagegen "
                 "nicht, sie macht den Fleck nur dunkler.\n\n"
-                "Die Rekonstruktion schaetzt den fehlenden Kanal aus der "
+                "Die Rekonstruktion schätzt den fehlenden Kanal aus der "
                 "Umgebung.",
                 "Against blown highlights that turn coloured instead of "
                 "white - the pink sun.\n\nReason: in the sun's core green "
@@ -6526,7 +6526,7 @@ class QuickLookDialog(QtWidgets.QDialog):
                 "anderen Keyframes und setzt sie hier ein.\n\n"
                 "Gespeichert wird dadurch nichts - das Ergebnis steht "
                 "sofort in der Vorschau, und \u201eZurücksetzen\u201c "
-                "nimmt es wieder zurueck.",
+                "nimmt es wieder zurück.",
                 "Reads the quick settings from another keyframe's profile "
                 "and applies them here.\n\nNothing is saved by this - the "
                 "result appears in the preview straight away, and "
@@ -6553,20 +6553,20 @@ class QuickLookDialog(QtWidgets.QDialog):
                 chk.setChecked(abweichung > toleranz)
             schl = ", ".join([d['key']] + [k for k, _f in d.get('mehr', ())])
             tipp_de = (f"Schreibt [{d['sec']}] {schl} in das Profil.\n"
-                       "Ohne Haekchen bleibt der vorhandene Wert unberuehrt.")
+                       "Ohne Häkchen bleibt der vorhandene Wert unberührt.")
             tipp_en = (f"Writes [{d['sec']}] {schl} into the profile.\n"
                        "Without the tick the existing value stays untouched.")
             if d['id'] == 'wb_temp' and not self._wb_eigen:
                 if self._wb_geschaetzt:
-                    tipp_de += (f"\n\nIm Profil steht der Weissabgleich der Kamera. "
+                    tipp_de += (f"\n\nIm Profil steht der Weißabgleich der Kamera. "
                                 f"Ausgangswert: ca. {self._wb_geschaetzt} K, aus dem "
-                                "RAW berechnet - mit Haekchen wird daraus ein eigener.")
+                                "RAW berechnet - mit Häkchen wird daraus ein eigener.")
                     tipp_en += (f"\n\nThe profile uses the camera white balance. "
                                 f"Starting value: approx. {self._wb_geschaetzt} K, "
                                 "computed from the RAW - ticked, it becomes a custom one.")
                 else:
-                    tipp_de += ("\n\nIm Profil steht der Weissabgleich der Kamera; "
-                                "deren Temperatur liess sich nicht ermitteln.")
+                    tipp_de += ("\n\nIm Profil steht der Weißabgleich der Kamera; "
+                                "deren Temperatur ließ sich nicht ermitteln.")
                     tipp_en += ("\n\nThe profile uses the camera white balance; its "
                                 "temperature could not be determined.")
             chk.setToolTip(self._t(tipp_de, tipp_en))
@@ -6602,12 +6602,12 @@ class QuickLookDialog(QtWidgets.QDialog):
                 b.setAutoRepeatDelay(350)
                 b.setAutoRepeatInterval(60)
             btn_minus.setToolTip(self._t(
-                f"Eine Stufe kleiner ({fein_anzeige:g}). Gedrueckt halten "
-                "laeuft weiter.",
+                f"Eine Stufe kleiner ({fein_anzeige:g}). Gedrückt halten "
+                "läuft weiter.",
                 f"One step down ({fein_anzeige:g}). Hold to repeat."))
             btn_plus.setToolTip(self._t(
-                f"Eine Stufe groesser ({fein_anzeige:g}). Gedrueckt halten "
-                "laeuft weiter.",
+                f"Eine Stufe größer ({fein_anzeige:g}). Gedrückt halten "
+                "läuft weiter.",
                 f"One step up ({fein_anzeige:g}). Hold to repeat."))
 
             def schritt_machen(_=None, sl=sl, fein=fein, richtung=1):
@@ -6651,10 +6651,10 @@ class QuickLookDialog(QtWidgets.QDialog):
             namen = ", ".join(self._t(d['de'], d['en']) for d in fehlend)
             sek = ", ".join(sorted({d['sec'] for d in fehlend}))
             hinweis = QtWidgets.QLabel(self._t(
-                f"Nicht verfuegbar: {namen}.\nDas Basisprofil enthaelt die "
+                f"Nicht verfügbar: {namen}.\nDas Basisprofil enthält die "
                 f"Sektion(en) [{sek}] nicht. Purelapse schreibt dort nichts "
-                "hinein, weil die Engine einen unbekannten Schluessel ohne "
-                "Fehlermeldung verwerfen wuerde. Das Profil einmal in "
+                "hinein, weil die Engine einen unbekannten Schlüssel ohne "
+                "Fehlermeldung verwerfen würde. Das Profil einmal in "
                 f"{eng('label')} mit diesen Werkzeugen speichern, dann sind "
                 "die Regler da.",
                 f"Not available: {namen}.\nThe base profile does not contain "
@@ -6668,8 +6668,8 @@ class QuickLookDialog(QtWidgets.QDialog):
 
         if not vorhanden:
             leer = QtWidgets.QLabel(self._t(
-                "Fuer dieses Profil stehen keine Schnelleinstellungen zur "
-                "Verfuegung.",
+                "Für dieses Profil stehen keine Schnelleinstellungen zur "
+                "Verfügung.",
                 "No quick settings are available for this profile."))
             leer.setWordWrap(True)
             aussen.addWidget(leer)
@@ -6701,12 +6701,12 @@ class QuickLookDialog(QtWidgets.QDialog):
             self._t("Automatisch optimieren", "Auto-optimise"),
             QtWidgets.QDialogButtonBox.ActionRole)
         self.btn_auto.setToolTip(self._t(
-            "Misst das Bild und schlaegt Werte fuer ein knackiges, "
+            "Misst das Bild und schlägt Werte für ein knackiges, "
             "heutiges Ergebnis vor.\n\n"
             "Gesetzt werden nur die Regler, nichts wird gespeichert - das "
-            "Ergebnis steht sofort in der Vorschau und laesst sich von "
+            "Ergebnis steht sofort in der Vorschau und lässt sich von "
             "Hand nachziehen.\n\n"
-            "Der Weissabgleich bleibt unberuehrt: ob eine warme "
+            "Der Weißabgleich bleibt unberührt: ob eine warme "
             "Farbstimmung gewollt ist, kann kein Programm aus einem Bild "
             "ablesen.",
             "Measures the image and proposes values for a crisp, modern "
@@ -6721,7 +6721,7 @@ class QuickLookDialog(QtWidgets.QDialog):
             self._t("Zurücksetzen", "Reset"),
             QtWidgets.QDialogButtonBox.ResetRole)
         self.btn_ursprung.setToolTip(self._t(
-            "Stellt alle Regler auf den Stand beim Oeffnen zurueck - also "
+            "Stellt alle Regler auf den Stand beim Öffnen zurück - also "
             "auf das, was im Profil steht.\n\nNicht zu verwechseln mit "
             "\u201eneutral\u201c: das setzt einen einzelnen Regler auf "
             "den Wert, bei dem die Engine nichts tut.",
@@ -7143,7 +7143,7 @@ class QuickLookDialog(QtWidgets.QDialog):
         if zurueck:
             begruendung = begruendung + [self._t(
                 "Auf neutral gestellt: " + ", ".join(zurueck)
-                + " - gehoert nicht zum Vorschlag",
+                + " - gehört nicht zum Vorschlag",
                 "Set to neutral: " + ", ".join(zurueck)
                 + " - not part of the proposal")]
         self._letzte_begruendung = begruendung
@@ -7461,7 +7461,7 @@ class QuickLookDialog(QtWidgets.QDialog):
         self.lbl_hl_warnung.setStyleSheet(
             f"color: {t.get('warn', '#8d7100')}; font-weight: bold;")
         self.lbl_hl_warnung.setToolTip(self._t(
-            f"Gemessen an {100 * am_bild:.2f} % der Bildflaeche. "
+            f"Gemessen an {100 * am_bild:.2f} % der Bildfläche. "
             "Das ist der ausgebrannte Sonnenball: dort steht ein Kanal am "
             "Anschlag, die anderen nicht.\n"
             "Abhilfe: \u201eLichter rekonstruieren\u201c einschalten.",
@@ -8345,7 +8345,7 @@ class Worker(QtCore.QThread):
                "-c:v", "libx264", "-profile:v", "high", "-preset", "medium",
                "-crf", str(TELEFON_CRF), "-pix_fmt", "yuv420p",
                "-movflags", "+faststart", "-an", ziel]
-        self.log.emit(self._t("\n> Fassung fuers Telefon wird gebaut ...",
+        self.log.emit(self._t("\n> Fassung fürs Telefon wird gebaut ...",
                               "\n> Building the version for the phone ..."))
         self.log.emit(" ".join(cmd))
         start = time.time()
@@ -8369,14 +8369,14 @@ class Worker(QtCore.QThread):
         if proc.returncode != 0 or not os.path.exists(ziel) or os.path.getsize(ziel) == 0:
             letzte = fehler.splitlines()[-1] if fehler else "FFmpeg endete mit einem Fehler."
             self.log.emit(self._t(
-                f"! Die Fassung fuers Telefon ist fehlgeschlagen: {letzte}\n"
+                f"! Die Fassung fürs Telefon ist fehlgeschlagen: {letzte}\n"
                 "  Die Hauptfassung ist davon nicht betroffen.",
                 f"! The version for the phone failed: {letzte}\n"
                 "  The main version is not affected."))
             return None
         mb = os.path.getsize(ziel) / (1024.0 * 1024.0)
         self.log.emit(self._t(
-            f"> Fuers Telefon: {os.path.basename(ziel)} "
+            f"> Fürs Telefon: {os.path.basename(ziel)} "
             f"({mb:.0f} MB, {time.time() - start:.0f} s)",
             f"> For the phone: {os.path.basename(ziel)} "
             f"({mb:.0f} MB, {time.time() - start:.0f} s)"))
@@ -8667,7 +8667,7 @@ class Worker(QtCore.QThread):
                 verschoben, _ = alte_ablage_umraeumen(self.p['target_dir'])
                 if verschoben:
                     self.log.emit(self._t(
-                        f"> {len(verschoben)} Dateien aus einer aelteren Version in den Ordner "
+                        f"> {len(verschoben)} Dateien aus einer älteren Version in den Ordner "
                         f"{PL_ORDNER} verschoben.",
                         f"> Moved {len(verschoben)} files from an older version into the "
                         f"{PL_ORDNER} folder."))
@@ -8732,7 +8732,7 @@ class Worker(QtCore.QThread):
         raise RuntimeError(self._t(
             f"{len(doppelt)} Dateinamen kommen mehrfach vor. Lightroom "
             "exportiert alle Bilder in einen Ordner und benennt sie nach dem "
-            "Dateinamen - sie wuerden einander ueberschreiben.\n\nZum "
+            "Dateinamen - sie würden einander überschreiben.\n\nZum "
             f"Beispiel „{beispiel}“:\n{wo}\n\nBitte die Bilder "
             "eindeutig benennen oder die Unterordner einzeln abarbeiten. Mit "
             "ART, RawTherapee, darktable oder RapidRAW ist das kein Problem.",
@@ -8763,7 +8763,7 @@ class Worker(QtCore.QThread):
             self.log.emit(self._t(
                 f"> Nacht: {weg} von {len(files)} Bildern werden weder gemessen "
                 f"noch entwickelt. Der Rand jeder Nachtstrecke "
-                f"({NACHT_SAUM} Bilder) laeuft mit, damit die Daemmerung stimmt.",
+                f"({NACHT_SAUM} Bilder) läuft mit, damit die Dämmerung stimmt.",
                 f"> Night: {weg} of {len(files)} frames are neither measured nor "
                 f"developed. The edge of every night stretch ({NACHT_SAUM} frames) "
                 f"comes along so the dusk stays right."))
@@ -8780,8 +8780,8 @@ class Worker(QtCore.QThread):
                 f"> Night removed: {weg} of {len(files)} frames are left out of the video."))
             if len(rest) < 2:
                 raise RuntimeError(self._t(
-                    "Nach dem Entfernen der Nacht bleibt kein Video uebrig. "
-                    "Bitte die Grenze fuer \u201eNacht entfernen\u201c niedriger setzen.",
+                    "Nach dem Entfernen der Nacht bleibt kein Video übrig. "
+                    "Bitte die Grenze für \u201eNacht entfernen\u201c niedriger setzen.",
                     "After removing the night no video is left. Please set the "
                     "\u201cRemove night\u201d threshold lower."))
         return rest
@@ -8814,8 +8814,8 @@ class Worker(QtCore.QThread):
             if len(results) < len(picks):
                 results = []
                 self.log.emit(self._t(
-                    "> Vorschau: Lightroom laesst sich nicht aufrufen und der Export "
-                    "ist noch nicht vollstaendig - gezeigt werden die eingebetteten "
+                    "> Vorschau: Lightroom lässt sich nicht aufrufen und der Export "
+                    "ist noch nicht vollständig - gezeigt werden die eingebetteten "
                     "Vorschaubilder mit dem Helligkeitsausgleich, ohne Keyframes.",
                     "> Preview: Lightroom cannot be called and the export is not "
                     "complete yet - showing the embedded previews with the brightness "
@@ -8829,7 +8829,7 @@ class Worker(QtCore.QThread):
             missing = [files[i] for i in picks if not os.path.exists(sidecar(files[i]))]
             if missing:
                 raise RuntimeError(self._t(
-                    f"Fuer die Vorschau fehlen die {eng('ext')}-Profile.\n\n"
+                    f"Für die Vorschau fehlen die {eng('ext')}-Profile.\n\n"
                     "Bitte zuerst Pass 1 laufen lassen - die Vorschau zeigt, was die "
                     "Engine mit den dort berechneten Werten und deinen Keyframes macht.",
                     f"The preview needs the {eng('ext')} profiles.\n\n"
@@ -8965,7 +8965,7 @@ class Worker(QtCore.QThread):
         namen = [datei_stamm(f) for f, (b, l) in zip(files, erg) if b is not None and l and l > 0]
         bilder = [(b, l) for b, l in erg if b is not None and l and l > 0]
         if len(bilder) < 3:
-            raise RuntimeError(self._t("Zu wenige Bilder fuer eine Schnellvorschau lesbar.",
+            raise RuntimeError(self._t("Zu wenige Bilder für eine Schnellvorschau lesbar.",
                                        "Too few readable images for a quick preview."))
         self._schritt_fertig("Vorschaubilder gelesen", len(bilder), start)
         luma = np.asarray([l for _b, l in bilder], dtype=np.float64)
@@ -9044,7 +9044,7 @@ class Worker(QtCore.QThread):
                                 **OHNE_FENSTER)
         _, err = proc.communicate()
         if proc.returncode != 0:
-            raise RuntimeError(self._t("FFmpeg konnte die Videos nicht zusammenfuegen.\n",
+            raise RuntimeError(self._t("FFmpeg konnte die Videos nicht zusammenfügen.\n",
                                        "FFmpeg could not combine the videos.\n")
                                + err.decode('utf-8', errors='ignore').strip()[:600])
         self.progress.emit(1, 1)
@@ -9196,8 +9196,8 @@ class Worker(QtCore.QThread):
             mehr = f" (und {len(unlesbar) - 5} weitere)" if len(unlesbar) > 5 else ""
             mehr_en = f" (and {len(unlesbar) - 5} more)" if len(unlesbar) > 5 else ""
             self.log.emit(self._t(
-                f"! {len(unlesbar)} Datei(en) liessen sich nicht lesen und bleiben "
-                f"aussen vor: {namen}{mehr}",
+                f"! {len(unlesbar)} Datei(en) ließen sich nicht lesen und bleiben "
+                f"außen vor: {namen}{mehr}",
                 f"! {len(unlesbar)} file(s) could not be read and are left out: "
                 f"{namen}{mehr_en}"))
         if not entflackern:
@@ -9225,11 +9225,11 @@ class Worker(QtCore.QThread):
         video_files = self._ohne_nacht(valid_files)
         hot_idx = None
         if p.get('hotpixel'):
-            self.log.emit(self._t("> Suche defekte Sensorpixel ueber die gesamte Sequenz...",
+            self.log.emit(self._t("> Suche defekte Sensorpixel über die gesamte Sequenz...",
                 "> Searching for defective sensor pixels across the whole sequence..."))
             hot_idx = build_hotpixel_map(valid_files, self.status, self._check_abort)
             if hot_idx is None:
-                self.log.emit(self._t("> Keine dauerhaft auffaelligen Pixel gefunden.",
+                self.log.emit(self._t("> Keine dauerhaft auffälligen Pixel gefunden.",
                 "> No permanently conspicuous pixels found."))
             else:
                 self.log.emit(self._t(f"> {hot_idx[0].size} defekte Bildpunkte werden korrigiert.",
@@ -9276,7 +9276,7 @@ class Worker(QtCore.QThread):
             ziel = kennung_datei(out_dir, datei_stamm(f), ".jpg")
             ok, daten = cv2.imencode(".jpg", bild, [cv2.IMWRITE_JPEG_QUALITY, 95])
             if not ok:
-                raise RuntimeError(self._t(f"{os.path.basename(f)} liess sich nicht kodieren.",
+                raise RuntimeError(self._t(f"{os.path.basename(f)} ließ sich nicht kodieren.",
                                            f"{os.path.basename(f)} could not be encoded."))
             datei_atomar(ziel, daten.tobytes())
 
@@ -9290,7 +9290,7 @@ class Worker(QtCore.QThread):
             telefon = (self._telefon_fassung(out_video, p.get('fps'))
                        if p.get('telefon') else None)
             self.finished_ok.emit(self._t(
-                f"Video fertig:\n{out_video}" + (f"\nFuers Telefon:\n{telefon}" if telefon else ""),
+                f"Video fertig:\n{out_video}" + (f"\nFürs Telefon:\n{telefon}" if telefon else ""),
                 f"Video done:\n{out_video}" + (f"\nFor the phone:\n{telefon}" if telefon else "")))
         else:
             self.finished_ok.emit(self._t(f"Entflackerte JPGs liegen in:\n{out_dir}",
@@ -9315,21 +9315,21 @@ class Worker(QtCore.QThread):
         hf = max(r_hf, b_hf)
         span = max(r_span, b_span)
         if hf < 0.004 and span < 0.02:
-            self.log.emit(self._t("> Weissabgleich: konstant ueber die ganze Sequenz.",
+            self.log.emit(self._t("> Weißabgleich: konstant über die ganze Sequenz.",
                 "> White balance: constant across the whole sequence."))
             return
-        self.log.emit(self._t(f"> Weissabgleich schwankt: Zappeln {hf:.3f} EV, "
-                      f"Gesamtspanne {span:.2f} EV (Rot/Gruen und Blau/Gruen).",
+        self.log.emit(self._t(f"> Weißabgleich schwankt: Zappeln {hf:.3f} EV, "
+                      f"Gesamtspanne {span:.2f} EV (Rot/Grün und Blau/Grün).",
                 f"> White balance varies: jitter {hf:.3f} EV, total span {span:.2f} EV (red/green and blue/green)."))
         if hf >= 0.004:
             self.log.emit(
                 self._t("> WARNUNG: Die Kamera stand offenbar auf automatischem "
-                "Weissabgleich. Der Deflicker korrigiert nur die Helligkeit - "
+                "Weißabgleich. Der Deflicker korrigiert nur die Helligkeit - "
                 "das Farbflackern bleibt im Video sichtbar.",
                 "> WARNING: The camera apparently used automatic white balance. The deflicker only corrects brightness - the colour flicker stays visible in the video."))
             self.log.emit(
                 self._t("> Abhilfe: im RAW-Programm das erste und das letzte Bild als "
-                "Keyframe markieren und beiden denselben festen Weissabgleich "
+                "Keyframe markieren und beiden denselben festen Weißabgleich "
                 "geben. Purelapse schreibt ihn dann in alle Bilder dazwischen.",
                 "> Remedy: mark the first and the last image as keyframes in the RAW program and give both the same fixed white balance. Purelapse then writes it into all images in between."))
 
@@ -9370,19 +9370,19 @@ class Worker(QtCore.QThread):
                 "B) In Purelapse's settings choose ART or RawTherapee as the "
                 "engine - they create their profiles themselves.")
         raise RuntimeError(
-            f"Fuer {len(fehlend)} von {len(files)} Bildern gibt es keine "
+            f"Für {len(fehlend)} von {len(files)} Bildern gibt es keine "
             "Darktable-Begleitdatei (.xmp), in die Purelapse die Korrektur "
-            "eintragen koennte:\n"
+            "eintragen könnte:\n"
             f"{beispiele}\n\n"
             "Purelapse schreibt bei Darktable in die XMP-Dateien, die Darktable "
             "selbst beim Import anlegt.\n\n"
             "Abhilfe - eines von beiden:\n"
             "A) Den Ordner einmal in Darktable importieren (Leuchttisch → "
-            "Importieren → Ordner hinzufuegen). In Darktable unter Einstellungen "
+            "Importieren → Ordner hinzufügen). In Darktable unter Einstellungen "
             "→ Speicherung muss \u201eXMP-Dateien schreiben\u201c auf "
             "\u201ebeim Import\u201c stehen. Danach Pass 1 erneut starten.\n"
             "B) In Purelapse unter Einstellungen als Engine ART oder RawTherapee "
-            "waehlen - die legen ihre Profile selbst an.")
+            "wählen - die legen ihre Profile selbst an.")
 
     def _pruefe_lightroom_xmp(self, files):
         """
@@ -9398,7 +9398,7 @@ class Worker(QtCore.QThread):
                 f"{len(dng)} Bilder sind DNG-Dateien. Lightroom speichert deren "
                 "Einstellungen in der DNG-Datei selbst, nicht in einer XMP "
                 "daneben - und in die Originale schreibt Purelapse nicht.\n\n"
-                "Fuer DNG bitte ART, RawTherapee oder Darktable als Engine waehlen.",
+                "Für DNG bitte ART, RawTherapee oder Darktable als Engine wählen.",
                 f"{len(dng)} images are DNG files. Lightroom stores their settings "
                 "inside the DNG file itself, not in an XMP next to it - and "
                 "Purelapse does not write into the originals.\n\n"
@@ -9425,9 +9425,9 @@ class Worker(QtCore.QThread):
                 "In Lightroom Classic: select ALL frames of the sequence → "
                 "Metadata → Save Metadata to File (Ctrl+S). Then start again.")
         raise RuntimeError(
-            f"Fuer {len(fehlend)} von {len(files)} Bildern gibt es keine "
+            f"Für {len(fehlend)} von {len(files)} Bildern gibt es keine "
             f"Lightroom-XMP mit Entwicklungseinstellungen:\n{beispiele}\n\n"
-            "In Lightroom Classic: ALLE Bilder der Serie auswaehlen → "
+            "In Lightroom Classic: ALLE Bilder der Serie auswählen → "
             "Metadaten → Metadaten in Datei speichern (Strg+S). Danach "
             "erneut starten.")
 
@@ -9482,16 +9482,16 @@ class Worker(QtCore.QThread):
                     f"B) Open an image in {eng('label')}, choose 'save profile' "
                     "and select that file as the base profile in the settings.")
             raise RuntimeError(
-                f"Kein gueltiges {eng('label')}-Basisprofil gefunden.\n\n"
+                f"Kein gültiges {eng('label')}-Basisprofil gefunden.\n\n"
                 "Purelapse darf keine Sidecar-Datei aus dem Nichts erzeugen: ein Profil, "
                 "das nur aus [Exposure] besteht, wird von manchen Engines verworfen und "
                 "die Deflicker-Korrektur bleibt wirkungslos.\n\n"
                 "Zwei Wege, beide nur ein einziges Mal nötig:\n\n"
-                f"A) In den Einstellungen einen gueltigen Pfad zu {eng('bin')} eintragen. "
-                "Purelapse laesst sich das Standardprofil dann beim naechsten Pass 1 "
+                f"A) In den Einstellungen einen gültigen Pfad zu {eng('bin')} eintragen. "
+                "Purelapse lässt sich das Standardprofil dann beim nächsten Pass 1 "
                 "selbst erzeugen.\n\n"
-                f"B) In {eng('label')} ein Bild oeffnen, 'Profil speichern' waehlen und "
-                "die Datei in den Einstellungen als Basisprofil auswaehlen."
+                f"B) In {eng('label')} ein Bild öffnen, 'Profil speichern' wählen und "
+                "die Datei in den Einstellungen als Basisprofil auswählen."
             )
         self.log.emit(self._t(f"> Basisprofil: {tpl_src}",
                 f"> Base profile: {tpl_src}"))
@@ -9566,7 +9566,7 @@ class Worker(QtCore.QThread):
                 "Pass 1 abgeschlossen - ohne Entflackern. Die Profile sind "
                 "vorbereitet, die Helligkeit bleibt, wie die Kamera sie "
                 "aufgenommen hat.\n\nWeiter mit Pass 2 (Video rendern). "
-                "Keyframes werden wie gewohnt ueberblendet.",
+                "Keyframes werden wie gewohnt überblendet.",
                 "Pass 1 complete - without deflickering. The profiles are "
                 "prepared, the brightness stays as the camera recorded it."
                 "\n\nNext: pass 2 (render video). Keyframes are blended as "
@@ -9618,10 +9618,10 @@ class Worker(QtCore.QThread):
             mild = np.log2(two_pass_smooth(a_luma, 0, 25)) - mev
             grund, grund_en = [], []
             if p['smooth_val'] >= 85:
-                grund.append(f"Deflicker-Staerke {p['smooth_val']}% (Richtung Gerade)")
+                grund.append(f"Deflicker-Stärke {p['smooth_val']}% (Richtung Gerade)")
                 grund_en.append(f"deflicker strength {p['smooth_val']}% (towards a straight line)")
             elif p['smooth_val'] >= 60:
-                grund.append(f"hohe Deflicker-Staerke {p['smooth_val']}%")
+                grund.append(f"hohe Deflicker-Stärke {p['smooth_val']}%")
                 grund_en.append(f"high deflicker strength {p['smooth_val']}%")
             if p['scene_int'] in (1, 2):
                 grund.append("Szenario '" + ("Sunrise" if p['scene_int'] == 1 else "Sunset")
@@ -9629,11 +9629,11 @@ class Worker(QtCore.QThread):
                 grund_en.append("scenario '" + ("Sunrise" if p['scene_int'] == 1 else "Sunset")
                                 + "' (forces a monotonic course)")
             self.log.emit(
-                self._t(f"> HINWEIS: Die Korrektur ({need.std():.2f} EV) ist deutlich groesser "
+                self._t(f"> HINWEIS: Die Korrektur ({need.std():.2f} EV) ist deutlich größer "
                 f"als das gemessene Flackern ({hf.std():.3f} EV). Der Deflicker formt "
                 "damit den Lichtverlauf um, nicht nur das Flackern."
                 + (" Ursache: " + " und ".join(grund) + "." if grund else "")
-                + " Zum Vergleich: bei Staerke 25 und Szenario 'Constant' waeren es "
+                + " Zum Vergleich: bei Stärke 25 und Szenario 'Constant' wären es "
                   f"{mild.std():.2f} EV. Ist die Umformung gewollt, kann der Hinweis "
                   "ignoriert werden.",
                 f"> NOTE: The correction ({need.std():.2f} EV) is much larger than the measured flicker ({hf.std():.3f} EV). The deflicker therefore reshapes the course of the light, not just the flicker." + (" Cause: " + " and ".join(grund_en) + "." if grund_en else "") + f" For comparison: with strength 25 and scenario 'Constant' it would be {mild.std():.2f} EV. If the reshaping is intended, this note can be ignored."))
@@ -9683,7 +9683,7 @@ class Worker(QtCore.QThread):
         # nicht mehr - sie wuerden sonst in jeden weiteren Lauf eingerechnet.
         try:
             os.remove(pl_datei(abs_target_dir, CALIB_DB))
-            self.log.emit(self._t("> Alte Nachkalibrierung verworfen - sie gehoerte zur vorigen Messung.",
+            self.log.emit(self._t("> Alte Nachkalibrierung verworfen - sie gehörte zur vorigen Messung.",
                                   "> Old recalibration discarded - it belonged to the previous measurement."))
         except OSError:
             pass
@@ -9692,8 +9692,8 @@ class Worker(QtCore.QThread):
         clipped = sum(1 for r in report if r['clip_frac'] > 0.01)
         if clipped:
             self.log.emit(self._t(f"> HINWEIS: {clipped} von {len(report)} Bildern haben ausgefressene "
-                          "Lichter. Die Messung laesst diese Stellen aus, der Deflicker "
-                          "bleibt davon unberuehrt. Die Lichter selbst sind verloren - "
+                          "Lichter. Die Messung lässt diese Stellen aus, der Deflicker "
+                          "bleibt davon unberührt. Die Lichter selbst sind verloren - "
                           "wird die Sonne rosa, hilft 'Lichter rekonstruieren' in einem Keyframe.",
                 f"> NOTE: {clipped} of {len(report)} images have blown highlights. The measurement leaves these areas out, the deflicker is not affected. The highlights themselves are lost - if the sun turns pink, 'reconstruct highlights' in a keyframe helps."))
         self.finished_ok.emit(self._t(
@@ -9701,7 +9701,7 @@ class Worker(QtCore.QThread):
             "Korrektur steht in den Profilen.\n\n"
             "Weiter mit Pass 2 (Video rendern).\n\n"
             "Wer den Bildern vorher einen Look geben will: ein Bild als "
-            "Keyframe markieren und ueber \"Keyframe einstellen\" oder in "
+            "Keyframe markieren und über \"Keyframe einstellen\" oder in "
             + eng('label') + " bearbeiten. Das ist freiwillig.",
             "Pass 1 complete - the brightness has been measured and the "
             "correction is in the profiles.\n\n"
@@ -9737,21 +9737,21 @@ class Worker(QtCore.QThread):
         if zaehler.get('tonkurve'):
             self.log.emit(
                 self._t(f"> Auto-angepasste Tonkurve in {zaehler['tonkurve']} Profilen "
-                f"abgeschaltet. {eng('label')} haette sonst fuer jedes Bild eine "
+                f"abgeschaltet. {eng('label')} hätte sonst für jedes Bild eine "
                 "eigene Tonkurve berechnet - das flackert. Alle Bilder bekommen "
                 "jetzt dieselbe feste Kurve (Standard-Filmkurve, sofern das "
                 "Profil keine eigene hat).",
                 f"> Auto-matched tone curve switched off in {zaehler['tonkurve']} profiles. Otherwise {eng('label')} would have computed its own tone curve for every image - that flickers. All images now get the same fixed curve (standard film curve unless the profile has its own)."))
         if zaehler.get('tonkurve_fest'):
             self.log.emit(
-                self._t(f"> {zaehler['tonkurve_fest']} Profile: Tonkurve unveraendert "
-                "uebernommen, aber aus dem Auto-Modus geloest - in diesem Modus "
+                self._t(f"> {zaehler['tonkurve_fest']} Profile: Tonkurve unverändert "
+                "übernommen, aber aus dem Auto-Modus gelöst - in diesem Modus "
                 f"ignoriert {eng('label')} Helligkeit und Kontrast.",
                 f"> {zaehler['tonkurve_fest']} profiles: tone curve kept, but released from auto mode - in that mode {eng('label')} ignores brightness and contrast."))
         if zaehler.get('log'):
             self.log.emit(
                 self._t(f"> Log-Tone-Mapping: Automatik in {zaehler['log']} Profilen "
-                "abgeschaltet, die eingetragenen Werte gelten jetzt fuer alle "
+                "abgeschaltet, die eingetragenen Werte gelten jetzt für alle "
                 "Bilder.",
                 f"> Log tone mapping: automatic switched off in {zaehler['log']} profiles, the entered values now apply to all images."))
 
@@ -9795,11 +9795,11 @@ class Worker(QtCore.QThread):
         temps = sorted(w[0] for i, w in werte.items() if w is not None)
         spanne = f"{temps[0]:.0f}" if temps[0] == temps[-1] else f"{temps[0]:.0f} bis {temps[-1]:.0f}"
         self.log.emit(self._t(
-            f"> Weissabgleich: In {len(betroffen)} Keyframes stand er auf "
+            f"> Weißabgleich: In {len(betroffen)} Keyframes stand er auf "
             f"\u201eKamera\u201c, und die Werte gehen auseinander ({spanne} K). "
-            f"{eng('label')} haette dort den Wert der einzelnen Aufnahme genommen, "
-            "zwischen den Keyframes dagegen den ueberblendeten - der Weissabgleich "
-            "waere an jedem Keyframe gesprungen. Er ist jetzt auch in den "
+            f"{eng('label')} hätte dort den Wert der einzelnen Aufnahme genommen, "
+            "zwischen den Keyframes dagegen den überblendeten - der Weißabgleich "
+            "wäre an jedem Keyframe gesprungen. Er ist jetzt auch in den "
             "Keyframes festgeschrieben; die eingetragene Temperatur bleibt, wie "
             "sie war.",
             f"> White balance: in {len(betroffen)} keyframes it was set to "
@@ -9880,16 +9880,16 @@ class Worker(QtCore.QThread):
                 self.log.emit(self._t(
                     "> HINWEIS: In einem Keyframe waren die Grundeinstellungen von "
                     "RapidRAW ausgeschaltet. Darin sitzt die Belichtung - Purelapse "
-                    "schaltet sie fuer den Deflicker ein.",
+                    "schaltet sie für den Deflicker ein.",
                     "> NOTE: A keyframe had RapidRAW's basic adjustments switched "
                     "off. The exposure lives there - Purelapse switches them on for "
                     "the deflicker."))
             if 'masken' in hinweise and masken_plan is None:
                 self.log.emit(self._t(
                     "> HINWEIS: Keyframes mit Masken oder KI-Retusche: diese gehen "
-                    "nicht weich ueber, sondern wechseln in der Mitte zwischen zwei "
+                    "nicht weich über, sondern wechseln in der Mitte zwischen zwei "
                     "Keyframes. Auf Bilder vor dem ersten bzw. nach dem letzten "
-                    "Keyframe werden sie unveraendert uebertragen.",
+                    "Keyframe werden sie unverändert übertragen.",
                     "> NOTE: Keyframes with masks or AI retouching: these do not "
                     "blend but switch halfway between two keyframes. Frames before "
                     "the first and after the last keyframe get them unchanged."))
@@ -9923,12 +9923,12 @@ class Worker(QtCore.QThread):
                     self._t("> ACHTUNG: Zwischen den Keyframes "
                     f"{os.path.basename(files[s_i])} und "
                     f"{os.path.basename(files[e_i])} lassen sich "
-                    f"{len(harte)} Einstellungen nicht weich ueberblenden, "
+                    f"{len(harte)} Einstellungen nicht weich überblenden, "
                     "sie springen in der Mitte um: "
                     + ", ".join(f"[{sec}] {k}" for sec, k in harte[:4])
                     + (" ..." if len(harte) > 4 else "")
-                    + ". Fuer einen weichen Verlauf diese Einstellung in "
-                    "beiden Keyframes gleich waehlen.",
+                    + ". Für einen weichen Verlauf diese Einstellung in "
+                    "beiden Keyframes gleich wählen.",
                 f"> WARNING: Between the keyframes {os.path.basename(files[s_i])} and {os.path.basename(files[e_i])} {len(harte)} settings cannot be blended smoothly, they switch over in the middle: " + ", ".join(f"[{sec}] {k}" for sec, k in harte[:4]) + (" ..." if len(harte) > 4 else "") + ". For a smooth transition choose the same setting in both keyframes."))
             for i in range(s_i + 1, e_i):
                 self._check_abort()
@@ -9976,7 +9976,7 @@ class Worker(QtCore.QThread):
                else self._t("auf einer Geraden", "along a straight line"))
         if not masken_unterstuetzt():
             self.log.emit(self._t(
-                f"> Masken fuehren gibt es fuer alle Engines ausser Lightroom - "
+                f"> Masken führen gibt es für alle Engines außer Lightroom - "
                 f"bei {eng('label')} bleiben die Masken wie bisher.",
                 f"> Guiding masks is available for all engines except Lightroom - "
                 f"with {eng('label')} masks stay as before."))
@@ -9986,8 +9986,8 @@ class Worker(QtCore.QThread):
                              modus, masse)
         if not plan['bericht']:
             self.log.emit(self._t(
-                f"> Masken {art} fuehren: In den Keyframes steht keine Formmaske, "
-                f"die sich fuehren laesst ({MASKEN_ARTEN[engine_key()][0]}). Pinsel- "
+                f"> Masken {art} führen: In den Keyframes steht keine Formmaske, "
+                f"die sich führen lässt ({MASKEN_ARTEN[engine_key()][0]}). Pinsel- "
                 "und KI-Masken bleiben, wie sie sind.",
                 f"> Guide masks {art}: the keyframes contain no shape mask that can "
                 f"be guided ({MASKEN_ARTEN[engine_key()][1]}). Brush and AI masks "
@@ -10011,7 +10011,7 @@ class Worker(QtCore.QThread):
                 self.log.emit(self._t(
                     f"> Maske „{z['name']}“: nur in {z['keyframes']} Keyframe(s) "
                     f"hintereinander - {art} braucht mindestens {mindest}. Sie "
-                    "bleibt wie ohne Fuehrung.",
+                    "bleibt wie ohne Führung.",
                     f"> Mask “{z['name']}”: only in {z['keyframes']} consecutive "
                     f"keyframe(s) - {art} needs at least {mindest}. It stays as "
                     "without guiding."))
@@ -10023,7 +10023,7 @@ class Worker(QtCore.QThread):
         alle, weich = dt_stapel_uebersicht(keyframes)
         if not alle:
             self.log.emit(self._t(
-                "> Darktable: In den Keyframes ist ausser der Belichtung nichts "
+                "> Darktable: In den Keyframes ist außer der Belichtung nichts "
                 "eingestellt - es wird nur die Belichtung verteilt.",
                 "> darktable: apart from exposure nothing is set in the "
                 "keyframes - only exposure is distributed."))
@@ -10036,7 +10036,7 @@ class Worker(QtCore.QThread):
         if weich:
             self.log.emit(self._t(
                 "> In den Keyframes verschieden eingestellt und weich "
-                f"ueberblendet: {', '.join(weich)}.",
+                f"überblendet: {', '.join(weich)}.",
                 "> Set differently in the keyframes and blended smoothly: "
                 f"{', '.join(weich)}."))
 
@@ -10066,19 +10066,19 @@ class Worker(QtCore.QThread):
                                        lang=self.p.get('lang', 'de')))
         if self._diag():
             write_check_log(self.p['target_dir'], "purelapse_arp_check.log",
-                            f"Purelapse {VERSION} - Formatpruefung der Sidecars ({label})",
+                            f"Purelapse {VERSION} - Formatprüfung der Sidecars ({label})",
                             issues, checked)
         if issues:
             self.log.emit(self._t(f"> ACHTUNG: {len(issues)} Formatabweichungen in den Profilen. "
                           f"{eng('label')} verwirft solche Profile stillschweigend."
                           + (" Details in purelapse_arp_check.log"
                              if self._diag() else
-                             " Fuer die vollstaendige Liste den Diagnose-Modus einschalten."),
+                             " Für die vollständige Liste den Diagnose-Modus einschalten."),
                 f"> WARNING: {len(issues)} format deviations in the profiles. {eng('label')} silently discards such profiles." + (" Details in purelapse_arp_check.log" if self._diag() else " Switch on diagnostic mode for the full list.")))
             for line in issues[:3]:
                 self.log.emit("    " + line)
         elif self._diag():
-            self.log.emit(self._t(f"> Profilpruefung: {checked} Sidecars formal in Ordnung.",
+            self.log.emit(self._t(f"> Profilprüfung: {checked} Sidecars formal in Ordnung.",
                 f"> Profile check: {checked} sidecars formally OK."))
 
     def _fortschritt(self, label, fertig, gesamt, start_zeit, zusatz=""):
@@ -10138,13 +10138,13 @@ class Worker(QtCore.QThread):
             return
         gb = lambda b: f"{b / 1024 ** 3:.0f} GB"
         self.log.emit(self._t(
-            f"> 16-Bit-Zwischenbilder: etwa {gb(je_bild * len(todo))} fuer {len(todo)} Bilder, "
+            f"> 16-Bit-Zwischenbilder: etwa {gb(je_bild * len(todo))} für {len(todo)} Bilder, "
             f"frei {gb(frei)}.",
             f"> 16-bit intermediate images: about {gb(je_bild * len(todo))} for {len(todo)} "
             f"images, {gb(frei)} free."))
         if frei < noetig:
             raise RuntimeError(self._t(
-                "Fuer die 16-Bit-Zwischenbilder reicht der Platz nicht: noetig etwa "
+                "Für die 16-Bit-Zwischenbilder reicht der Platz nicht: nötig etwa "
                 f"{gb(noetig)}, frei {gb(frei)}.\n\nBitte Platz schaffen oder in den "
                 "Einstellungen die 16-Bit-Zwischenbilder ausschalten.",
                 "Not enough disk space for the 16-bit intermediate images: about "
@@ -10224,7 +10224,7 @@ class Worker(QtCore.QThread):
                 for i, lf in enumerate(logs):
                     rc = procs[i].returncode if i < len(procs) else None
                     ziel.write(f"\n--- Prozess {i + 1}/{len(cmds)} "
-                               f"(Rueckgabewert {rc}) ---\n")
+                               f"(Rückgabewert {rc}) ---\n")
                     ziel.write(" ".join(cmds[i]) + "\n")
                     if lf is None:
                         continue
@@ -10296,7 +10296,7 @@ class Worker(QtCore.QThread):
                   if pr.returncode not in (0, None)]
         if fehler:
             hinweis = (" - Details in purelapse_art.log" if self._diag()
-                       else " - fuer Details den Diagnose-Modus einschalten")
+                       else " - für Details den Diagnose-Modus einschalten")
             wo = ", ".join(f"Prozess {n}: {rc}" for n, rc in fehler)
             self.log.emit(self._t(f"> ACHTUNG: {eng('label')} endete mit Fehlercode "
                           f"({wo}){hinweis}",
@@ -10330,7 +10330,7 @@ class Worker(QtCore.QThread):
                 f"\n> RAPIDRAW EXPORT - {self._l(label)}: {len(files)} images"))
             if not art:
                 self.log.emit(self._t(
-                    "> Keine Verknuepfungen moeglich (Laufwerk ohne Links?) - "
+                    "> Keine Verknüpfungen möglich (Laufwerk ohne Links?) - "
                     "RapidRAW entwickelt jedes Bild einzeln.",
                     "> No links possible (drive without links?) - RapidRAW "
                     "develops each image on its own."))
@@ -10349,9 +10349,9 @@ class Worker(QtCore.QThread):
             raise RuntimeError(self._t(
                 f"RapidRAW hat seit {RR_STILLSTAND_SEK // 60} Minuten kein "
                 "Bild geliefert und wurde beendet.\n\n"
-                "Entwickeln ohne Oberflaeche („RapidRAW export“) "
+                "Entwickeln ohne Oberfläche („RapidRAW export“) "
                 "gibt es ab RapidRAW 1.6. Hat sich ein RapidRAW-Fenster "
-                "geoeffnet, ist die Fassung zu alt.",
+                "geöffnet, ist die Fassung zu alt.",
                 f"RapidRAW has not delivered an image for "
                 f"{RR_STILLSTAND_SEK // 60} minutes and was stopped.\n\n"
                 "Developing without the interface (“RapidRAW export”) "
@@ -10370,7 +10370,7 @@ class Worker(QtCore.QThread):
                 f"> ACHTUNG: RapidRAW meldete bei {fehler} Aufruf(en) einen Fehler"
                 + (f": {letzte_zeile}" if letzte_zeile else "")
                 + (" - Details in purelapse_art.log" if self._diag()
-                   else " - fuer Details den Diagnose-Modus einschalten"),
+                   else " - für Details den Diagnose-Modus einschalten"),
                 f"> WARNING: RapidRAW reported an error in {fehler} call(s)"
                 + (f": {letzte_zeile}" if letzte_zeile else "")
                 + (" - details in purelapse_art.log" if self._diag()
@@ -10401,7 +10401,7 @@ class Worker(QtCore.QThread):
             slots, quelle = dt_konfig_slots(jobs, os.path.join(cache_ordner(), "darktable"))
         except OSError as e:
             raise RuntimeError(self._t(
-                f"Arbeitsordner fuer darktable-cli nicht anlegbar: {e}",
+                f"Arbeitsordner für darktable-cli nicht anlegbar: {e}",
                 f"Could not create working folders for darktable-cli: {e}"))
         if quelle is None:
             self.log.emit(self._t(
@@ -10483,7 +10483,7 @@ class Worker(QtCore.QThread):
                     except OSError as e:
                         frei_slots.append(slot)
                         raise RuntimeError(self._t(
-                            f"darktable-cli liess sich nicht starten: {e}",
+                            f"darktable-cli ließ sich nicht starten: {e}",
                             f"darktable-cli could not be started: {e}"))
                     laufend.append([proc, bild, ziel, time.time(), slot, ausgabe])
                 time.sleep(0.1)
@@ -10524,12 +10524,12 @@ class Worker(QtCore.QThread):
                     pass
         self._dev_fertig(label, fertig - fehler - zeitueber, start_time)
         hinweis = self._t(" - Details in purelapse_art.log" if self._diag()
-                          else " - fuer Details den Diagnose-Modus einschalten",
+                          else " - für Details den Diagnose-Modus einschalten",
                           " - details in purelapse_art.log" if self._diag()
                           else " - switch on diagnostic mode for details")
         if zeitueber:
             self.log.emit(self._t(
-                f"> ACHTUNG: darktable-cli brauchte bei {zeitueber} Bildern laenger "
+                f"> ACHTUNG: darktable-cli brauchte bei {zeitueber} Bildern länger "
                 f"als {DT_ZEITLIMIT_S // 60} Minuten und wurde beendet: "
                 f"{', '.join(fehlerbilder[:5])}{hinweis}",
                 f"> WARNING: darktable-cli took longer than {DT_ZEITLIMIT_S // 60} "
@@ -10575,7 +10575,7 @@ class Worker(QtCore.QThread):
         if sicher:
             mark_developed(sicher, out_dir, getattr(self, '_zw_tief', False))
             self.log.emit(self._t(f"> Abbruch: {len(sicher)} fertig entwickelte Bilder "
-                          "bleiben erhalten, der naechste Lauf setzt dort auf.",
+                          "bleiben erhalten, der nächste Lauf setzt dort auf.",
                 f"> Cancelled: {len(sicher)} fully developed images are kept, the next run continues from there."))
 
     def _entwickelte(self, files, out_dir):
@@ -10621,9 +10621,9 @@ class Worker(QtCore.QThread):
                 f"{len(fehlend)} von {len(files)} Bildern wurden nicht "
                 f"entwickelt: {namen}\n\n"
                 f"{eng('label')} hat das Profil dieser Bilder nicht geladen "
-                "oder die Datei nicht lesen koennen - der Grund steht im "
-                "Protokoll darueber.\n\n"
-                "Ein Video mit fehlenden Bildern wuerde an diesen Stellen "
+                "oder die Datei nicht lesen können - der Grund steht im "
+                "Protokoll darüber.\n\n"
+                "Ein Video mit fehlenden Bildern würde an diesen Stellen "
                 "springen, deshalb wird hier angehalten. Die bereits "
                 "entwickelten Bilder bleiben erhalten; nach der Korrektur "
                 "setzt Pass 2 dort wieder auf.")
@@ -10664,7 +10664,7 @@ class Worker(QtCore.QThread):
                            f"{' und '.join(fremd)}. Dieser Ordner wurde "
                            "offenbar damit vorbereitet, eingestellt ist "
                            f"aber {eng('label')}.\n"
-                           "Entweder die Engine zurueckstellen oder Pass 1 "
+                           "Entweder die Engine zurückstellen oder Pass 1 "
                            f"mit {eng('label')} erneut laufen lassen.")
             if not hinweis:
                 hinweis = ("\n\nBitte zuerst Pass 1 laufen lassen - der "
@@ -10685,8 +10685,8 @@ class Worker(QtCore.QThread):
                     "without any deflicker." + hinweis_en)
             raise RuntimeError(
                 f"Keine {eng('ext')}-Profile im Ordner gefunden.\n\n"
-                f"{eng('label')} wuerde jedes Bild mit seinen "
-                "Standardwerten entwickeln - das Ergebnis waere ein "
+                f"{eng('label')} würde jedes Bild mit seinen "
+                "Standardwerten entwickeln - das Ergebnis wäre ein "
                 "Zeitraffer ganz ohne Entflackerung." + hinweis)
 
         if fehlend:
@@ -10701,7 +10701,7 @@ class Worker(QtCore.QThread):
             raise RuntimeError(
                 f"{len(fehlend)} von {len(files)} Bildern haben kein "
                 f"{eng('ext')}-Profil, zum Beispiel {namen}.\n\n"
-                "Diese Bilder wuerden ohne Korrektur entwickelt und im "
+                "Diese Bilder würden ohne Korrektur entwickelt und im "
                 "Video als Sprung auffallen.\n"
                 "Bitte Pass 1 erneut laufen lassen.")
 
@@ -10724,10 +10724,10 @@ class Worker(QtCore.QThread):
                 self.log.emit(
                     self._t("> Ursache ist fast immer: Pass 1 lief nicht, lief mit "
                     "einer anderen Engine, oder die Profile wurden "
-                    "zwischendurch zurueckgesetzt.",
+                    "zwischendurch zurückgesetzt.",
                 "> The cause is almost always: pass 1 did not run, ran with a different engine, or the profiles were reset in between."))
             elif not getattr(self, '_profile_berichtet', False):
-                self.log.emit(self._t(f"> Profile geprueft: {len(werte)} Bilder, "
+                self.log.emit(self._t(f"> Profile geprüft: {len(werte)} Bilder, "
                               f"Korrektur spannt {spanne:.2f} EV.",
                 f"> Profiles checked: {len(werte)} images, correction spans {spanne:.2f} EV."))
             self._profile_berichtet = True
@@ -10820,7 +10820,7 @@ class Worker(QtCore.QThread):
             self.log.emit(" ".join(cmds[0]) + "\n")
         if len(wellen) > 1:
             self.log.emit(self._t(
-                f"> Befehlszeile zu lang fuer Windows: {len(wellen)} Durchgaenge nacheinander.",
+                f"> Befehlszeile zu lang für Windows: {len(wellen)} Durchgänge nacheinander.",
                 f"> Command line too long for Windows: {len(wellen)} passes one after another."))
         for nr, welle in enumerate(wellen):
             self._run_engine_cli(welle, art_env, out_dir, len(files), label,
@@ -10879,7 +10879,7 @@ class Worker(QtCore.QThread):
             self.log.emit(
                 self._t(f"> Messung: {len(offen)} Bilder in {dauer_text(dauer)}"
                 + (f", {threads} gleichzeitig" if threads > 1 else "")
-                + (f"; {uebernommen} unveraenderte uebernommen"
+                + (f"; {uebernommen} unveränderte übernommen"
                    if uebernommen else ""),
                 f"> Measurement: {len(offen)} images in {dauer_text(dauer)}" + (f", {threads} at once" if threads > 1 else "") + (f"; {uebernommen} unchanged reused" if uebernommen else "")))
         if len(lin) < 3:
@@ -10937,14 +10937,14 @@ class Worker(QtCore.QThread):
                        {r['file']: r['residual_ev'] for r in rows})
         if apply_correction:
             save_calib(p['target_dir'], calib_map)
-            self.log.emit(self._t("> Nachkalibrierung geschrieben, groesste Anpassung "
+            self.log.emit(self._t("> Nachkalibrierung geschrieben, größte Anpassung "
                           f"{np.abs(resid).max():.3f} EV",
                 f"> Recalibration written, largest adjustment {np.abs(resid).max():.3f} EV"))
             if clipped:
                 self.log.emit(self._t(f"> WARNUNG: Bei {clipped} Bildern wurde die Kalibrierung "
                               f"auf {CALIB_LIMIT} EV begrenzt. Die Zielkurve aus Pass 1 "
                               "ist so nicht erreichbar - bitte Szenario und "
-                              "Deflicker-Staerke pruefen.",
+                              "Deflicker-Stärke prüfen.",
                 f"> WARNING: For {clipped} images the calibration was limited to {CALIB_LIMIT} EV. The target curve from pass 1 cannot be reached this way - please check the scenario and the deflicker strength."))
         return sigma, rows, changed
 
@@ -10972,7 +10972,7 @@ class Worker(QtCore.QThread):
         if not entflackern:
             self.log.emit(self._t(
                 "> OHNE Entflackern: Belichtung bleibt, wie aufgenommen; keine "
-                "Nachkalibrierung. Keyframes werden ueberblendet.",
+                "Nachkalibrierung. Keyframes werden überblendet.",
                 "> WITHOUT deflickering: exposure stays as recorded; no "
                 "recalibration. Keyframes are blended."))
             # Ohne Messung braucht es die Nacht auch nicht zu entwickeln.
@@ -10989,7 +10989,7 @@ class Worker(QtCore.QThread):
             raise RuntimeError(self._t(
                 f"{thin} von {len(files)} Bildern haben noch keine "
                 "RapidRAW-Einstellungen (.rrdata).\n\n"
-                "Bitte zuerst Pass 1 laufen lassen - er uebertraegt den Look der "
+                "Bitte zuerst Pass 1 laufen lassen - er überträgt den Look der "
                 "in RapidRAW bearbeiteten Bilder auf alle anderen.",
                 f"{thin} of {len(files)} images have no RapidRAW settings "
                 "(.rrdata) yet.\n\nPlease run pass 1 first - it carries the "
@@ -11037,7 +11037,7 @@ class Worker(QtCore.QThread):
                           "liegen bereits passend entwickelt vor.",
                 f"> Resuming: {uebersprungen} of {len(files)} images are already developed and up to date."))
         if not todo:
-            self.log.emit(self._t(f"> Alle Bilder sind aktuell, {eng('label')} wird uebersprungen.",
+            self.log.emit(self._t(f"> Alle Bilder sind aktuell, {eng('label')} wird übersprungen.",
                 f"> All images are up to date, {eng('label')} is skipped."))
         for rnd in range(max_rounds):
             self._check_abort()
@@ -11072,12 +11072,12 @@ class Worker(QtCore.QThread):
             self.log.emit(self._t(f"> Restflackern nach {label}: {residual:.4f} EV (Sigma)",
                 f"> Residual flicker after {self._l(label)}: {residual:.4f} EV (sigma)"))
             if residual < RESTFLACKERN_ZIEL:
-                self.log.emit(self._t("> Ziel erreicht, keine weitere Nachkalibrierung noetig.",
+                self.log.emit(self._t("> Ziel erreicht, keine weitere Nachkalibrierung nötig.",
                 "> Target reached, no further recalibration needed."))
                 break
             if rnd < max_rounds - 1:
                 if not changed:
-                    self.log.emit(self._t("> Keine nennenswerte Anpassung mehr noetig.",
+                    self.log.emit(self._t("> Keine nennenswerte Anpassung mehr nötig.",
                 "> No significant adjustment needed any more."))
                     break
                 todo = changed
@@ -11140,7 +11140,7 @@ class Worker(QtCore.QThread):
                 "Please export these images from Lightroom (file name as the "
                 "original) and start pass 2 again."))
         self.log.emit(self._t(
-            f"> Lightroom-Export vollstaendig: {len(export)} Bilder in {exp_dir}",
+            f"> Lightroom-Export vollständig: {len(export)} Bilder in {exp_dir}",
             f"> Lightroom export complete: {len(export)} images in {exp_dir}"))
         tief = any(q.lower().endswith(('.tif', '.tiff')) for q in export)
         faktoren = {}
@@ -11161,12 +11161,12 @@ class Worker(QtCore.QThread):
                 self._save_report("purelapse_pass2.csv", rows)
                 self.log.emit(self._t(
                     f"> Feinabgleich: Restflackern im Export {sigma:.4f} EV (Sigma), "
-                    f"groesster Ausgleich {max(abs(r['residual_ev']) for r in rows):.3f} EV.",
+                    f"größter Ausgleich {max(abs(r['residual_ev']) for r in rows):.3f} EV.",
                     f"> Fine adjustment: residual flicker in the export {sigma:.4f} EV "
                     f"(sigma), largest correction {max(abs(r['residual_ev']) for r in rows):.3f} EV."))
                 if begrenzt:
                     self.log.emit(self._t(
-                        f"> HINWEIS: Bei {begrenzt} Bildern war die Abweichung groesser als "
+                        f"> HINWEIS: Bei {begrenzt} Bildern war die Abweichung größer als "
                         f"{LR_FEIN_MAX} EV und wurde begrenzt. Wurde nach Pass 2 in "
                         "Lightroom noch einzeln nachbearbeitet?",
                         f"> NOTE: For {begrenzt} images the deviation exceeded "
@@ -11202,8 +11202,8 @@ class Worker(QtCore.QThread):
                 hinweise.update(lr_hinweise(read_arp_dict(sidecar(f))))
         if 'wb_auto' in hinweise:
             self.log.emit(self._t(
-                "> ACHTUNG: Ein Keyframe steht auf Weissabgleich \"Automatisch\". "
-                "Lightroom berechnet ihn dann fuer jedes Bild neu - das flackert "
+                "> ACHTUNG: Ein Keyframe steht auf Weißabgleich \"Automatisch\". "
+                "Lightroom berechnet ihn dann für jedes Bild neu - das flackert "
                 "in der Farbe. Besser eine feste Temperatur einstellen.",
                 "> WARNING: A keyframe uses white balance \"Auto\". Lightroom then "
                 "computes it for every frame - that flickers in colour. Better set "
@@ -11217,18 +11217,18 @@ class Worker(QtCore.QThread):
                 "applies it again, it computes values per frame - that flickers."))
         if n_veraltet:
             self.log.emit(self._t(
-                f"> {n_veraltet} exportierte Bilder sind aelter als ihre XMP - "
-                "die Einstellungen haben sich seit dem Export geaendert.",
+                f"> {n_veraltet} exportierte Bilder sind älter als ihre XMP - "
+                "die Einstellungen haben sich seit dem Export geändert.",
                 f"> {n_veraltet} exported images are older than their XMP - the "
                 "settings have changed since the export."))
         self.finished_ok.emit(self._t(
-            "Pass 2, Schritt 1 fertig: Belichtung und Keyframe-Uebergaenge stehen "
+            "Pass 2, Schritt 1 fertig: Belichtung und Keyframe-Übergänge stehen "
             f"in den XMP-Dateien von {len(files)} Bildern.\n\n"
             "Jetzt in Lightroom Classic:\n"
-            "1. Alle Bilder der Serie auswaehlen.\n"
+            "1. Alle Bilder der Serie auswählen.\n"
             "2. Metadaten → Metadaten aus Dateien lesen.\n"
-            "3. Exportieren als JPG (Qualitaet 100) oder TIFF 16 Bit, "
-            "Dateiname wie das Original, ohne Groessenaenderung, in den Ordner:\n"
+            "3. Exportieren als JPG (Qualität 100) oder TIFF 16 Bit, "
+            "Dateiname wie das Original, ohne Größenänderung, in den Ordner:\n"
             f"   {exp_dir}\n\n"
             "Danach Pass 2 noch einmal starten - Purelapse gleicht die "
             "exportierten Bilder fein ab und baut das Video.",
@@ -11301,7 +11301,7 @@ class Worker(QtCore.QThread):
             telefon = (self._telefon_fassung(out_video, p.get('fps'))
                        if p.get('telefon') else None)
             self.finished_ok.emit(self._t(
-                f"Fertiges Video:\n{out_video}" + (f"\nFuers Telefon:\n{telefon}" if telefon else ""),
+                f"Fertiges Video:\n{out_video}" + (f"\nFürs Telefon:\n{telefon}" if telefon else ""),
                 f"Finished video:\n{out_video}" + (f"\nFor the phone:\n{telefon}" if telefon else "")))
         else:
             self.finished_ok.emit(self._t(f"Entflackerte JPGs liegen in:\n{out_dir}",
@@ -11556,7 +11556,7 @@ def workflow_stand(ordner, lang='de'):
         wann = ""
     zeile = " \u00b7 ".join(teile + schritte)
     if wann:
-        zeile += (f"  \u00b7  last changed {wann}" if en else f"  \u00b7  zuletzt geaendert {wann}")
+        zeile += (f"  \u00b7  last changed {wann}" if en else f"  \u00b7  zuletzt geändert {wann}")
     return zeile
 
 
@@ -13284,7 +13284,7 @@ class MainWindow(QtWidgets.QWidget):
             "So geht es: in Telegram @BotFather anschreiben, /newbot senden und "
             "einen Namen vergeben - er antwortet mit dem Bot-Token. Dann dem "
             "neuen Bot eine beliebige Nachricht schicken und hier "
-            "\u201eChat-ID ermitteln\u201c druecken.")
+            "\u201eChat-ID ermitteln\u201c drücken.")
         hilfe_tg.setObjectName("hint")
         hilfe_tg.setWordWrap(True)
         gtg.addWidget(hilfe_tg, 3, 0, 1, 2)
@@ -13839,7 +13839,7 @@ class MainWindow(QtWidgets.QWidget):
         if not raw:
             text = self._t("JPG · ohne Engine", "JPG · no engine")
             tip = self._t(f"JPG-Serien rechnet Purelapse selbst, ohne Engine.\n"
-                          f"Fuer RAW eingestellt: {name}.\n\nKlick: Einstellungen",
+                          f"Für RAW eingestellt: {name}.\n\nKlick: Einstellungen",
                           f"Purelapse processes JPG sequences itself, without an engine.\n"
                           f"Set for RAW: {name}.\n\nClick: settings")
             farbe, rand = t['dim'], t['border2']
@@ -13857,7 +13857,7 @@ class MainWindow(QtWidgets.QWidget):
         elif not engine_vorhanden(cli):
             text = self._t(f"⚠ Engine: {name} – Programm fehlt",
                            f"⚠ Engine: {name} – program missing")
-            tip = self._t(f"Fuer Pass 2 und die Vorschau braucht Purelapse {eng('bin')}.\n\n"
+            tip = self._t(f"Für Pass 2 und die Vorschau braucht Purelapse {eng('bin')}.\n\n"
                           "Installiert als Programm oder als Flatpak (Flathub).\n"
                           "Klick: in den Einstellungen den Pfad eintragen.",
                           f"Pass 2 and the preview need {eng('bin')}.\n\n"
@@ -14112,13 +14112,13 @@ class MainWindow(QtWidgets.QWidget):
         self.btn_kf_edit.setEnabled(moeglich)
         if not passende_engine:
             self.btn_kf_edit.setToolTip(self._t(
-                "Schnelleinstellungen gibt es fuer ART, RawTherapee, Darktable, "
+                "Schnelleinstellungen gibt es für ART, RawTherapee, Darktable, "
                 "Lightroom und RapidRAW.",
                 "Quick settings exist for ART, RawTherapee, darktable, Lightroom "
                 "and RapidRAW."))
         elif ziel is None:
             self.btn_kf_edit.setToolTip(self._t(
-                "Noch kein Keyframe markiert. Dafuer in der Bildleiste "
+                "Noch kein Keyframe markiert. Dafür in der Bildleiste "
                 "bei einem Bild den Stern ★ "
                 "setzen - von dort werden die Einstellungen auf die "
                 "Nachbarbilder weitergetragen.",
@@ -14128,9 +14128,9 @@ class MainWindow(QtWidgets.QWidget):
         else:
             name = self.tiles[ziel].get('name', '?')
             self.btn_kf_edit.setToolTip(self._t(
-                f"Stellt {name} ein: Weissabgleich, Helligkeit, Kontrast, "
-                "Saettigung, Schaerfe und Entrauschen - ohne die Engine zu "
-                "oeffnen.\n\nEin anderes Keyframe: dessen Kachel "
+                f"Stellt {name} ein: Weißabgleich, Helligkeit, Kontrast, "
+                "Sättigung, Schärfe und Entrauschen - ohne die Engine zu "
+                "öffnen.\n\nEin anderes Keyframe: dessen Kachel "
                 "anklicken oder doppelklicken.",
                 f"Edits {name}: white balance, brightness, contrast, "
                 "saturation, sharpening and denoising - without opening "
@@ -14174,12 +14174,12 @@ class MainWindow(QtWidgets.QWidget):
                 QtWidgets.QMessageBox.information(
                     self, self._t("Noch kein Profil", "No profile yet"),
                     self._t(
-                        "Fuer dieses Bild gibt es noch kein vollstaendiges "
+                        "Für dieses Bild gibt es noch kein vollständiges "
                         f"{eng('ext')}-Profil, und es ist auch kein "
                         "Basisprofil vorhanden.\n\n"
                         "Einmal Pass 1 laufen lassen - der legt die Profile "
                         "an. Danach stehen die Schnelleinstellungen zur "
-                        "Verfuegung.",
+                        "Verfügung.",
                         "There is no complete "
                         f"{eng('ext')} profile for this image yet, and no "
                         "base profile either.\n\nRun pass 1 once - it "
@@ -14189,11 +14189,11 @@ class MainWindow(QtWidgets.QWidget):
             antwort = QtWidgets.QMessageBox.question(
                 self, self._t("Profil anlegen", "Create profile"),
                 self._t(
-                    f"Fuer dieses Bild gibt es noch kein {eng('ext')}-Profil.\n\n"
+                    f"Für dieses Bild gibt es noch kein {eng('ext')}-Profil.\n\n"
                     "Soll eines aus dem Basisprofil angelegt werden?\n"
                     f"Quelle: {quelle}\n\n"
-                    "Pass 1 ergaenzt darin spaeter nur die Belichtung und "
-                    "laesst die uebrigen Werte unangetastet.",
+                    "Pass 1 ergänzt darin später nur die Belichtung und "
+                    "lässt die übrigen Werte unangetastet.",
                     f"There is no {eng('ext')} profile for this image yet.\n\n"
                     f"Create one from the base profile?\nSource: {quelle}\n\n"
                     "Pass 1 will later only add the exposure and leave the "
@@ -14247,7 +14247,7 @@ class MainWindow(QtWidgets.QWidget):
             if spuren_neu:
                 return
             self._on_log("purelapse@engine:~$ " + self._t(
-                "Schnelleinstellungen: nichts angekreuzt, Profil unveraendert.",
+                "Schnelleinstellungen: nichts angekreuzt, Profil unverändert.",
                 "Quick settings: nothing ticked, profile unchanged."))
             return
         try:
@@ -14271,8 +14271,8 @@ class MainWindow(QtWidgets.QWidget):
             self._on_log(f"    [{sec}] {key} = {wert}")
         if 'tonkurve' in eingefroren or 'tonkurve_fest' in eingefroren:
             self._on_log("> " + self._t(
-                "Auto-angepasste Tonkurve abgeschaltet: sie wuerde fuer jedes "
-                "Bild neu berechnet und liesse das Video flackern.",
+                "Auto-angepasste Tonkurve abgeschaltet: sie würde für jedes "
+                "Bild neu berechnet und ließe das Video flackern.",
                 "Auto-matched tone curve switched off: it would be computed "
                 "anew for every frame and make the video flicker."))
         if fehlgeschlagen:
@@ -14281,7 +14281,7 @@ class MainWindow(QtWidgets.QWidget):
                 + ", ".join(fehlgeschlagen))
         else:
             self._on_log("> " + self._t(
-                "Nachgelesen und bestaetigt. Pass 2 traegt die Werte auf die "
+                "Nachgelesen und bestätigt. Pass 2 trägt die Werte auf die "
                 "Nachbarbilder weiter.",
                 "Read back and confirmed. Pass 2 carries the values to the "
                 "neighbouring frames."))
@@ -14525,6 +14525,14 @@ class MainWindow(QtWidgets.QWidget):
             # steht deshalb nicht in der Uebersetzungstabelle.
             self._on_filter_keyframes(self.btn_kf_filter.isChecked())
         self._update_kf_buttons()
+        if getattr(self, 'lbl_summary', None) is not None:
+            # Die Zusammenfassung in der Aktionsleiste wird aus dem
+            # Zustand zusammengesetzt ("Pass 1: 1155 Bilder messen ...")
+            # und steht deshalb nicht in der Uebersetzungstabelle. Ohne
+            # diesen Aufruf bleibt sie nach einem Sprachwechsel in der
+            # alten Sprache stehen, bis sich der Schritt aendert - mitten
+            # in einer sonst englischen Oberflaeche.
+            self.zusammenfassung()
         self._apply_theme(self.theme)
 
     def _on_lang_changed(self, idx):
@@ -14534,12 +14542,12 @@ class MainWindow(QtWidgets.QWidget):
         if not self.target_dir or not os.path.isdir(self.target_dir):
             QtWidgets.QMessageBox.warning(
                 self, "Kein Ordner" if self.lang == 'de' else "No folder",
-                "Bitte zuerst einen Zeitraffer-Ordner waehlen."
+                "Bitte zuerst einen Zeitraffer-Ordner wählen."
                 if self.lang == 'de' else "Please select a timelapse folder first.")
             return
         dlg = ResetDialog(self.target_dir, self.lang, self)
         if dlg.exec_() == QtWidgets.QDialog.Accepted:
-            self._on_log(self._t(f"purelapse@engine:~$ RESET - {dlg.deleted} Dateien geloescht",
+            self._on_log(self._t(f"purelapse@engine:~$ RESET - {dlg.deleted} Dateien gelöscht",
                                  f"purelapse@engine:~$ RESET - {dlg.deleted} files deleted"))
             self.cam_keyframes = None
             self.lbl_cam_status.setText("Standard (Mitte)" if self.lang == 'de'
@@ -14564,7 +14572,7 @@ class MainWindow(QtWidgets.QWidget):
         """Meldet im Protokoll, was beim Oeffnen umgeraeumt wurde."""
         if verschoben:
             self._on_log(self._t(
-                f"purelapse@engine:~$ {len(verschoben)} Dateien aus einer aelteren Version "
+                f"purelapse@engine:~$ {len(verschoben)} Dateien aus einer älteren Version "
                 f"in den Ordner {PL_ORDNER} verschoben: " + ", ".join(verschoben[:6])
                 + (" ..." if len(verschoben) > 6 else ""),
                 f"purelapse@engine:~$ Moved {len(verschoben)} files from an older version "
@@ -14572,7 +14580,7 @@ class MainWindow(QtWidgets.QWidget):
                 + (" ..." if len(verschoben) > 6 else "")))
         if geblieben:
             self._on_log(self._t(
-                f"> HINWEIS: {len(geblieben)} aeltere Dateien blieben im Bilderordner, weil im "
+                f"> HINWEIS: {len(geblieben)} ältere Dateien blieben im Bilderordner, weil im "
                 f"Ordner {PL_ORDNER} schon gleichnamige liegen: " + ", ".join(geblieben[:6]),
                 f"> NOTE: {len(geblieben)} older files stayed in the image folder because the "
                 f"{PL_ORDNER} folder already holds files of the same name: " + ", ".join(geblieben[:6])))
@@ -14695,7 +14703,7 @@ class MainWindow(QtWidgets.QWidget):
                 antwort = QtWidgets.QMessageBox.question(
                     self, eng('label'),
                     self._t(f"{eng('label')} ist als Flatpak installiert.\n\n"
-                            f"Dieses verwenden? (Nein: eine Programmdatei waehlen)",
+                            f"Dieses verwenden? (Nein: eine Programmdatei wählen)",
                             f"{eng('label')} is installed as a Flatpak.\n\n"
                             f"Use it? (No: choose a program file)"),
                     QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No |
@@ -15027,7 +15035,7 @@ class MainWindow(QtWidgets.QWidget):
         lo, mid, hi = basis
         if hi > lo * 1.5:
             intervall = self._t(
-                f"Intervall laeuft von {lo:.0f}s auf {hi:.0f}s (bei Holy Grail normal)",
+                f"Intervall läuft von {lo:.0f}s auf {hi:.0f}s (bei Holy Grail normal)",
                 f"Interval ramps from {lo:.0f}s to {hi:.0f}s (normal for holy grail)")
         else:
             intervall = self._t(f"Intervall {mid:.0f}s", f"Interval {mid:.0f}s")
@@ -15154,14 +15162,14 @@ class MainWindow(QtWidgets.QWidget):
             self.chk_unter.setChecked(not self.chk_unter.isChecked())
             self.chk_unter.blockSignals(False)
             self.lbl_status.setText(self._t(
-                "Erst nach dem Lauf - die Bilderliste darf sich dabei nicht aendern.",
+                "Erst nach dem Lauf - die Bilderliste darf sich dabei nicht ändern.",
                 "Only after the run - the list of images must not change meanwhile."))
             return
         self._on_log("purelapse@engine:~$ " + (self._t(
-            "Unterordner werden einbezogen (ausser dem Purelapse-Ordner).",
+            "Unterordner werden einbezogen (außer dem Purelapse-Ordner).",
             "Subfolders are included (except the Purelapse folder).")
             if self._tief() else self._t(
-            "Nur die Bilder im gewaehlten Ordner.",
+            "Nur die Bilder im gewählten Ordner.",
             "Only the images in the selected folder.")))
         self._bereich = (None, None)
         self._set_folder(self.target_dir)
@@ -15191,11 +15199,11 @@ class MainWindow(QtWidgets.QWidget):
         self.lbl_doppelt.setToolTip(self._t(
             f"Lightroom exportiert alle Bilder in einen Ordner und benennt sie "
             f"nach dem Dateinamen – gleich benannte Bilder aus verschiedenen "
-            f"Unterordnern wuerden einander ueberschreiben.\n\n"
+            f"Unterordnern würden einander überschreiben.\n\n"
             f"Zum Beispiel „{beispiel}“ in: {wo}\n\n"
             f"Mit ART, RawTherapee, darktable oder RapidRAW ist das kein "
             f"Problem: dort bekommt jeder Unterordner seinen eigenen Ordner "
-            f"fuer die entwickelten Bilder.",
+            f"für die entwickelten Bilder.",
             f"Lightroom exports all images into one folder and names them "
             f"after the file name – images with the same name from different "
             f"subfolders would overwrite each other.\n\n"
@@ -15316,9 +15324,9 @@ class MainWindow(QtWidgets.QWidget):
         # Zahlen
         if not an:
             self.lbl_nacht_info.setText(self._t(
-                "Fuer 24-Stunden-Zeitraffer: die Nacht faellt aus dem Video, "
+                "Für 24-Stunden-Zeitraffer: die Nacht fällt aus dem Video, "
                 "der Tag bleibt. Gemessen wird die Helligkeit der Szene - auch "
-                "wenn die Kamera nachts laenger belichtet hat.",
+                "wenn die Kamera nachts länger belichtet hat.",
                 "For 24-hour timelapses: the night drops out of the video, the "
                 "day stays. Measured is the brightness of the scene - even if "
                 "the camera exposed longer at night."))
@@ -15339,7 +15347,7 @@ class MainWindow(QtWidgets.QWidget):
                     f"{weg} von {len(alle)} Bildern fallen weg ({strecken} "
                     f"Nachtstrecke{'n' if strecken != 1 else ''}). Video "
                     f"{videolaenge_text(len(rest) / fps)} statt "
-                    f"{videolaenge_text(len(alle) / fps)}. Die Grenze laesst "
+                    f"{videolaenge_text(len(alle) / fps)}. Die Grenze lässt "
                     "sich auch im Diagramm verschieben.",
                     f"{weg} of {len(alle)} frames drop out ({strecken} night "
                     f"stretch{'es' if strecken != 1 else ''}). Video "
@@ -15348,7 +15356,7 @@ class MainWindow(QtWidgets.QWidget):
                     "can also be dragged in the chart."))
             else:
                 self.lbl_nacht_info.setText(self._t(
-                    "Kein Bild liegt unter der Grenze - es faellt nichts weg.",
+                    "Kein Bild liegt unter der Grenze - es fällt nichts weg.",
                     "No frame lies below the threshold - nothing drops out."))
         self._bereich_zeigen()
         self._update_filesize_estimate()
@@ -15552,14 +15560,14 @@ class MainWindow(QtWidgets.QWidget):
         if float(daten.get('clip', 0.0)) > CLIP_SCHWELLE_VORSCHAU:
             m = QtWidgets.QLabel("\u25b2")
             m.setStyleSheet(f"color: {t_k['warn']}; font-size: 11px;")
-            m.setToolTip(self._t("Ausgefressene Lichter (vorlaeufig, aus dem "
+            m.setToolTip(self._t("Ausgefressene Lichter (vorläufig, aus dem "
                                  "Vorschaubild)", "Blown highlights "
                                  "(preliminary, from the preview)"))
             fuss.addWidget(m)
         if float(daten.get('hl_bunt', 0.0)) > 0.15:
             m = QtWidgets.QLabel("\u25cf")
             m.setStyleSheet(f"color: {t_k['curves']['ev']}; font-size: 11px;")
-            m.setToolTip(self._t("Verfaerbte Lichter - Abhilfe: im Keyframe "
+            m.setToolTip(self._t("Verfärbte Lichter - Abhilfe: im Keyframe "
                                  "'Lichter rekonstruieren' einschalten",
                                  "Tinted highlights - remedy: switch on "
                                  "'reconstruct highlights' in a keyframe"))
@@ -16248,14 +16256,14 @@ class MainWindow(QtWidgets.QWidget):
             f"⚠ {n} frames with tinted highlights"))
         self.lbl_farbstich.setToolTip(self._t(
             f"In {n} von {ges} Bildern sind die hellsten Stellen farbig "
-            "statt weiss - der rosa Sonnenball.\n\n"
-            "Im Kern der Sonne steht Gruen zuerst am Anschlag, und die "
-            "Faktoren des Weissabgleichs heben Rot und Blau danach weiter "
+            "statt weiß - der rosa Sonnenball.\n\n"
+            "Im Kern der Sonne steht Grün zuerst am Anschlag, und die "
+            "Faktoren des Weißabgleichs heben Rot und Blau danach weiter "
             "an. Eine negative Belichtungskorrektur hilft dagegen nicht.\n\n"
             "Abhilfe: ein Bild als Keyframe markieren, "
-            "\u201eKeyframe einstellen\u201c oeffnen und dort "
+            "\u201eKeyframe einstellen\u201c öffnen und dort "
             "\u201eLichter rekonstruieren\u201c einschalten. Die "
-            "Interpolation traegt das auf die ganze Sequenz.\n\n"
+            "Interpolation trägt das auf die ganze Sequenz.\n\n"
             f"Betroffen ab Bild: {', '.join(str(i) for i in betroffen[:25])}"
             + (" ..." if n > 25 else ""),
             f"In {n} of {ges} frames the brightest areas are coloured "
@@ -16274,7 +16282,7 @@ class MainWindow(QtWidgets.QWidget):
             " border-radius: 9px; padding: 1px 9px; font-weight: bold;")
         self.lbl_farbstich.setVisible(True)
         self._on_log("purelapse@engine:~$ " + self._t(
-            f"{n} von {ges} Bildern haben verfaerbte Lichter. Abhilfe: in "
+            f"{n} von {ges} Bildern haben verfärbte Lichter. Abhilfe: in "
             "einem Keyframe 'Lichter rekonstruieren' einschalten.",
             f"{n} of {ges} frames have tinted highlights. Remedy: switch "
             "on 'reconstruct highlights' in a keyframe."))
@@ -16316,7 +16324,7 @@ class MainWindow(QtWidgets.QWidget):
                 (f"⚠ {anzahl} frame with blown highlights" if anzahl == 1
                  else f"⚠ {anzahl} frames with blown highlights"))
             if not genau:
-                kurz += self._t(" (vorlaeufig)", " (provisional)")
+                kurz += self._t(" (vorläufig)", " (provisional)")
             liste = "\n".join(
                 self._t(f"Bild {i}: {100.0 * v:.1f} % der Pixel geklippt",
                         f"frame {i}: {100.0 * v:.1f} % of pixels clipped")
@@ -16328,10 +16336,10 @@ class MainWindow(QtWidgets.QWidget):
                     "Gemessen an den Sensordaten in 16 Bit und linearem Licht - "
                     "diese Lichter sind wirklich verloren und lassen sich auch "
                     "durch eine negative Belichtungskorrektur nicht "
-                    "zurueckholen.\n"
-                    "Fuer den Deflicker ist das unschaedlich: die Messung "
-                    "laesst ausgebrannte Stellen samt schmalem Saum aus, "
-                    "solange mindestens ein Fuenftel des Bildes uebrig bleibt.",
+                    "zurückholen.\n"
+                    "Für den Deflicker ist das unschädlich: die Messung "
+                    "lässt ausgebrannte Stellen samt schmalem Saum aus, "
+                    "solange mindestens ein Fünftel des Bildes übrig bleibt.",
                     f"{anzahl} of {gesamt} frames ({anteil:.0f} %) have more than "
                     f"{100 * CLIP_SCHWELLE_RAW:.1f} % clipped pixels.\n"
                     "Measured on the 16-bit sensor data in linear light - these "
@@ -16346,7 +16354,7 @@ class MainWindow(QtWidgets.QWidget):
                     f"{100 * CLIP_SCHWELLE_VORSCHAU:.0f} % geklippte Pixel im "
                     "Vorschaubild.\n"
                     "Gemessen am eingebetteten JPEG der Kamera. Das ist die "
-                    "Kamera-Entwicklung und klippt frueher als die Sensordaten - "
+                    "Kamera-Entwicklung und klippt früher als die Sensordaten - "
                     "im RAW steckt oft noch Zeichnung.\n"
                     "Pass 1 misst es genau und ersetzt diese Angabe.",
                     f"{anzahl} of {gesamt} frames ({anteil:.0f} %) have more than "
@@ -16355,7 +16363,7 @@ class MainWindow(QtWidgets.QWidget):
                     "Measured on the camera's embedded JPEG, which clips earlier "
                     "than the sensor data - the RAW often still holds detail.\n"
                     "Pass 1 measures it precisely and replaces this figure.")
-            tip = erklaerung + "\n\n" + self._t("Staerkste Faelle:",
+            tip = erklaerung + "\n\n" + self._t("Stärkste Fälle:",
                                                  "Worst cases:") + "\n" + liste
             self._clip_warn = True
             self._on_log("purelapse@engine:~$ " + kurz.replace("⚠ ", "") +
@@ -16594,7 +16602,7 @@ class MainWindow(QtWidgets.QWidget):
                'qsv': self._t("Intel QuickSync", "Intel QuickSync"),
                'vaapi': self._t("die Grafikkarte (VAAPI)", "the graphics card (VAAPI)")}
         wer = art.get(c['hw'], self._t("die Grafikkarte", "the graphics card"))
-        ursache = self._t("Haeufigste Ursache ist ein Grafiktreiber, der nicht zur "
+        ursache = self._t("Häufigste Ursache ist ein Grafiktreiber, der nicht zur "
                           "FFmpeg-Fassung passt.",
                           "The usual cause is a graphics driver that does not match "
                           "this FFmpeg build.")
@@ -16608,9 +16616,9 @@ class MainWindow(QtWidgets.QWidget):
             # genauso aus wie eine fehlende Laufzeit.
             ursache = self._t(
                 "Die Grafikeinheit ist vorhanden, aber dieser Benutzer darf ihre "
-                "Geraetedatei unter /dev/dri nicht oeffnen. Dafuer braucht es die "
-                "Gruppe \u201erender\u201c (auf aelteren Systemen \u201evideo\u201c); "
-                "nach dem Eintragen ist eine neue Anmeldung noetig.",
+                "Gerätedatei unter /dev/dri nicht öffnen. Dafür braucht es die "
+                "Gruppe \u201erender\u201c (auf älteren Systemen \u201evideo\u201c); "
+                "nach dem Eintragen ist eine neue Anmeldung nötig.",
                 "The graphics chip is there, but this user is not allowed to open its "
                 "device file under /dev/dri. That needs the \u201crender\u201d group "
                 "(\u201cvideo\u201d on older systems); log out and in again afterwards.")
@@ -16621,8 +16629,8 @@ class MainWindow(QtWidgets.QWidget):
                 "QuickSync braucht neben dem Grafiktreiber eine eigene Laufzeit, "
                 "und genau die fehlt hier. Sie steckt in einem eigenen Paket: "
                 "libvpl zusammen mit vpl-gpu-rt (Intel Tiger Lake und neuer) "
-                "bzw. intel-media-sdk/libmfx fuer aeltere Intel-Einheiten. "
-                "Unter Debian und Ubuntu heisst das Paket libmfx-gen1.2.",
+                "bzw. intel-media-sdk/libmfx für ältere Intel-Einheiten. "
+                "Unter Debian und Ubuntu heißt das Paket libmfx-gen1.2.",
                 "Beyond the graphics driver, QuickSync needs a runtime of its own, "
                 "and that is what is missing here. It comes in a separate package: "
                 "libvpl together with vpl-gpu-rt (Intel Tiger Lake and newer), or "
@@ -16632,9 +16640,9 @@ class MainWindow(QtWidgets.QWidget):
             folge = self._t("Das Rendern bleibt damit auf der Grafikeinheit.",
                             "Rendering then stays on the graphics chip.")
         else:
-            folge = self._t("Das Ergebnis ist gleichwertig, das Rendern dauert laenger.",
+            folge = self._t("Das Ergebnis ist gleichwertig, das Rendern dauert länger.",
                             "The result is equivalent, encoding just takes longer.")
-        return (self._t(f"Der Codec \u201e{c['label']}\u201c laeuft auf diesem Rechner nicht.\n\n"
+        return (self._t(f"Der Codec \u201e{c['label']}\u201c läuft auf diesem Rechner nicht.\n\n"
                         f"FFmpeg kann {wer} nicht ansprechen. {ursache}\n\n"
                         f"Meldung von FFmpeg:\n{grund}\n\n"
                         f"Soll stattdessen \u201e{fb['label']}\u201c verwendet werden? {folge}",
@@ -16653,7 +16661,7 @@ class MainWindow(QtWidgets.QWidget):
             return
         ausweich = self._codec_ausweich(idx)
         antwort = QtWidgets.QMessageBox.question(
-            self, self._t("Codec nicht verfuegbar", "Codec not available"),
+            self, self._t("Codec nicht verfügbar", "Codec not available"),
             self._codec_fallback_text(idx, grund, ausweich),
             QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
             QtWidgets.QMessageBox.Yes)
@@ -16690,13 +16698,13 @@ class MainWindow(QtWidgets.QWidget):
         if self.batch_running:
             params['codec_idx'] = ausweich
             erst = probe_grund_text(grund, self.lang).splitlines()[0] if grund else '?'
-            self._on_log(self._t(f"> ACHTUNG: {c['label']} laeuft hier nicht ({erst})",
+            self._on_log(self._t(f"> ACHTUNG: {c['label']} läuft hier nicht ({erst})",
                                  f"> WARNING: {c['label']} does not work here ({erst})"))
             self._on_log(self._t(f"> Es wird auf {fb['label']} umgestellt.",
                                  f"> Switching to {fb['label']}."))
             return True
         antwort = QtWidgets.QMessageBox.question(
-            self, self._t("Codec nicht verfuegbar", "Codec not available"),
+            self, self._t("Codec nicht verfügbar", "Codec not available"),
             self._codec_fallback_text(idx, grund, ausweich),
             QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
             QtWidgets.QMessageBox.Yes)
@@ -16900,7 +16908,7 @@ class MainWindow(QtWidgets.QWidget):
     def _launch(self, params, banner):
         # Erst pruefen, ob der Video-Encoder ueberhaupt arbeitet.
         if not self._preflight_codec(params):
-            self.lbl_status.setText(self._t("Abgebrochen - Codec nicht verfuegbar",
+            self.lbl_status.setText(self._t("Abgebrochen - Codec nicht verfügbar",
                                             "Cancelled - codec not available"))
             return
         self._log_leeren()
@@ -16976,7 +16984,7 @@ class MainWindow(QtWidgets.QWidget):
         if not files:
             QtWidgets.QMessageBox.warning(
                 self, "Keine Bilder" if self.lang == 'de' else "No images",
-                "Im gewaehlten Ordner sind keine passenden Bilder."
+                "Im gewählten Ordner sind keine passenden Bilder."
                 if self.lang == 'de' else "No matching images in the selected folder.")
             return
         width, res_name = self.res_map[self.cmb_res.currentIndex()]
@@ -17037,12 +17045,12 @@ class MainWindow(QtWidgets.QWidget):
             QtWidgets.QMessageBox.information(
                 self, self._t("Kein Ordner", "No folder"),
                 self._t("Es gibt noch keinen Ausgabeordner. Bitte zuerst einen "
-                        "Zeitraffer-Ordner waehlen oder ein Video erzeugen.",
+                        "Zeitraffer-Ordner wählen oder ein Video erzeugen.",
                         "There is no output folder yet. Please select a timelapse "
                         "folder or create a video first."))
             return
         QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(d))
-        self._on_log(self._t(f"purelapse@engine:~$ Ordner geoeffnet: {d}",
+        self._on_log(self._t(f"purelapse@engine:~$ Ordner geöffnet: {d}",
                              f"purelapse@engine:~$ Folder opened: {d}"))
 
     def _enable_buttons(self):
@@ -17105,7 +17113,7 @@ class MainWindow(QtWidgets.QWidget):
             return
         if QtWidgets.QMessageBox.question(
                 self, self._t("Warteschlange leeren", "Clear queue"),
-                self._t(f"Alle {len(self.queue)} Auftraege verwerfen?",
+                self._t(f"Alle {len(self.queue)} Aufträge verwerfen?",
                         f"Discard all {len(self.queue)} jobs?"),
                 QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
                 QtWidgets.QMessageBox.No) != QtWidgets.QMessageBox.Yes:
@@ -17138,7 +17146,7 @@ class MainWindow(QtWidgets.QWidget):
                           f"Batch finished: {fertig} done, {fehler} failed.")
             self._on_log("\npurelapse@engine:~$ " + msg)
             self._telegram_melden(fehler == 0, msg,
-                                  self._t(f"Warteschlange, {len(self.queue)} Auftraege",
+                                  self._t(f"Warteschlange, {len(self.queue)} Aufträge",
                                           f"Queue, {len(self.queue)} jobs"))
             QtWidgets.QMessageBox.information(self, self._t("Stapel fertig", "Batch done"), msg)
             return
@@ -17586,8 +17594,8 @@ class MainWindow(QtWidgets.QWidget):
             if not silent:
                 QtWidgets.QMessageBox.information(
                     self, self._t("Keine GPS-Daten", "No GPS data"),
-                    self._t("Das erste Bild enthaelt keine GPS-EXIF-Daten. Bitte "
-                            "Breite/Laenge manuell eingeben.",
+                    self._t("Das erste Bild enthält keine GPS-EXIF-Daten. Bitte "
+                            "Breite/Länge manuell eingeben.",
                             "The first image has no GPS EXIF data. Please enter "
                             "latitude/longitude manually."))
             return False

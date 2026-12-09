@@ -26,7 +26,7 @@ with pe.ohne_fsync():
     neben = []
     th = threading.Thread(target=lambda: (pe.datei_atomar(f + ".b", "b"), neben.append(len(gezaehlt))))
     th.start(); th.join()
-    pruef(neben == [1], "ein anderer Faden sichert weiter (Oberflaeche)")
+    pruef(neben == [1], "ein anderer Faden sichert weiter (Oberfläche)")
     with pe.ohne_fsync():
         pass
     gezaehlt.clear()

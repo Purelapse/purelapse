@@ -111,11 +111,30 @@
   <url type="help">https://purelapse.org/guide.html</url>
   <url type="vcs-browser">https://github.com/purelapse/purelapse</url>
 
+  <!--
+    Die Bilder liegen als JPEG unter assets/appstream/ und entstehen aus
+    den Anleitungsbildern (siehe docs/assets/anleitung). Je Bild gibt es
+    die englische und die deutsche Fassung der Oberflaeche; welche
+    gezeigt wird, entscheidet das Softwarezentrum ueber xml:lang.
+  -->
   <screenshots>
     <screenshot type="default">
-      <image>https://purelapse.org/screenshot.jpg</image>
-      <caption>Filmstrip, brightness curve and settings</caption>
-      <caption xml:lang="de">Bildleiste, Helligkeitsverlauf und Einstellungen</caption>
+      <image>https://purelapse.org/assets/appstream/deflicker_en.jpg</image>
+      <image xml:lang="de">https://purelapse.org/assets/appstream/deflicker_de.jpg</image>
+      <caption>Pass 1: the measured brightness of every frame, and the curve it is smoothed onto</caption>
+      <caption xml:lang="de">Pass 1: die gemessene Helligkeit jedes Bildes und die Kurve, auf die sie geglättet wird</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://purelapse.org/assets/appstream/keyframes_en.jpg</image>
+      <image xml:lang="de">https://purelapse.org/assets/appstream/keyframes_de.jpg</image>
+      <caption>Keyframes marked in the filmstrip; Purelapse blends between them</caption>
+      <caption xml:lang="de">Keyframes in der Bildleiste markiert; Purelapse blendet dazwischen über</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://purelapse.org/assets/appstream/quick-settings_en.jpg</image>
+      <image xml:lang="de">https://purelapse.org/assets/appstream/quick-settings_de.jpg</image>
+      <caption>Shaping a keyframe without leaving Purelapse</caption>
+      <caption xml:lang="de">Einen Keyframe gestalten, ohne Purelapse zu verlassen</caption>
     </screenshot>
   </screenshots>
 
@@ -163,12 +182,14 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.51.0" date="2026-12-09" type="development">
+      <url type="details">https://purelapse.org/versions.html</url>
+    </release>
     <release version="2.50.0" date="2026-12-04" type="development">
       <url type="details">https://purelapse.org/versions.html</url>
     </release>
     <release version="2.49.0" date="2026-12-03" type="development"/>
     <release version="2.48.0" date="2026-12-02" type="development"/>
     <release version="2.47.0" date="2026-11-27" type="development"/>
-    <release version="2.46.1" date="2026-11-27" type="development"/>
   </releases>
 </component>

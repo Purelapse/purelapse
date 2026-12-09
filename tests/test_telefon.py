@@ -18,7 +18,7 @@ src = open(pm.__file__, encoding='utf-8').read()
 print("=== Der Schalter ===")
 pruef(pm.TELEFON_ZUSATZ == "_Telefon" and pm.TELEFON_BREITE == 1920
       and pm.TELEFON_FPS == 30, "Masse der Telefon-Fassung")
-pruef('self.chk_telefon = QtWidgets.QCheckBox(' in src, "Schalter in der Oberflaeche")
+pruef('self.chk_telefon = QtWidgets.QCheckBox(' in src, "Schalter in der Oberfläche")
 pruef("'telefon': self.chk_telefon," in src, "Einstellung wird gemerkt")
 pruef("'telefon': self.chk_telefon.isChecked()," in src, "und an den Lauf weitergereicht")
 pruef("'chk_telefon': 'TT_TELEFON'" in src, "Erklaerung am Schalter")
@@ -29,25 +29,25 @@ pruef('"Zusätzlich fürs Telefon (1080p, 30 fps)": "Also a version for the phon
 pruef(texte.count('"TT_TELEFON"') == 2, "Erklaerung auf Deutsch und Englisch")
 sicht = src.split("self.chk_video.setVisible(not is_raw)")[1].split("\n\n")[0]
 pruef("self.chk_telefon" in sicht,
-      "der Schalter erscheint und verschwindet mit den uebrigen Video-Einstellungen")
+      "der Schalter erscheint und verschwindet mit den übrigen Video-Einstellungen")
 
 print("=== Der FFmpeg-Befehl ===")
 teil = src.split("    def _telefon_fassung")[1].split("\n    def ")[0]
 for muss in ('"-c:v", "libx264"', '"-profile:v", "high"', '"-pix_fmt", "yuv420p"',
              '"-movflags", "+faststart"', '"-an"', 'TELEFON_CRF'):
     pruef(muss in teil, f"im Befehl fehlt {muss}")
-pruef("scale='min(%d,iw)':-2" in teil, "kleiner machen ja, groesser nie")
+pruef("scale='min(%d,iw)':-2" in teil, "kleiner machen ja, größer nie")
 pruef("min(float(TELEFON_FPS)" in teil, "eine langsamere Bildrate bleibt, wie sie ist")
 pruef("self._check_abort()" in teil and "prozesse_sanft_beenden" in teil,
       "ein Abbruch beendet auch diesen FFmpeg")
 pruef("tempfile.TemporaryFile()" in teil,
-      "die Meldungen gehen in eine Datei - eine volle Pipe liesse FFmpeg stehen")
+      "die Meldungen gehen in eine Datei - eine volle Pipe ließe FFmpeg stehen")
 
 print("=== Zwei Ausgaenge im Programm ===")
 pruef(src.count("self._telefon_fassung(out_video, p.get('fps'))") == 2,
       "beide Wege (JPG und RAW) legen die Fassung an")
 pruef(src.count("if p.get('telefon') else None") == 2, "und nur, wenn der Schalter an ist")
-pruef(src.count('Fuers Telefon:\\n{telefon}') == 2
+pruef(src.count('Fürs Telefon:\\n{telefon}') == 2
       and src.count('For the phone:\\n{telefon}') == 2,
       "die Schlussmeldung nennt die zweite Datei")
 pruef("Die Hauptfassung ist davon nicht betroffen" in teil
@@ -86,7 +86,7 @@ if shutil.which("ffmpeg"):
     pruef(W()._telefon_fassung(os.path.join(o, "gibtsnicht.mp4"), 30) is None,
           "fehlende Quelle: None")
 else:
-    print("  (ohne FFmpeg uebersprungen)")
+    print("  (ohne FFmpeg übersprungen)")
 
 print(f"\n{OK} Pruefungen bestanden, {FEHL} fehlgeschlagen")
 sys.exit(1 if FEHL else 0)

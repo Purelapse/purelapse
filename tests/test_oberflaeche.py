@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 import os  # fuer die Pfade der Pruefumgebung
-"""Oberflaeche: Ablauf-Anzeige, Protokoll mit Zeitstempel, Farbschema."""
+"""Oberfläche: Ablauf-Anzeige, Protokoll mit Zeitstempel, Farbschema."""
 import os, sys, io, re, glob, datetime
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pruefstand"))
 from stand import *
@@ -32,7 +32,7 @@ for lab, f, g, zus in (("Messe Ergebnis", 0, 50, ""), ("Nachkalibrierung 2", 7, 
 k = pm.status_kurz
 pruef(k("Entwicklung: 12/963 | 0:10 von ca. 9:00 | Rest 8:50") == "Entwicklung  \u00b7  12 von 963", k("Entwicklung: 12/963 | 0:10 von ca. 9:00 | Rest 8:50"))
 pruef("of 963" in k("Entwicklung: 12/963 | 0:10 of approx. 9:00 | 8:50 left", 'en'), "englische Kurzfassung")
-pruef(k("Fertig \u2714") == "Fertig \u2714" and k("Schreibe Sidecar: A.NEF") == "Schreibe Sidecar: A.NEF", "andere Texte werden veraendert")
+pruef(k("Fertig \u2714") == "Fertig \u2714" and k("Schreibe Sidecar: A.NEF") == "Schreibe Sidecar: A.NEF", "andere Texte werden verändert")
 pruef("Blur 3" in k("Rendere Video: 5/60 | Blur 3 | 0:01 von ca. 0:10 | Rest 0:09"), "Zusatz fehlt in der Kurzfassung")
 
 print("=== 2. Plan ===")
@@ -59,7 +59,7 @@ A.melde("Nachkalibrierung 1", 3, 20, 1130.0)
 pruef(A.schritte[1]['zustand'] == 'fertig' and A.schritte[2]['zustand'] == 'aktiv' and A.schritte[2]['runde'] == 1, "Nachkalibrierung")
 A.melde("Messe Ergebnis", 5, 20, 1140.0)
 pruef(A.schritte[2]['zustand'] == 'aktiv' and A.schritte[1]['zustand'] == 'fertig' and abs(A.schritte[1]['dauer'] - 28) < 1e-6,
-      "die Messung nach der Nachkalibrierung springt zurueck")
+      "die Messung nach der Nachkalibrierung springt zurück")
 pruef(abs(A.rest(A.schritte[2], 1150.0) - 30) < 1e-6, f"Restzeit rechnet nicht ab dem Teilschritt: {A.rest(A.schritte[2], 1150.0)}")
 A.melde("Nachkalibrierung 2", 1, 5, 1160.0)
 pruef(A.schritte[2]['runde'] == 2 and len(A.schritte) == 4, "zweite Runde legt einen neuen Schritt an")
@@ -67,10 +67,10 @@ A.melde("Rendere Video", 10, 100, 1200.0)
 pruef(abs(A.schritte[2]['dauer'] - 70) < 1e-6 and A.schritte[3]['zustand'] == 'aktiv', "Uebergang zum Video")
 A.abschliessen(True, 1300.0)
 pruef([s['zustand'] for s in A.schritte] == ['fertig'] * 4 and A.ende == 1300.0 and A.erfolg, "Abschluss")
-pruef(abs(A.gesamt_dauer(9999.0) - 300) < 1e-6, "Gesamtdauer laeuft nach dem Ende weiter")
+pruef(abs(A.gesamt_dauer(9999.0) - 300) < 1e-6, "Gesamtdauer läuft nach dem Ende weiter")
 pruef(abs(sum(s['dauer'] for s in A.schritte) - 298) < 1e-6, f"Summe der Schritte: {sum(s['dauer'] for s in A.schritte)}")
 A.melde("Entwicklung", 1, 2, 1400.0)
-pruef(A.schritte[0]['zustand'] == 'fertig', "nach dem Ende wird noch etwas geaendert")
+pruef(A.schritte[0]['zustand'] == 'fertig', "nach dem Ende wird noch etwas geändert")
 # Schritt entfaellt, unerwarteter Schritt kommt dazu
 B = pm.Ablauf(['entwicklung', 'messung', 'kalib', 'video'], jetzt=0.0)
 B.melde("Entwicklung", 1, 5, 1.0); B.melde("Messe Ergebnis", 1, 5, 10.0); B.melde("Analysiere Kamera-Wackeln", 1, 5, 20.0)
@@ -114,7 +114,7 @@ pruef(la("> WARNUNG: Keine Keyframes gefunden.") == ('warnung', "WARNUNG: Keine 
 pruef(la("> ACHTUNG: 3 Formatabweichungen")[0] == 'warnung' and la("[FEHLER] kaputt")[0] == 'fehler', "Achtung/Fehler")
 pruef(la("    [Exposure] Saturation = 22") == ('fort', "[Exposure] Saturation = 22"), "Fortsetzungszeile")
 pruef(la("/usr/bin/ffmpeg -y -f rawvideo -i - out.mp4")[0] == 'befehl' and la("/x/ART-cli -S -Y -o /a -c <Bilderliste>")[0] == 'befehl', "Befehlszeile")
-pruef(la("> Ziel erreicht, keine weitere Nachkalibrierung noetig.")[0] == 'ok', "Erfolg")
+pruef(la("> Ziel erreicht, keine weitere Nachkalibrierung nötig.")[0] == 'ok', "Erfolg")
 pruef(la("> Restflackern nach Entwicklung: 0.0042 EV (Sigma)") == ('text', "Restflackern nach Entwicklung: 0.0042 EV (Sigma)"), "normale Zeile")
 pruef(la("> Hinweis: keine Warnung im Text")[0] == 'text', "'Warnung' mitten im Satz faerbt die Zeile")
 h = pm.log_html("> Starte RAW Pass 2 (Rendern)...", w, t)
@@ -136,7 +136,7 @@ for thema in ('dark', 'light'):
         tt = pm.thema_mit_schritt(thema, schritt)
         qss = pm.build_stylesheet(tt)
         pruef(qss.count("{") == qss.count("}"), f"{thema}/{schritt}: Klammern unausgeglichen")
-        pruef("border-top: 5px solid" not in qss, "der Rahmen-Trick fuer den Pfeil ist noch da")
+        pruef("border-top: 5px solid" not in qss, "der Rahmen-Trick für den Pfeil ist noch da")
         bilder = re.findall(r"url\(([^)]*)\)", qss)
         pruef(len(bilder) >= 6 and all(b and os.path.exists(b) for b in bilder), f"{thema}/{schritt}: Bilder fehlen: {bilder}")
         for name in ("QFrame#statuscard", "QLabel#statustitel", 'QFrame#phase[zustand="aktiv"]', "QFrame#phasenstrich",
@@ -185,10 +185,10 @@ pruef(all("bis " in x[1] for x in tx if x[2] == 'fertig'), f"erledigte Schritte 
 lauf_ = [g for g in gesehen if g[0].startswith("Rendere Video")]
 pruef(lauf_ and all(" | " not in g[1] for g in lauf_), f"Zeiten stehen noch in der Statuszeile: {lauf_[:1]}")
 pruef(lauf_ and any(x[2] == 'aktiv' and "Video rendern" in x[0] and "seit" in x[1] for x in lauf_[-1][2]), f"laufender Schritt nicht hervorgehoben: {lauf_[-1][2] if lauf_ else ''}")
-pruef(lauf_ and "gestartet" in lauf_[-1][3] and "l\u00e4uft seit" in lauf_[-1][3], f"Laufzeit waehrend des Laufs: {lauf_[-1][3] if lauf_ else ''}")
+pruef(lauf_ and "gestartet" in lauf_[-1][3] and "l\u00e4uft seit" in lauf_[-1][3], f"Laufzeit während des Laufs: {lauf_[-1][3] if lauf_ else ''}")
 mitte = [g for g in gesehen if g[0].startswith("Messe Ergebnis")]
 pruef(mitte and any(x[2] == 'offen' for x in mitte[0][2]) and any(x[2] == 'fertig' for x in mitte[0][2]),
-      f"waehrend des Laufs fehlen erledigte oder ausstehende Schritte: {mitte[0][2] if mitte else ''}")
+      f"während des Laufs fehlen erledigte oder ausstehende Schritte: {mitte[0][2] if mitte else ''}")
 pruef(videos(o), "es entstand kein Video")
 # Farbschema wechseln: das Protokoll bleibt vollstaendig
 n_vor = len(f.txt_log._zeilen); text_vor = list(f.txt_log._zeilen)
@@ -287,7 +287,7 @@ pruef(fa.unten_w.minimumHeight() >= 1, "es ist gar keine Mindesthoehe gesetzt")
 pruef("for karte in (self.box_actions, self.status_card):" in zieh,
       "Aktionsleiste und Statuskarte haben keine eigene Untergrenze")
 pruef(zieh.count("setMinimumHeight(0)") >= 2,
-      "die Untergrenze wird vor dem Messen nicht zurueckgesetzt und waechst dann immer weiter")
+      "die Untergrenze wird vor dem Messen nicht zurückgesetzt und waechst dann immer weiter")
 zeig = open(pm.__file__, encoding='utf-8').read().split(
     "    def _ablauf_zeigen")[1].split("\n    def ")[0]
 pruef("self._unten_ziehbar()" in zeig,
@@ -318,7 +318,7 @@ qss = pm.build_stylesheet(pm.THEMES['dark'])
 pruef("QPushButton#zweitrang" in qss and pm.THEMES['dark']['accent'] in qss,
       "das Stilblatt kennt den hervorgehobenen Knopf nicht")
 pruef("QSplitter#hochteiler::handle" in qss, "der Griff des Teilers ist nicht gestaltet")
-pruef(not fa.btn_cancel.isVisible(), "Abbrechen steht herum, obwohl nichts laeuft")
+pruef(not fa.btn_cancel.isVisible(), "Abbrechen steht herum, obwohl nichts läuft")
 pruef(getattr(fa.btn_queue_open, 'text', None) is not None
       and not isinstance(fa.btn_queue_open, pm.QtWidgets.QPushButton),
       "Warteschlange… ist noch ein Knopf in der Reihe")
@@ -328,7 +328,7 @@ pruef(hasattr(fa, 'plot_band') and hasattr(fa, 'plot_schein'),
 quelle = open(pm.__file__, encoding='utf-8').read()
 pruef(quelle.index("self.plot_band = ") < quelle.index("self.plot_raw = ")
       and quelle.index("self.plot_schein = ") < quelle.index("self.plot_smooth = "),
-      "Band und Schein werden ueber ihren Kurven gezeichnet")
+      "Band und Schein werden über ihren Kurven gezeichnet")
 pruef("blass(" in quelle.split("def _apply_theme")[1][:4000],
       "das Farbschema setzt die durchscheinenden Stifte nicht")
 
@@ -354,19 +354,19 @@ pe.konfig_setzen('fenster', {'x': 40, 'y': 30, 'breite': 1280, 'hoehe': 720,
                              'teiler_quer': [300, 900], 'teiler_hoch': [600, 220]})
 fw2 = pm.MainWindow()
 pruef((fw2.width(), fw2.height()) == (1280, 720),
-      f"gemerkte Groesse nicht uebernommen: {fw2.width()}x{fw2.height()}")
+      f"gemerkte Groesse nicht übernommen: {fw2.width()}x{fw2.height()}")
 pruef(fw2.txt_log.isVisible(), "das Protokoll kommt nicht so wieder, wie es war")
 herst = open(pm.__file__, encoding='utf-8').read().split(
     "    def _fenster_herstellen")[1].split("\n    def ")[0]
 pruef("availableGeometry" in herst,
       "ein Fenster vom abgezogenen zweiten Monitor landet unerreichbar im Nichts")
 pruef("breite >= 900 and hoehe >= 560" in herst,
-      "eine unsinnig kleine gemerkte Groesse wird uebernommen")
+      "eine unsinnig kleine gemerkte Groesse wird übernommen")
 pruef("self._fenster_stand" in open(pm.__file__, encoding='utf-8').read().split(
       "    def _unten_einpassen")[1].split("\n    def ")[0],
       "das Einpassen beim Start ueberschreibt die gemerkte Aufteilung")
 pe.konfig_setzen('fenster', {'breite': 10, 'hoehe': 10})
 fw3 = pm.MainWindow()
-pruef(fw3.width() >= 900, f"winzige gemerkte Groesse uebernommen: {fw3.width()}")
+pruef(fw3.width() >= 900, f"winzige gemerkte Groesse übernommen: {fw3.width()}")
 
 print(f"{OK} Pruefungen bestanden, {FEHL} fehlgeschlagen")

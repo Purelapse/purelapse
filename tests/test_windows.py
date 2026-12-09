@@ -156,7 +156,7 @@ for pfad in dateien:
                       and not z.lstrip().startswith("#"))
     for muster, was in NUR_POSIX:
         pruef(not re.search(muster, rumpf, re.M),
-              f"{name}: {was} laeuft unter Windows nicht")
+              f"{name}: {was} läuft unter Windows nicht")
 
 print(f"\n{OK} Pruefungen bestanden, {FEHL} fehlgeschlagen")
 sys.exit(1 if FEHL else 0)

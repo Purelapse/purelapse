@@ -77,7 +77,7 @@ pr = pe.read_arp_dict(pe.sidecar(d[2])); pe.quick_apply(pr, {'contrast': -20})
 pe.write_arp_dict(pe.sidecar(d[2]), pr)
 w._entwickelte_zeigen(); pe.set_engine('rt')
 pruef(not w.tiles[2]['img'].toolTip() and w.tiles[2]['qimg'] is w.tiles[2]['qimg_kamera'],
-      "Profil geaendert, ohne neu einzulesen: Kachel zeigt wieder das Kamerabild")
+      "Profil geändert, ohne neu einzulesen: Kachel zeigt wieder das Kamerabild")
 pruef("Pass 2" in (w.tiles[1]['img'].toolTip() or ""), "die anderen bleiben")
 w.cmb_engine.setCurrentIndex(0); pe.set_engine('art')
 pruef(all("Pass 2" not in (t_['img'].toolTip() or "") for t_ in w.tiles),
@@ -93,7 +93,7 @@ pruef(not w.tiles[3]['img'].toolTip() or "Pass 2" in w.tiles[3]['img'].toolTip()
 src = open(os.path.join(PROJEKT, "purelapse_main.py"), encoding="utf-8").read()
 pruef("if art in ('ini', 'darktable', 'rapidraw') and engine_vorhanden(self.cli):" in src, "Lightroom wird nicht aufgerufen")
 
-print("=== Verkleinern: Einheit fuer ART ===")
+print("=== Verkleinern: Einheit für ART ===")
 vp = pe.vorschau_profil({'Version': {'AppVersion': '1.25'}, 'Resize': {'Unit': 'cm', 'PPI': '300'}}, 480)
 pruef(vp['Resize']['Unit'] == 'px' and vp['Resize']['Width'] == '480' and vp['Resize']['DataSpecified'] == '3'
       and vp['Resize']['Enabled'] == 'true', f"Vorschau-Profil: {vp['Resize']}")

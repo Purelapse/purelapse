@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 import os  # fuer die Pfade der Pruefumgebung
-"""Bildweise Automatik der Engines: finden, einfrieren, im Ablauf pruefen."""
+"""Bildweise Automatik der Engines: finden, einfrieren, im Ablauf prüfen."""
 import os, sys, io, glob, subprocess, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pruefstand"))
 from stand import *
@@ -34,9 +34,9 @@ pruef(p['Exposure']['Curve'] == pe.FILMKURVE['rt'][1] and p['Exposure']['CurveMo
 pruef(p['Exposure']['Compensation'] == '0.1', "die Belichtung wurde angefasst")
 pruef(pe.automatik_finden(p) == [] and pe.automatik_einfrieren(p) == [], "zweiter Durchgang aendert noch etwas")
 p = rt()                                   # Schluessel fehlt: mit -d gilt das Standardprofil
-pruef(pe.automatik_finden(p) == ['tonkurve'], "fehlender Schluessel gilt bei RawTherapee nicht als Automatik")
+pruef(pe.automatik_finden(p) == ['tonkurve'], "fehlender Schlüssel gilt bei RawTherapee nicht als Automatik")
 pe.automatik_einfrieren(p)
-pruef(p['Exposure']['HistogramMatching'] == 'false', "fehlender Schluessel wird nicht ausdruecklich gesetzt")
+pruef(p['Exposure']['HistogramMatching'] == 'false', "fehlender Schlüssel wird nicht ausdruecklich gesetzt")
 eigene = "1;0;0;0.2;0.15;0.8;0.9;1;1;"
 p = rt(HistogramMatching='true', CurveFromHistogramMatching='false', Curve=eigene, CurveMode='Standard')
 pe.automatik_einfrieren(p)
@@ -45,15 +45,15 @@ pruef(p['Exposure']['Curve'] == eigene and p['Exposure']['CurveMode'] == 'Standa
 p = rt(HistogramMatching='true', CurveFromHistogramMatching='true', Curve=eigene, CurveMode='Standard', Curve2='1;0;0;1;1;')
 pruef(pe.automatik_finden(p) == ['tonkurve_fest'], "festgeschriebene Auto-Kurve nicht erkannt")
 pe.automatik_einfrieren(p)
-pruef(p['Exposure']['Curve'] == eigene, "festgeschriebene Kurve veraendert")
+pruef(p['Exposure']['Curve'] == eigene, "festgeschriebene Kurve verändert")
 pruef(p['Exposure']['HistogramMatching'] == 'false' and p['Exposure']['CurveMode'] == 'FilmLike'
-      and p['Exposure']['Curve2'] == '0;', "festgeschriebene Kurve nicht aus dem Auto-Modus geloest")
+      and p['Exposure']['Curve2'] == '0;', "festgeschriebene Kurve nicht aus dem Auto-Modus gelöst")
 p = rt(HistogramMatching='false', Curve='0;')
 pruef(pe.automatik_finden(p) == [] and pe.automatik_einfrieren(p) == [] and p['Exposure']['Curve'] == '0;',
       "eine bewusst lineare Kurve wird angefasst")
 duenn = {'Exposure': {'Compensation': '0.2'}}
 pruef(pe.automatik_einfrieren(duenn) == [] and duenn == {'Exposure': {'Compensation': '0.2'}},
-      "ein unvollstaendiges Profil wird veraendert")
+      "ein unvollstaendiges Profil wird verändert")
 
 print("=== 2. Erkennen und Einfrieren (ART) ===")
 pe.set_engine('art')
@@ -68,15 +68,15 @@ pruef(pe.automatik_finden(p) == ['tonkurve'], "ART: Auto-Kurve nicht erkannt")
 pe.automatik_einfrieren(p)
 pruef(p['ToneCurve']['HistogramMatching'] == 'false' and p['ToneCurve']['Curve'] == pe.FILMKURVE['art'][1]
       and p['ToneCurve']['CurveMode'] == 'Neutral', f"ART: nicht eingefroren: {p['ToneCurve']}")
-pruef('HistogramMatching' not in p['Exposure'], "ART: Schluessel in die falsche Sektion geschrieben")
+pruef('HistogramMatching' not in p['Exposure'], "ART: Schlüssel in die falsche Sektion geschrieben")
 p = art({'Enabled': 'true', 'HistogramMatching': 'true', 'CurveFromHistogramMatching': 'true', 'Curve': eigene})
 vorher = dict(p['ToneCurve'])
 pruef(pe.automatik_finden(p) == [] and pe.automatik_einfrieren(p) == [] and p['ToneCurve'] == vorher,
-      "ART: in der Oberflaeche festgeschriebene Kurve wird angefasst")
+      "ART: in der Oberfläche festgeschriebene Kurve wird angefasst")
 p = art()                                  # ohne -d: fehlende Sektion heisst aus
 pruef(pe.automatik_finden(p) == [] and 'ToneCurve' not in p, "ART: fehlende Sektion gilt als Automatik")
 p = art({'Enabled': 'true', 'Curve': '0;'})
-pruef(pe.automatik_finden(p) == [], "ART: fehlender Schluessel gilt als Automatik")
+pruef(pe.automatik_finden(p) == [], "ART: fehlender Schlüssel gilt als Automatik")
 p = art({'Enabled': 'false', 'HistogramMatching': 'true'})
 pruef(pe.automatik_finden(p) == [], "ART: abgeschaltete Tonkurve gemeldet")
 p = art(log={'Enabled': 'true', 'Auto': 'true', 'Gain': '1.5'})
@@ -98,9 +98,9 @@ pruef(pe.nicht_ueberblendbar(a, b) == [('Exposure', 'Curve')], f"verschieden lan
 b['Exposure']['Curve'] = a['Exposure']['Curve']; b['Exposure']['CurveMode'] = 'FilmLike'
 pruef(pe.nicht_ueberblendbar(a, b) == [('Exposure', 'CurveMode')], "Textwert nicht gemeldet")
 b['Exposure']['CurveMode'] = 'Standard'; b['White Balance']['Setting'] = 'Custom'
-pruef(pe.nicht_ueberblendbar(a, b) == [], "Weissabgleich-Umstellung faelschlich gemeldet")
+pruef(pe.nicht_ueberblendbar(a, b) == [], "Weißabgleich-Umstellung faelschlich gemeldet")
 
-print("=== 4. Ablauf: Profile aus einer aelteren Version (Automatik noch an) ===")
+print("=== 4. Ablauf: Profile aus einer älteren Version (Automatik noch an) ===")
 N = 60
 for engine, cli, sek in (('rt', RT_CLI, 'Exposure'), ('art', ART_CLI, 'ToneCurve')):
     o = O("auto_" + engine); d, _ = szene(o, n=N); leeren()
@@ -139,12 +139,12 @@ for engine, cli, sek in (('rt', RT_CLI, 'Exposure'), ('art', ART_CLI, 'ToneCurve
     jp = sorted(glob.glob(out + "/*.jpg"))
     ev = [helligkeit_ev(cv2.imread(x)) for x in jp]
     pruef(ev[40] - ev[10] > 0.3, f"{engine}: Helligkeit des Keyframes kommt nicht an ({ev[40]-ev[10]:+.2f})")
-    pruef(not any("ueberblenden" in z for z in e2.log), f"{engine}: Fehlalarm harte Umschaltung")
+    pruef(not any("überblenden" in z for z in e2.log), f"{engine}: Fehlalarm harte Umschaltung")
     print(f"   {engine}: gesamt {fl:.4f}, Himmel {him:.4f}, Vordergrund {vor:.4f} EV")
     # zweiter Lauf: nichts mehr zu tun, keine Meldung, keine Neuentwicklung
     e3 = lauf(parameter(o, d, raw_mode='pass2', art_cli_path=cli, engine=engine))
     pruef(e3.ok() and not any("Auto-angepasste" in z for z in e3.log), f"{engine}: zweiter Lauf meldet erneut")
-    pruef(any("wird uebersprungen" in z or "Alle Bilder sind aktuell" in z for z in e3.log),
+    pruef(any("wird übersprungen" in z or "Alle Bilder sind aktuell" in z for z in e3.log),
           f"{engine}: zweiter Lauf entwickelt neu")
 
 print("=== 5. Ablauf: Keyframes mit verschiedenen Kurven werden gemeldet ===")
@@ -154,7 +154,7 @@ o = O("auto_rt"); d = sorted(glob.glob(o + "/*.NEF"))
 p = pe.read_arp_dict(pe.sidecar(d[40])); p['Exposure']['Curve'] = "1;0;0;0.5;0.5;1;1;"
 pe.write_arp_dict(pe.sidecar(d[40]), p)
 e = lauf(parameter(o, d, raw_mode='pass2', art_cli_path=RT_CLI, engine='rt'))
-z = [x for x in e.log if "nicht weich ueberblenden" in x]
+z = [x for x in e.log if "nicht weich überblenden" in x]
 pruef(e.ok() and len(z) == 1 and "[Exposure] Curve" in z[0] and "IMG_0010" in z[0] and "IMG_0040" in z[0],
       f"harte Umschaltung nicht gemeldet: {z}")
 
@@ -168,7 +168,7 @@ a = src.index("def _open_quick_dialog")
 teil = src[a:src.index("def _on_tile_selected", a)]
 pruef(teil.index("schnell_profil(") < teil.index("write_arp_dict(pfad, profil)"),
       "Schnelleinstellungen frieren nicht vor dem Schreiben ein")
-print("=== 5. Weissabgleich von der Kamera loesen ===")
+print("=== 5. Weißabgleich von der Kamera loesen ===")
 # Steht er auf "Kamera", nimmt die Engine je Bild den Wert dieser Aufnahme.
 # Bei fester Einstellung an der Kamera ist das ueberall derselbe - dann gibt
 # es nichts zu tun. Bei Automatik an der Kamera wandert er, und Purelapse
@@ -183,12 +183,12 @@ for engine, fest in (('art', 'CustomTemp'), ('rt', 'Custom')):
     pruef(pe.wb_festschreiben(kamera) and kamera['White Balance']['Setting'] == fest,
           f"{engine}: nicht festgeschrieben ({kamera['White Balance'].get('Setting')})")
     pruef(kamera['White Balance']['Temperature'] == '5200',
-          f"{engine}: die Temperatur wurde dabei veraendert")
+          f"{engine}: die Temperatur wurde dabei verändert")
     pruef(not pe.wb_festschreiben(kamera), f"{engine}: ein zweites Mal festgeschrieben")
 pe.set_engine('art')
 pruef(pe.wb_kamerawert({'White Balance': {'Setting': 'CustomTemp', 'Temperature': '5200',
                                           'Green': '1.0'}}) is None,
-      "ein schon festgeschriebener Weissabgleich gilt als Kamerawert")
+      "ein schon festgeschriebener Weißabgleich gilt als Kamerawert")
 pruef(pe.wb_kamerawert({'White Balance': {'Setting': 'Auto', 'Temperature': '5200',
                                           'Green': '1.0'}}) == (5200.0, 1.0),
       "die Automatik der Engine zaehlt nicht mit")
@@ -203,14 +203,14 @@ for e in ('dt', 'rr', 'lr'):
     pe.set_engine(e)
     k = {'White Balance': {'Setting': 'Camera', 'Temperature': '5200', 'Green': '1.0'}}
     pruef(not pe.wb_festschreiben(k) or e == 'lr',
-          f"{e}: Weissabgleich faelschlich festgeschrieben")
+          f"{e}: Weißabgleich faelschlich festgeschrieben")
 pe.set_engine('art')
 # Der Ablauf: nur bei ini-Engines, nur ab zwei Keyframes, und vor der Verteilung
 teil = src[src.index("def _wb_entkoppeln"):src.index("def _prepare_keyframe_profiles")]
 pruef("eng('kind') != 'ini'" in teil and "len(kf_idx) < 2" in teil,
       "die Bedingungen fehlen")
 pruef("if len(bekannt) < 2:" in teil,
-      "bei ueberall gleichem Weissabgleich darf nichts geschrieben werden")
+      "bei ueberall gleichem Weißabgleich darf nichts geschrieben werden")
 pruef(src.index("self._wb_entkoppeln(kf_idx, arp_files)")
       < src.index("first_arp = strip_rank(read_arp_dict(arp_files[first]))"),
       "das Loesen steht nicht vor dem Lesen der Keyframe-Profile")

@@ -38,7 +38,7 @@ cmd = ["flatpak:com.rawtherapee.RawTherapee", "-S", "-Y", "-o", aus, "-c",
 echt = pe.engine_befehl(cmd, {'OMP_NUM_THREADS': '4'})
 pruef(echt[:3] == ["flatpak", "run", "--command=rawtherapee-cli"], f"{echt[:3]}")
 i = echt.index("com.rawtherapee.RawTherapee")
-pruef(echt[i + 1:] == cmd[1:], "Argumente unveraendert")
+pruef(echt[i + 1:] == cmd[1:], "Argumente unverändert")
 frei = [a for a in echt[:i] if a.startswith("--filesystem=")]
 pruef(frei == [f"--filesystem={bilder}"], f"Freigaben: {frei}")
 pruef("--env=OMP_NUM_THREADS=4" in echt[:i], "Threads")
@@ -62,7 +62,7 @@ pruef(not any(a.startswith("--filesystem=") for a in echt) and "--command=ART-cl
 pruef(pe.engine_befehl(["/usr/bin/rawtherapee-cli", "-c", "x"]) == ["/usr/bin/rawtherapee-cli", "-c", "x"], "Datei")
 pruef(pe.engine_befehl([]) == [], "leer")
 
-print("=== Oberflaeche und Aufrufstellen ===")
+print("=== Oberfläche und Aufrufstellen ===")
 src = open(os.path.join(PROJEKT, "purelapse_main.py"), encoding="utf-8").read()
 pruef(src.count("engine_befehl(") >= 3, "Engine-Aufrufe ohne Flatpak-Umsetzung")
 pruef("os.path.isfile(cli_pfad)" not in src and "os.path.isfile(art)" not in src, "alte Dateipruefung")

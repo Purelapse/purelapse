@@ -43,7 +43,7 @@ bloecke = [pm.jpg_bloecke(p) for p in pfade]
 print("=== 1. Die Ausgangslage ===")
 frei = np.ones(bloecke[0][0].shape, bool)
 for b in bloecke: frei &= ~b[1]
-pruef(frei.mean() < pm.MESS_MIN_ANTEIL, f"Szene brennt nicht genug aus, Pruefung waere wirkungslos ({frei.mean():.2f})")
+pruef(frei.mean() < pm.MESS_MIN_ANTEIL, f"Szene brennt nicht genug aus, Pruefung wäre wirkungslos ({frei.mean():.2f})")
 
 print("=== 2. Heller gemacht misst sich heller ===")
 w = pm.sequenz_helligkeit(bloecke)
@@ -56,7 +56,7 @@ for i in range(40, N):
         pruef(r < 0.95, f"Bild {i}: {faktor[i]}x dunkler gemacht, gemessen {r:.2f}")
 pruef(all(v is not None for v in w), "einzelne Bilder ohne Messwert")
 
-print("=== 3. Die Nachkalibrierung laeuft nicht weg ===")
+print("=== 3. Die Nachkalibrierung läuft nicht weg ===")
 # Ein Bild, das in Wahrheit stimmt, wird so lange korrigiert, wie die Messung es verlangt
 k = 1.0
 for runde in range(4):
@@ -66,7 +66,7 @@ for runde in range(4):
     m = pm.sequenz_helligkeit(reihe)
     soll = np.mean(m[:-1])
     k *= soll / m[-1]
-pruef(0.85 < k < 1.18, f"Nachkalibrierung laeuft weg: Faktor {k:.2f} nach 4 Runden")
+pruef(0.85 < k < 1.18, f"Nachkalibrierung läuft weg: Faktor {k:.2f} nach 4 Runden")
 
 print("=== 4. Median ohne NaN ===")
 a = rng.random((25, 300)); a[a < 0.3] = np.nan; a[:, 5] = np.nan

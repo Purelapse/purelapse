@@ -56,11 +56,11 @@ def keyframe():
         chk, sl, lbl, d = dlg.regler['saturation']; chk.setChecked(True); sl.setValue(22)
         chk, sl, lbl, d = dlg.regler['wb_temp']; chk.setChecked(True); sl.setValue(6400)
         if dlg.cmb_hl is not None: dlg.chk_hl.setChecked(True)
-        print("      gewaehlt:", dlg.werte(), "| Lichter:", dlg.hl_wert())
+        print("      gewählt:", dlg.werte(), "| Lichter:", dlg.hl_wert())
     _basis.ANTWORTEN['QuickLookDialog'] = bedienen
     f._open_quick_dialog()
     d = pe.read_arp_dict(pe.sidecar(dateien[20]))
-    print("   im Profil: Saettigung", d['Exposure'].get('Saturation'), "| WB", d['White Balance'].get('Setting'), d['White Balance'].get('Temperature'), "| Lichter", pe.hl_lesen(d), "| Belichtung", d['Exposure'].get('Compensation'))
+    print("   im Profil: Sättigung", d['Exposure'].get('Saturation'), "| WB", d['White Balance'].get('Setting'), d['White Balance'].get('Temperature'), "| Lichter", pe.hl_lesen(d), "| Belichtung", d['Exposure'].get('Compensation'))
     log(f, "Schnelleinstellungen", "Nachgelesen", "ACHTUNG")
 schritt("3. Keyframe markieren und einstellen", keyframe)
 
@@ -81,7 +81,7 @@ def pass2():
     f._start()
     print("   Status:", f.lbl_status.text()[:100])
     print("   Rueckfragen:", meldungen(n0))
-    log(f, "Keyframes gefunden", "geprueft", "Restflackern", "ACHTUNG", "WARNUNG", "FEHLER", "in 0:")
+    log(f, "Keyframes gefunden", "geprüft", "Restflackern", "ACHTUNG", "WARNUNG", "FEHLER", "in 0:")
     v = videos(ordner)
     if v:
         fl, n = video_flackern(v[0]); print(f"   Video: {os.path.basename(v[0])}, {n} Bilder, Flackern {fl:.4f} EV")
@@ -94,7 +94,7 @@ def codec():
     f.cmb_codec.setCurrentIndex(1)         # NVIDIA - gibt es hier nicht
     print("   nach Wahl von NVENC steht die Liste auf:", f.cmb_codec.currentText())
     print("   Rueckfrage:", [m[:150] for m in meldungen(n0)])
-schritt("6. Hardware-Codec waehlen, den es nicht gibt", codec)
+schritt("6. Hardware-Codec wählen, den es nicht gibt", codec)
 
 def sprache():
     f._apply_language('en')
@@ -109,7 +109,7 @@ def schlange():
     f._go_step('render')
     n0 = len(_basis.PROTOKOLL)
     f._queue_add()
-    print("   Auftraege:", len(f.queue), [j.get('label', '?')[:60] for j in f.queue])
+    print("   Aufträge:", len(f.queue), [j.get('label', '?')[:60] for j in f.queue])
     for v in videos(ordner): os.remove(v)
     f._queue_run() if hasattr(f, '_queue_run') else f.btn_q_run.click()
     print("   nach dem Stapel:", [j.get('status') for j in f.queue], "| Video da:", bool(videos(ordner)))

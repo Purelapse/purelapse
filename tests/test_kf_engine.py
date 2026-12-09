@@ -32,7 +32,7 @@ def stand_der_anzeige(w):
     w.btn_kf_filter.setChecked(False)
     return sterne, gefiltert, w._kf_count
 
-print("=== 1. Ordner mit Darktable geoeffnet ===")
+print("=== 1. Ordner mit Darktable geöffnet ===")
 w = pm.MainWindow(); w.txt_art_path.setText(RT_CLI); w.rb_raw.setChecked(True)
 w.cmb_engine.setCurrentIndex(2); w._set_folder(o); w.cmb_engine.setCurrentIndex(2)
 pe.set_engine('dt')
@@ -49,10 +49,10 @@ pruef(all(t['chk'].isChecked() == (i in (5, 12, 18)) for i, t in enumerate(w.til
 neu = {p: os.stat(p).st_mtime_ns for p in glob.glob(o + "/*.pp3") + glob.glob(o + "/*.xmp")}
 pruef(neu == zeiten, "der Abgleich hat Dateien geschrieben")
 
-print("=== 3. Zurueck auf Darktable, dann Stern von Hand ===")
+print("=== 3. Zurück auf Darktable, dann Stern von Hand ===")
 w.cmb_engine.setCurrentIndex(2)
 s, g, z = stand_der_anzeige(w)
-pruef(s == g == z == 1, f"zurueck auf Darktable: Sterne {s}, Filter {g}, Zaehler {z}")
+pruef(s == g == z == 1, f"zurück auf Darktable: Sterne {s}, Filter {g}, Zaehler {z}")
 w.cmb_engine.setCurrentIndex(1)
 w.tiles[5]['chk'].setChecked(False)     # von Hand entfernt: muss in die Datei
 pruef(not pe.check_is_keyframe(d[5] + ".pp3"), "Stern von Hand entfernt, Profil sagt weiter Keyframe")

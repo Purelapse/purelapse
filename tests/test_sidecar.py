@@ -65,8 +65,8 @@ ordner = os.path.join(SCRATCH, "sc_ok")
 bilder = bau(ordner, 6)
 w = ns["W"]()
 w._pruefe_sidecars(bilder)
-pruef(any("Profile geprueft" in z for z in w.log.zeilen),
-      f"kein Bericht ueber die Profile: {w.log.zeilen}")
+pruef(any("Profile geprüft" in z for z in w.log.zeilen),
+      f"kein Bericht über die Profile: {w.log.zeilen}")
 pruef(not any("WARNUNG" in z for z in w.log.zeilen),
       f"Warnung ohne Grund: {w.log.zeilen}")
 
@@ -141,12 +141,12 @@ w = ns["W"]()
 w._pruefe_sidecars(bilder)
 pruef(not any("WARNUNG" in z for z in w.log.zeilen), "Fehlalarm bei echter Spanne")
 
-print("=== 6. Darktable bleibt aussen vor ===")
+print("=== 6. Darktable bleibt außen vor ===")
 pe.set_engine('dt')
 bilder = bau(os.path.join(SCRATCH, "sc_dt"), 4, fehlend=4)
 w = ns["W"]()
 w._pruefe_sidecars(bilder)   # darf nicht werfen
-pruef(w.log.zeilen == [], f"Darktable wird geprueft, obwohl anders gebaut: {w.log.zeilen}")
+pruef(w.log.zeilen == [], f"Darktable wird geprüft, obwohl anders gebaut: {w.log.zeilen}")
 pe.set_engine('rt')
 
 print("=== 7. Der Aufruf der Engine ===")
@@ -159,7 +159,7 @@ pruef("self._pruefe_sidecars(files)" in rw, "die Pruefung wird nicht aufgerufen"
 pruef(rw.index("_run_darktable_cli") < rw.index("_pruefe_sidecars"),
       "Darktable muss vor der Pruefung abgefangen werden")
 pruef(rw.index("_pruefe_sidecars") < rw.index("prozess_anzahl"),
-      "erst pruefen, dann Prozesse starten")
+      "erst prüfen, dann Prozesse starten")
 
 print("=== 8. Ausgabe der Engine wird immer mitgelesen ===")
 rc = schnitt(src, "    def _run_engine_cli", "    def _run_darktable_cli")
@@ -188,7 +188,7 @@ w._engine_warnungen_melden([_log("Warning: sidecar file requested but not found 
                                  "Error: no sidecar procparams found for: A.NEF\n"
                                  "  Merging sidecar procparams.\n")], "Test")
 pruef(any("ACHTUNG: 1 Profil" in z for z in w.log.z), f"ein fehlendes Profil wird nicht gezaehlt: {w.log.z}")
-pruef("gezaehlt" in wm, "gleiche Meldungen wuerden hundertfach erscheinen")
+pruef("gezaehlt" in wm, "gleiche Meldungen würden hundertfach erscheinen")
 # Die Protokolldatei bleibt dem Diagnose-Modus vorbehalten
 wl = schnitt(src, "    def _write_engine_log", "    def _run_engine_cli")
 pruef("if not self._diag()" in wl,
@@ -209,12 +209,12 @@ pe.write_arp_dict(pe.sidecar(bilder[2]), prof)
 nachher = [float(pe.read_arp_dict(pe.sidecar(f))['Exposure']['Compensation'])
            for f in bilder]
 pruef(vorher == nachher,
-      f"die Schnelleinstellungen haben die Deflicker-Werte veraendert:\\n"
+      f"die Schnelleinstellungen haben die Deflicker-Werte verändert:\\n"
       f"  vorher  {vorher}\\n  nachher {nachher}")
 w = ns["W"]()
 w._pruefe_sidecars(bilder)
 pruef(not any("WARNUNG" in z for z in w.log.zeilen),
-      "nach den Schnelleinstellungen schlaegt die Pruefung an")
+      "nach den Schnelleinstellungen schlägt die Pruefung an")
 neu_prof = pe.read_arp_dict(pe.sidecar(bilder[2]))
 pruef(neu_prof['Exposure']['Brightness'] == '20', "Helligkeit nicht gespeichert")
 pruef(pe.hl_lesen(neu_prof) == "Coloropp", "Lichter nicht gespeichert")
@@ -238,7 +238,7 @@ for i in range(3):
     io.open(os.path.join(erk, f"IMG_{i}.NEF"), "w").write("x")
     io.open(os.path.join(erk, f"IMG_{i}.NEF.xmp"), "w").write(bewertung)
 pruef(pe.detect_engine(erk) is None,
-      f"Purelapses eigene Bewertungsdateien werden fuer Darktable gehalten: "
+      f"Purelapses eigene Bewertungsdateien werden für Darktable gehalten: "
       f"{pe.detect_engine(erk)}")
 pruef(all(pe.ist_reine_bewertung(os.path.join(erk, f"IMG_{i}.NEF.xmp"))
           for i in range(3)), "Bewertungsdatei nicht als solche erkannt")

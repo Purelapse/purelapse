@@ -16,7 +16,7 @@ f = pm.MainWindow(); f.rb_raw.setChecked(True); f._set_folder(od)
 f._apply_language('de')
 src = open(os.path.join(PROJEKT, "purelapse_main.py"), encoding="utf-8").read()
 pruef("gv.addWidget(self.chk_tiff16" in src and "gperf.addWidget(self.chk_tiff16" not in src,
-      "Schalter gehoert in die Gruppe Video, nicht zu Engine und Leistung")
+      "Schalter gehört in die Gruppe Video, nicht zu Engine und Leistung")
 f.chk_tiff16.setChecked(False); f._update_visibility()
 aus = f.lbl_tiff16.text()
 pruef("nicht nötig" in aus and "Himmel" in aus, f"Hinweis aus: {aus}")

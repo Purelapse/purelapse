@@ -8,7 +8,7 @@ Echt sind purelapse_main, purelapse_engines, NumPy, SciPy, OpenCV und
 FFmpeg. Nachgebaut sind Qt (ohne Bildschirm), rawpy, exifread, pyqtgraph
 und die Engine - siehe ../pruefstand.
 
-Jede Situation laeuft einmal. Gemessen wird am Ergebnis: am Flackern der
+Jede Situation läuft einmal. Gemessen wird am Ergebnis: am Flackern der
 entwickelten Bilder und des fertigen Videos, nicht an Zwischenwerten.
 """
 import os, sys, io, glob, threading, subprocess
@@ -45,7 +45,7 @@ ob = O("t_raw"); db, _ = szene(ob, n=N)
 pe.set_engine('rt')
 e1 = lauf(parameter(ob, db, raw_mode='pass1', make_video=False, art_cli_path=RT_CLI))
 pruef(e1.ok(), f"Pass 1 scheitert: {meld(e1)[:120]}")
-pruef(len(glob.glob(ob + "/*.pp3")) == N, "Pass 1 schreibt nicht fuer jedes Bild ein Profil")
+pruef(len(glob.glob(ob + "/*.pp3")) == N, "Pass 1 schreibt nicht für jedes Bild ein Profil")
 pruef(not videos(ob), "Pass 1 darf noch kein Video bauen")
 pruef(e1.clip, "Pass 1 meldet die Lichter nicht")
 basis = [float(pe.read_arp_dict(pe.sidecar(f))['Exposure']['Compensation']) for f in db]
@@ -61,8 +61,8 @@ pruef(nv == N and flv < 0.005, f"Video: {nv} Bilder, Flackern {flv:.4f}")
 print(f"   Bilder {fl:.4f} EV, Video {flv:.4f} EV")
 pruef(not any("ACHTUNG" in z for z in e2.log),
       "Warnung bei einem fehlerfreien Lauf: " + str([z for z in e2.log if 'ACHTUNG' in z][:1]))
-pruef(any("Profile geprueft" in z for z in e2.log), "die Profilpruefung berichtet nicht")
-pruef(sum("Profile geprueft" in z for z in e2.log) == 1, "die Profilpruefung berichtet mehrfach")
+pruef(any("Profile geprüft" in z for z in e2.log), "die Profilprüfung berichtet nicht")
+pruef(sum("Profile geprüft" in z for z in e2.log) == 1, "die Profilprüfung berichtet mehrfach")
 pruef(any('"-S"' in z or " -S " in z for z in e2.log), "die Engine wird nicht mit -S aufgerufen")
 reste = sorted(x for x in os.listdir(ob) if x.startswith("purelapse") and x.endswith((".csv", ".log")))
 pruef(not reste, f"ohne Diagnose-Modus entstehen Protokolldateien: {reste}")
@@ -79,7 +79,7 @@ pruef(pe.detect_engine(ob) == 'rt', f"Bewertungsdateien verwirren die Erkennung:
 e = lauf(parameter(ob, db, raw_mode='pass2', art_cli_path=RT_CLI))
 pruef(e.ok(), f"Pass 2 mit Keyframes scheitert: {meld(e)[:120]}")
 prof = [pe.read_arp_dict(pe.sidecar(f)) for f in db]
-pruef(all(p['Exposure'].get('Saturation') == '20' for p in prof), "Saettigung nicht verteilt")
+pruef(all(p['Exposure'].get('Saturation') == '20' for p in prof), "Sättigung nicht verteilt")
 hell = [float(prof[i]['Exposure']['Brightness']) for i in (0, 10, 25, 40, N - 1)]
 pruef(hell[0] == 0 and hell[1] == 0 and 10 < hell[2] < 20 and hell[3] == 30 and hell[4] == 30,
       f"Helligkeit nicht weich uebergeblendet: {hell}")
@@ -116,7 +116,7 @@ pruef(any("nicht laden" in z for z in e.log), "der Grund steht nicht im Protokol
 io.open(dh[7] + ".pp3", "w", encoding="utf-8").write(gut)
 e = lauf(parameter(oh, dh, raw_mode='pass2', art_cli_path=RT_CLI, engine='rt'))
 pruef(e.ok(), f"nach der Reparatur: {meld(e)[:120]}")
-pruef(any(f"Fortsetzung: {N-1} von {N}" in z for z in e.log), "die fertigen Bilder werden nicht uebernommen")
+pruef(any(f"Fortsetzung: {N-1} von {N}" in z for z in e.log), "die fertigen Bilder werden nicht übernommen")
 pruef(any("Entwicklung: 1 Bilder" in z for z in e.log), "es wird mehr als das eine Bild neu entwickelt")
 
 print("=== I. Fremdes Bild im Ausgabeordner ===")
@@ -147,11 +147,11 @@ pruef(not laufend, f"nach dem Abbruch laufen noch Engine-Prozesse: {len(laufend)
 e = lauf(parameter(ojb, djb, raw_mode='pass2', art_cli_path=RT_CLI, engine='rt'))
 pruef(e.ok(), f"Fortsetzung scheitert: {meld(e)[:100]}")
 pruef(any(f"Fortsetzung: {n_teil} von {N}" in z for z in e.log),
-      f"die {n_teil} fertigen Bilder werden nicht uebernommen")
+      f"die {n_teil} fertigen Bilder werden nicht übernommen")
 pruef(any(f"Entwicklung: {N - n_teil} Bilder" in z for z in e.log), "es wird zu viel neu entwickelt")
 fl, n = ordner_flackern(os.path.join(ojb, "Purelapse", "Deflickered_JPG"))
 pruef(n == N and fl < 0.005, f"nach der Fortsetzung: {n} Bilder, {fl:.4f} EV")
-print(f"   {n_teil} uebernommen, {N - n_teil} neu, Flackern {fl:.4f} EV")
+print(f"   {n_teil} übernommen, {N - n_teil} neu, Flackern {fl:.4f} EV")
 
 print("=== K. Rohfassung ===")
 e = lauf(parameter(ojb, djb, mode='plain', name_suffix='_Original'))
@@ -181,7 +181,7 @@ dateien_diag = set(os.listdir(os.path.join(ol, "Purelapse")))
 for erwartet in ("purelapse_art.log", "purelapse_pass1.csv", "purelapse_pass2.csv"):
     pruef(erwartet in dateien_diag, f"Diagnose-Modus schreibt {erwartet} nicht")
 logtext = io.open(os.path.join(ol, "Purelapse", "purelapse_art.log"), encoding="utf-8").read()
-pruef("Prozess 1/" in logtext and "Rueckgabewert 0" in logtext, "Engine-Protokoll unvollstaendig")
+pruef("Prozess 1/" in logtext and "Rückgabewert 0" in logtext, "Engine-Protokoll unvollstaendig")
 
 print("=== M-R. Vorschau, Vergleich, Effekte, ProRes ===")
 pe.set_engine('rt')
@@ -207,9 +207,9 @@ pruef(e.ok() and len(mov) == 1 and os.path.getsize(mov[0]) > 10000, f"ProRes: {m
 for szen in (1, 2, 3):
     for staerke in (0, 100):
         e = lauf(parameter(oj, dj, scene_int=szen, smooth_val=staerke, ev_val=0.5, versioning=True))
-        pruef(e.ok(), f"Szenario {szen} bei Staerke {staerke}: {meld(e)[:80]}")
+        pruef(e.ok(), f"Szenario {szen} bei Stärke {staerke}: {meld(e)[:80]}")
 
-print("=== S. Oberflaeche: Engine bleibt stehen ===")
+print("=== S. Oberfläche: Engine bleibt stehen ===")
 os_ = O("t_gui"); ds, _ = szene(os_, n=N, sonne=True, luecke=30)
 f = pm.MainWindow()
 f.cmb_engine.setCurrentIndex(1); f.txt_art_path.setText(RT_CLI); f.rb_raw.setChecked(True)
@@ -227,13 +227,13 @@ pruef(f.cmb_engine.currentText() == "RawTherapee" and pe.engine_key() == 'rt',
       f"die Engine wurde umgestellt: {f.cmb_engine.currentText()} / {pe.engine_key()}")
 pruef(f._kf_count == 1, f"Keyframe nach dem Neueinlesen nicht erkannt: {f._kf_count}")
 
-print("=== T. Oberflaeche: kompletter Arbeitsgang ===")
+print("=== T. Oberfläche: kompletter Arbeitsgang ===")
 n0 = len(_basis.PROTOKOLL)
 f._go_step('smooth'); f._start()
-pruef("Fertig" in f.lbl_status.text(), f"Pass 1 ueber die Oberflaeche: {f.lbl_status.text()}")
-pruef(f.btn_start.isEnabled() and f.cmb_engine.isEnabled(), "nach dem Lauf bleibt die Oberflaeche gesperrt")
-pruef("ausgefressen" in f.lbl_clip.text() and "vorlaeufig" not in f.lbl_clip.text(),
-      f"Pass 1 ersetzt die vorlaeufige Lichtermeldung nicht: {f.lbl_clip.text()}")
+pruef("Fertig" in f.lbl_status.text(), f"Pass 1 über die Oberfläche: {f.lbl_status.text()}")
+pruef(f.btn_start.isEnabled() and f.cmb_engine.isEnabled(), "nach dem Lauf bleibt die Oberfläche gesperrt")
+pruef("ausgefressen" in f.lbl_clip.text() and "vorläufig" not in f.lbl_clip.text(),
+      f"Pass 1 ersetzt die vorläufige Lichtermeldung nicht: {f.lbl_clip.text()}")
 pruef(any("freiwillig" in x for a, t, x in _basis.PROTOKOLL[n0:]), "Abschlussmeldung von Pass 1 veraltet")
 f._set_folder(os_); f.list_widget.setCurrentRow(20)
 pruef(f.btn_kf_edit.isEnabled(), "'Keyframe einstellen' ist gesperrt")
@@ -247,17 +247,17 @@ _basis.ANTWORTEN['QuickLookDialog'] = bedienen
 vorher = pe.read_arp_dict(pe.sidecar(ds[20]))['Exposure']['Compensation']
 f._open_quick_dialog()
 d = pe.read_arp_dict(pe.sidecar(ds[20]))
-pruef(d['Exposure'].get('Saturation') == '22', "Dialog: Saettigung nicht geschrieben")
+pruef(d['Exposure'].get('Saturation') == '22', "Dialog: Sättigung nicht geschrieben")
 pruef(d['White Balance'].get('Setting') == 'Custom' and d['White Balance'].get('Temperature') == '6400',
-      f"Dialog: Weissabgleich {d['White Balance']}")
+      f"Dialog: Weißabgleich {d['White Balance']}")
 pruef(pe.hl_lesen(d) == 'Coloropp', "Dialog: Lichter nicht geschrieben")
-pruef(d['Exposure']['Compensation'] == vorher, "der Dialog hat die Deflicker-Belichtung veraendert")
+pruef(d['Exposure']['Compensation'] == vorher, "der Dialog hat die Deflicker-Belichtung verändert")
 f.btn_kf_filter.setChecked(True)
 pruef(sum(1 for t in f.tiles if not t['item'].isHidden()) == 1, "Filter zeigt nicht genau das Keyframe")
 f.btn_kf_filter.setChecked(False)
-pruef(all(not t['item'].isHidden() for t in f.tiles), "Filter laesst Bilder verschwunden")
+pruef(all(not t['item'].isHidden() for t in f.tiles), "Filter lässt Bilder verschwunden")
 f._go_step('render'); f._start()
-pruef("Fertig" in f.lbl_status.text(), f"Pass 2 ueber die Oberflaeche: {f.lbl_status.text()}")
+pruef("Fertig" in f.lbl_status.text(), f"Pass 2 über die Oberfläche: {f.lbl_status.text()}")
 v = videos(os_)
 fl, n = video_flackern(v[0]) if v else (9, 0)
 # Diese Szene hat eine ausgebrannte Sonne. Die steht am Anschlag und macht
@@ -266,26 +266,26 @@ fl, n = video_flackern(v[0]) if v else (9, 0)
 # Das ist kein Programmfehler, sondern der Grund fuer die Lichterwarnung -
 # deshalb hier eine eigene, weitere Grenze: sichtbar wird Flackern erst
 # ab etwa 0.01 bis 0.02 EV.
-pruef(n == N and fl < 0.010, f"Video ueber die Oberflaeche: {n} Bilder, {fl:.4f} EV")
-pruef(fl > 0.002, "mit ausgebrannter Sonne waere ein so gutes Ergebnis verdaechtig - "
+pruef(n == N and fl < 0.010, f"Video über die Oberfläche: {n} Bilder, {fl:.4f} EV")
+pruef(fl > 0.002, "mit ausgebrannter Sonne wäre ein so gutes Ergebnis verdaechtig - "
                   "misst die Pruefung noch das Richtige?")
-print(f"   Video ueber die Oberflaeche, mit ausgebrannter Sonne: {fl:.4f} EV")
+print(f"   Video über die Oberfläche, mit ausgebrannter Sonne: {fl:.4f} EV")
 n0 = len(_basis.PROTOKOLL)
 # Ob NVIDIA wirklich da ist, haengt vom Rechner ab - hier fest: nicht verfuegbar
 f._codec_probe[1] = (False, "Driver does not support the required nvenc API version")
 f.cmb_codec.setCurrentIndex(1)
-pruef(f.cmb_codec.currentIndex() == 0, "nicht verfuegbarer Codec bleibt gewaehlt")
+pruef(f.cmb_codec.currentIndex() == 0, "nicht verfuegbarer Codec bleibt gewählt")
 pruef(any(a == 'frage' and "NVIDIA" in x for a, t, x in _basis.PROTOKOLL[n0:]), "keine Rueckfrage zum Codec")
 f._apply_language('en')
 pruef(f.btn_kf_edit.text() == "Edit keyframe…" and "Found" in f.lbl_count.text(), "Englisch unvollstaendig")
 f._apply_language('de')
-pruef(f.btn_kf_edit.text() == "Keyframe einstellen…", "zurueck auf Deutsch klappt nicht")
+pruef(f.btn_kf_edit.text() == "Keyframe einstellen…", "zurück auf Deutsch klappt nicht")
 f._queue_add()
 for x in videos(os_): os.remove(x)
 f._queue_run() if hasattr(f, '_queue_run') else f.btn_q_run.click()
-pruef([j.get('status') for j in f.queue][-1:] == ['done'] and videos(os_), "Warteschlange laeuft nicht durch")
+pruef([j.get('status') for j in f.queue][-1:] == ['done'] and videos(os_), "Warteschlange läuft nicht durch")
 
-print("=== U. Oberflaeche: Fehlerweg und JPG ===")
+print("=== U. Oberfläche: Fehlerweg und JPG ===")
 g = pm.MainWindow(); g.rb_raw.setChecked(True); g._set_folder(od)
 pruef(g.cmb_engine.currentText() == "ART", f"ART-Ordner nicht erkannt: {g.cmb_engine.currentText()}")
 pruef(any("umgestellt" in z and "RawTherapee" in z and "ART" in z for z in g.txt_log._zeilen),
@@ -293,7 +293,7 @@ pruef(any("umgestellt" in z and "RawTherapee" in z and "ART" in z for z in g.txt
 g.cmb_engine.setCurrentIndex(1); g.txt_art_path.setText(RT_CLI); g._go_step('render')
 n0 = len(_basis.PROTOKOLL); g._start()
 pruef(any(a == 'fehler' and "ART" in x for a, t, x in _basis.PROTOKOLL[n0:]), "kein Fehlerdialog bei falscher Engine")
-pruef(g.btn_start.isEnabled() and not g.btn_cancel.isEnabled(), "nach dem Fehler bleibt die Oberflaeche haengen")
+pruef(g.btn_start.isEnabled() and not g.btn_cancel.isEnabled(), "nach dem Fehler bleibt die Oberfläche haengen")
 h = pm.MainWindow(); h._set_folder(oj)
 pruef(h.rb_jpg.isChecked() and h.step == 'smooth', f"JPG-Ordner: Schritt {h.step}")
 pruef(not h.step_buttons['keys'].isVisible(), "bei JPG ist der Keyframe-Schritt sichtbar")
@@ -332,14 +332,14 @@ for thema in ('dark', 'light'):
         for b in range(a + 1, 4):
             pruef(pm.kontrast(gesehen[a], gesehen[b]) > 1.0 and gesehen[a] != gesehen[b], "zwei Schritte gleich")
     for key in pm.MainWindow.STEPS:
-        pruef(f'[schritt="{key}"]' in app._style, f"{thema}: Legende fuer {key} fehlt")
+        pruef(f'[schritt="{key}"]' in app._style, f"{thema}: Legende für {key} fehlt")
     for sem in ('warn', 'ok'):
         pruef(pm.THEMES[thema][sem] not in pm.THEMES[thema]['steps'].values(),
               f"{thema}: Schrittfarbe gleicht der Bedeutung '{sem}'")
 pruef(pm.kontrast("#000000", "#ffffff") > 20.9 and abs(pm.kontrast("#777777", "#777777") - 1) < 1e-9,
       "Kontrastrechnung falsch")
 pruef(pm.kontrast_text("#f2c230") == "#0d1117" and pm.kontrast_text("#6a3fc4") == "#ffffff",
-      "Schriftfarbe wird nicht passend gewaehlt")
+      "Schriftfarbe wird nicht passend gewählt")
 
 print("=== W. Sichtbereich der Bildleiste im Diagramm ===")
 import pyqtgraph as _pg
@@ -348,7 +348,7 @@ b = pm.MainWindow(); b._set_folder(ow)
 band, lw = b.sicht_band, b.list_widget
 sb = lw.verticalScrollBar()
 pruef(band is not None and band in b.graph.elemente, "kein Streifen im Diagramm")
-pruef(band.beweglich is False, "der Streifen laesst sich mit der Maus verschieben")
+pruef(band.beweglich is False, "der Streifen lässt sich mit der Maus verschieben")
 pruef(band.z < 0, "der Streifen liegt vor den Kurven statt dahinter")
 pruef(band.sichtbar and band.getRegion() == (-0.5, 11.5),
       f"nach dem Einlesen: {band.sichtbar} {band.getRegion()}")
@@ -362,7 +362,7 @@ pruef(band.getRegion() == (47.5, 59.5), f"am Ende: {band.getRegion()}")
 pruef(abs((band.getRegion()[1] - band.getRegion()[0]) - breite) < 1e-9,
       "die Breite des Streifens aendert sich beim Rollen")
 sb.setValue(0)
-pruef(band.getRegion() == (-0.5, 11.5), "zurueckrollen bringt den Streifen nicht zurueck")
+pruef(band.getRegion() == (-0.5, 11.5), "zurueckrollen bringt den Streifen nicht zurück")
 b.tiles[7]['chk'].setChecked(True); b.tiles[41]['chk'].setChecked(True)
 b.btn_kf_filter.setChecked(True)
 pruef(band.getRegion() == (6.5, 41.5), f"mit Keyframe-Filter: {band.getRegion()}")
@@ -434,7 +434,7 @@ pruef(pm.mess_threads(16, 64.0) == 8 and pm.mess_threads(4, 64.0) == 4 and pm.me
 pruef(pm.mess_threads(16, 2.0) == 2 and pm.mess_threads(16, 0.3) == 1, "Speicher begrenzt die Threads nicht")
 pruef(pm.mess_threads(0, 64.0) == 1 and pm.mess_threads(None, 64.0) == 1, "Unsinn-Eingabe")
 
-print("=== Y. Unveraenderte Bilder werden nicht erneut vermessen ===")
+print("=== Y. Unveränderte Bilder werden nicht erneut vermessen ===")
 w = e2.worker                         # der Worker aus Abschnitt B
 w.log.gesendet.clear() if hasattr(w.log, 'gesendet') else None
 aufrufe = {'n': 0}
@@ -457,9 +457,9 @@ try:
 finally:
     pm.jpg_bloecke = echt
 pruef(n1 == len(jp), f"erster Durchgang misst {n1} statt {len(jp)} Bilder")
-pruef(n2 == 0, f"zweiter Durchgang misst {n2} unveraenderte Bilder noch einmal")
+pruef(n2 == 0, f"zweiter Durchgang misst {n2} unveränderte Bilder noch einmal")
 pruef(n3 == 3, f"nach drei neu geschriebenen Bildern wurden {n3} vermessen")
-pruef(r1[0] == r2[0], "uebernommene Messwerte fuehren zu einem anderen Restflackern")
+pruef(r1[0] == r2[0], "uebernommene Messwerte führen zu einem anderen Restflackern")
 # und das Ergebnis ist dasselbe wie ganz ohne Merker
 w.__dict__.pop('_mess_merker', None)
 r4 = w._measure_and_correct(jp, db, apply_correction=False)
@@ -476,7 +476,7 @@ pe.set_engine('rr')
 wq = pm.Worker({'engine': 'art'})
 wq._run = lambda: None
 wq.run()
-pruef(pe.engine_key() == 'rr', f"Auftrag laesst die Engine auf {pe.engine_key()!r} stehen")
+pruef(pe.engine_key() == 'rr', f"Auftrag lässt die Engine auf {pe.engine_key()!r} stehen")
 # Ein Auftrag ohne Engine-Angabe darf nicht auf ART zurueckfallen
 pe.set_engine('rr')
 wq2 = pm.Worker({})

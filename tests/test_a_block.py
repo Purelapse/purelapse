@@ -44,12 +44,12 @@ for k in range(40):
 d_neu, d_alt = np.diff(pos_neu), np.diff(pos_alt)
 erwartet = -0.37 * 640 / 1200
 pruef(np.max(np.abs(d_neu - erwartet)) < 0.03, f"Bewegung nicht gleichmaessig: {d_neu.min():.3f}..{d_neu.max():.3f} (soll {erwartet:.3f})")
-pruef(np.max(np.abs(d_alt - erwartet)) > 0.15, "Vergleich: alte Methode haette auch nicht geruckelt?")
+pruef(np.max(np.abs(d_alt - erwartet)) > 0.15, "Vergleich: alte Methode hätte auch nicht geruckelt?")
 # Schaerfe darf nicht im Takt der Bildpunkte schwanken (Flimmern feiner Struktur)
 rng = np.random.default_rng(0); tex = rng.integers(0, 255, (2000, 3000, 3), dtype=np.uint8)
 sch = [np.abs(np.diff(pm.ausschnitt_subpixel(tex, 900 + k * 0.37, 700, 1200, 675, 640, 360).astype(float), axis=1)).mean()
        for k in range(20)]
-pruef((max(sch) - min(sch)) / np.mean(sch) < 0.02, f"Schaerfe schwankt um {(max(sch) - min(sch)) / np.mean(sch) * 100:.1f} %")
+pruef((max(sch) - min(sch)) / np.mean(sch) < 0.02, f"Schärfe schwankt um {(max(sch) - min(sch)) / np.mean(sch) * 100:.1f} %")
 # Ganzzahlige Lage: identisch zur einfachen Verkleinerung (bis auf Rundung)
 ref = cv2.resize(img[700:1375, 900:2100], (640, 360), interpolation=cv2.INTER_AREA)
 neu = pm.ausschnitt_subpixel(img, 900, 700, 1200, 675, 640, 360)
@@ -110,7 +110,7 @@ w3._video_bauen(bilder, lambda f: cv2.imread(f), lambda f: f, Rohr(), None, 640,
 ohne = gesehen[4]
 # ausserhalb des Kastens muessen Lauf mit und ohne Telemetrie gleich sein
 maske = np.ones((360, 640), bool); maske[360 - 36:360 - 9, 9:400] = False
-pruef(np.abs(ref4.astype(int) - ohne.astype(int))[maske].max() <= 1, "Telemetrie veraendert Bildbereiche ausserhalb des Kastens")
+pruef(np.abs(ref4.astype(int) - ohne.astype(int))[maske].max() <= 1, "Telemetrie verändert Bildbereiche ausserhalb des Kastens")
 # A4: echtes FFmpeg, Farbraum im Video
 pm.get_exif_data = lambda f: {'shutter': 0.5, 'iso': 100, 'aperture': 8.0, 'time': ''}
 pm._EXIF_MERKER.clear()
@@ -245,7 +245,7 @@ pruef(dauer < 12 * 0.4 * 0.6, f"nicht parallel: {dauer:.1f} s")
 slots = {open(os.path.join(outd, x)).read() for x in fertig}
 pruef(len(slots) == 4 and all("purelapse" in s and "slot" in s for s in slots), f"Konfigurationsordner: {slots}")
 pruef(all(os.path.exists(os.path.join(s, "darktablerc")) and os.path.exists(os.path.join(s, "data.db")) for s in slots),
-      "Einstellungen nicht uebernommen")
+      "Einstellungen nicht übernommen")
 pruef(not any("ACHTUNG" in l for l in logs), f"Fehlermeldung ohne Fehler: {logs}")
 # Fehlerbild, Zeitlimit
 pm.DT_ZEITLIMIT_S = 2
@@ -255,7 +255,7 @@ logs.clear(); t0 = time.time()
 w._run_darktable_cli([os.path.join(dto, "D_90_KAPUTT.NEF"), os.path.join(dto, "D_91_HAENGT.NEF"), raws[0]], outd, "E")
 pruef(time.time() - t0 < 8, "Zeitlimit greift nicht")
 txt = "\n".join(logs)
-pruef("1 von 3" in txt and "2 Minuten" not in txt and "laenger" in txt and "D_91_HAENGT" in txt, f"Meldungen: {txt}")
+pruef("1 von 3" in txt and "2 Minuten" not in txt and "länger" in txt and "D_91_HAENGT" in txt, f"Meldungen: {txt}")
 pruef(not os.path.exists(os.path.join(outd, "D_91_HAENGT.jpg")), "Rest vom abgebrochenen Bild")
 # Abbruch beendet laufende Prozesse sofort
 pm.DT_ZEITLIMIT_S = 600

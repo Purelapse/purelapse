@@ -17,7 +17,7 @@ pruef(lut[0] == 0 and lut[255] == 255 and lut[100] > 100, "LUT")
 x = np.full((4, 4, 3), 118, np.uint8)
 l1 = float(pm.srgb_to_linear(x).mean()); l2 = float(pm.srgb_to_linear(cv2.LUT(x, lut)).mean())
 pruef(abs(l2 / l1 - 2.0) < 0.03, f"Faktor in linearem Licht: {l2/l1:.3f}")
-pruef(np.array_equal(cv2.LUT(x, pm.helligkeit_lut(1.0)), x), "Faktor 1 veraendert das Bild")
+pruef(np.array_equal(cv2.LUT(x, pm.helligkeit_lut(1.0)), x), "Faktor 1 verändert das Bild")
 for art in ("raw", "jpg"):
     o = os.path.join(ARBEIT, f"schnell_{art}"); d, wahr = szene(o, n=N, art=art)
     b, l = pm.schnell_bild_laden(d[0], 1280)

@@ -2,8 +2,8 @@
 # -*- coding: utf-8 -*-
 import os  # fuer die Pfade der Pruefumgebung
 """
-Pruefungen fuer c2pa_entfernen.py: Der Herkunftsnachweis muss weg, das
-Bild muss Bit fuer Bit bleiben. Laeuft ohne Qt.
+Pruefungen für c2pa_entfernen.py: Der Herkunftsnachweis muss weg, das
+Bild muss Bit für Bit bleiben. Läuft ohne Qt.
 """
 import io, os, sys, struct, shutil, tempfile, subprocess
 
@@ -67,7 +67,7 @@ weg = cz.datei_saeubern(pfad, raeumen=True)
 pruef(weg == len(chunk), f"entfernt {weg} statt {len(chunk)} Bytes")
 pruef(b"C2PA" not in open(pfad, "rb").read(), "der Abschnitt steht noch drin")
 pruef(open(pfad, "rb").read() == roh, "die Datei ist nicht wieder wie vorher")
-pruef(np.array_equal(cv2.imread(pfad), cv2.imread(sauber)), "die Bildpunkte haben sich geaendert")
+pruef(np.array_equal(cv2.imread(pfad), cv2.imread(sauber)), "die Bildpunkte haben sich geändert")
 # Die Groessenangabe im Kopf muss stimmen, sonst halten manche Leser die Datei fuer kaputt
 d = open(pfad, "rb").read()
 pruef(struct.unpack("<I", d[4:8])[0] == len(d) - 8, "RIFF-Groesse im Kopf falsch")
@@ -93,7 +93,7 @@ pruef(cz.datei_saeubern(pj, raeumen=True) == 0, "JPEG: zweiter Durchgang aendert
 print("=== 3. MP4 ===")
 ffmpeg = shutil.which("ffmpeg")
 if not ffmpeg:
-    print("  (uebersprungen: kein FFmpeg)")
+    print("  (übersprungen: kein FFmpeg)")
 else:
     sm = os.path.join(ARBEIT, "sauber.mp4")
     subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "lavfi",
@@ -130,7 +130,7 @@ else:
           "die Datei ist kuerzer geworden - damit zeigen die Positionen in moov ins Leere")
     typen = [t for t, _ in mp4_boxen(pm)]
     pruef(b"free" in typen and b"uuid" not in typen, f"Kaesten: {typen}")
-    pruef(strom_md5(pm) == vorher_md5, "der dekodierte Videostrom hat sich geaendert")
+    pruef(strom_md5(pm) == vorher_md5, "der dekodierte Videostrom hat sich geändert")
     pruef(strom_md5(pm) == strom_md5(sm), "Strom weicht von der sauberen Datei ab")
     pruef(cz.datei_saeubern(pm, raeumen=True) == 0, "MP4: zweiter Durchgang aendert etwas")
 
@@ -141,7 +141,7 @@ else:
     sauber_bytes, weg2 = cz.mp4_saeubern(mitte)
     pruef(weg2 == len(NACHWEIS) + 16, f"Kasten in der Mitte: {weg2} Bytes")
     pruef(sauber_bytes is not None and len(sauber_bytes) == len(mitte),
-          "Kasten in der Mitte: Laenge veraendert")
+          "Kasten in der Mitte: Länge verändert")
     pruef(sauber_bytes is not None and cz.C2PA_UUID not in sauber_bytes,
           "Kasten in der Mitte: Kennung steht noch drin")
     pruef(sauber_bytes is not None and sauber_bytes[n0 + 4:n0 + 8] == b"free",
@@ -161,7 +161,7 @@ pruef(cv2.imread(pp) is not None, "Vorbereitung: PNG unlesbar")
 weg = cz.datei_saeubern(pp, raeumen=True)
 pruef(weg == len(ca), f"PNG: {weg} statt {len(ca)} Bytes")
 pruef(open(pp, "rb").read() == roh_p, "PNG ist nicht wieder wie vorher")
-pruef(np.array_equal(cv2.imread(pp), cv2.imread(sp)), "PNG: Bildpunkte geaendert")
+pruef(np.array_equal(cv2.imread(pp), cv2.imread(sp)), "PNG: Bildpunkte geändert")
 pruef(cz.datei_saeubern(pp, raeumen=True) == 0, "PNG: zweiter Durchgang aendert etwas")
 pruef(cz.datei_saeubern(sp, raeumen=True) == 0, "saubere PNG wird angefasst")
 
@@ -207,11 +207,11 @@ dateien, bytes_weg = cz.ordner_saeubern(os.path.join(ARBEIT, "tief"), raeumen=Tr
 pruef(len(dateien) == 2 and bytes_weg == 2 * len(chunk),
       f"Unterordner: {len(dateien)} Dateien, {bytes_weg} Bytes")
 pruef(cz.ordner_saeubern(os.path.join(ARBEIT, "tief"), raeumen=True) == ([], 0),
-      "zweiter Durchgang ueber den Ordner findet noch etwas")
+      "zweiter Durchgang über den Ordner findet noch etwas")
 # Ein Ort, den es nicht gibt, darf den Aufruf nicht scheitern lassen -
 # hochladen.sh nennt mehrere, und nicht jeder Zweig hat alle.
 pruef(cz.main(["x", ARBEIT, os.path.join(ARBEIT, "gibtsnicht")]) == 0,
-      "ein fehlender Ort laesst den Aufruf scheitern")
+      "ein fehlender Ort lässt den Aufruf scheitern")
 pruef(cz.main(["x", os.path.join(ARBEIT, "gibtsnicht")]) == 1,
       "gibt es gar nichts, muss es scheitern")
 
@@ -224,7 +224,7 @@ for name, inhalt in (("halb.webp", b"RIFF\x10\x00\x00\x00WEBPVP8 \xff\xff\xff\xf
     open(p, "wb").write(inhalt)
     vorher = open(p, "rb").read()
     cz.datei_saeubern(p, raeumen=True)
-    pruef(open(p, "rb").read() == vorher, f"{name} wurde veraendert")
+    pruef(open(p, "rb").read() == vorher, f"{name} wurde verändert")
 
 print("=== 7. Im Hochladen-Skript verankert ===")
 skript = io.open(os.path.join(BASIS, "hochladen.sh"), encoding="utf-8").read()

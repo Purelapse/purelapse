@@ -28,16 +28,16 @@ for engine, idx in (('dt', 2), ('rt', 1)):
     inhalt = open(d[0] + ".xmp").read()
     pruef('Rating="5"' in inhalt and 'Rating="1"' not in inhalt, f"{engine}: Bewertung nicht gesetzt: {inhalt[:200]}")
     pruef('operation="sigmoid"' in inhalt and 'operation="sharpen"' in inhalt and inhalt.count("rdf:li") == 2,
-          f"{engine}: Darktable-Verlauf veraendert")
+          f"{engine}: Darktable-Verlauf verändert")
     pruef("ns0:" not in inhalt and "darktable:history" in inhalt, f"{engine}: Namensraeume verdorben")
     pruef(pe.check_is_keyframe(pe.sidecar(d[0])), f"{engine}: Keyframe nicht erkannt")
     pruef(os.path.exists(d[3] + ".xmp") and 'Rating="5"' in open(d[3] + ".xmp").read(), f"{engine}: ohne XMP keine Bewertung angelegt")
     pruef(pe.check_is_keyframe(pe.sidecar(d[3])), f"{engine}: Keyframe ohne XMP nicht erkannt")
     w.tiles[0]['chk'].setChecked(False)
     inhalt = open(d[0] + ".xmp").read()
-    pruef('Rating="0"' in inhalt and inhalt.count("rdf:li") == 2, f"{engine}: Zuruecknehmen")
+    pruef('Rating="0"' in inhalt and inhalt.count("rdf:li") == 2, f"{engine}: Zurücknehmen")
     pruef(not pe.check_is_keyframe(pe.sidecar(d[0])), f"{engine}: zurueckgenommener Stern zaehlt noch")
-    pruef(open(d[1] + ".xmp").read() == DT, f"{engine}: unbeteiligte XMP veraendert")
+    pruef(open(d[1] + ".xmp").read() == DT, f"{engine}: unbeteiligte XMP verändert")
     for f in d:
         for ext in (".xmp", ".pp3"):
             if os.path.exists(f + ext): os.remove(f + ext)

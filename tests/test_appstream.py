@@ -84,7 +84,7 @@ bloecke = w.findall("keywords")
 pruef(len(bloecke) <= 1, f"{len(bloecke)} <keywords>-Bloecke - es darf nur einer sein")
 for b in bloecke:
     pruef(b.get(LANG) is None,
-          "der <keywords>-Block traegt xml:lang - uebersetzt wird je <keyword>")
+          "der <keywords>-Block trägt xml:lang - uebersetzt wird je <keyword>")
 woerter = w.findall("keywords/keyword")
 pruef(woerter, "keine Suchwoerter angegeben")
 pruef(any(k.get(LANG) == "de" for k in woerter), "keine deutschen Suchwoerter")
@@ -104,11 +104,28 @@ pruef(bilder, "kein Bildschirmfoto angegeben")
 pruef(sum(1 for b in bilder if b.get("type") == "default") == 1,
       "es muss genau ein Bildschirmfoto als 'default' gekennzeichnet sein")
 for b in bilder:
-    url = (b.findtext("image") or "").strip()
-    pruef(url.startswith("https://"), f"Bild ohne https-Adresse: {url!r}")
-    # PNG oder JPEG - webp nimmt nicht jedes Softwarezentrum an
-    pruef(url.lower().endswith((".png", ".jpg", ".jpeg")),
-          f"Bildformat ungeeignet (PNG oder JPEG noetig): {url}")
+    adressen = [(e.text or "").strip() for e in b.findall("image")]
+    pruef(adressen, "Bildschirmfoto ohne Bild")
+    for url in adressen:
+        pruef(url.startswith("https://"), f"Bild ohne https-Adresse: {url!r}")
+        # PNG oder JPEG - webp nimmt nicht jedes Softwarezentrum an
+        pruef(url.lower().endswith((".png", ".jpg", ".jpeg")),
+              f"Bildformat ungeeignet (PNG oder JPEG nötig): {url}")
+    # Zu jedem Bild die Beschriftung, und zwar in beiden Sprachen
+    sprachen = {e.get(LANG) for e in b.findall("image")}
+    beschriftung = {e.get(LANG) for e in b.findall("caption")}
+    pruef(None in beschriftung, f"Bildschirmfoto ohne englische Beschriftung: {adressen[:1]}")
+    pruef("de" in beschriftung, f"Bildschirmfoto ohne deutsche Beschriftung: {adressen[:1]}")
+    pruef(sprachen <= {None, "de"}, f"unerwartete Sprache am Bild: {sprachen}")
+pruef(len(bilder) >= 3, f"nur {len(bilder)} Bildschirmfotos - drei sind das Mindeste")
+# Die Dateien muessen wirklich im Projekt liegen, sonst zeigt das
+# Softwarezentrum ein Loch.
+import urllib.parse as _up
+for b in bilder:
+    for e in b.findall("image"):
+        pfad = _up.urlparse((e.text or "").strip()).path.lstrip("/")
+        ort = os.path.join(BASIS, "docs", pfad)
+        pruef(os.path.exists(ort), f"Bilddatei fehlt im Projekt: docs/{pfad}")
 
 print("=== 6. Adressen und Versionen ===")
 arten = {u.get("type") for u in w.findall("url")}
@@ -120,7 +137,7 @@ ausgaben = w.findall("releases/release")
 pruef(ausgaben, "keine Version angegeben")
 for r in ausgaben:
     pruef(re.fullmatch(r"\d+\.\d+(\.\d+)?", r.get("version") or ""),
-          f"Versionsnummer ohne Anhaengsel noetig: {r.get('version')!r}")
+          f"Versionsnummer ohne Anhaengsel nötig: {r.get('version')!r}")
     pruef(re.fullmatch(r"\d{4}-\d{2}-\d{2}", r.get("date") or ""),
           f"Datum nicht als JJJJ-MM-TT: {r.get('date')!r}")
 # Die oberste Version muss die neueste sein
@@ -141,7 +158,7 @@ for feld in ("Type", "Name", "Exec", "Icon", "Categories"):
     pruef(feld in felder, f"{feld} fehlt in der Startdatei")
 pruef(felder.get("Type") == "Application", f"Type ist {felder.get('Type')}")
 pruef(w.findtext("launchable") == os.path.basename(START),
-      f"launchable zeigt auf {w.findtext('launchable')}, die Datei heisst "
+      f"launchable zeigt auf {w.findtext('launchable')}, die Datei heißt "
       f"{os.path.basename(START)}")
 # Das Symbol muss es wirklich geben
 symbol = felder.get("Icon", "")
@@ -164,7 +181,7 @@ HAUPT = {"AudioVideo", "Audio", "Video", "Development", "Education", "Game",
 for rubriken, woher in ((aus_start, "Startdatei"), (aus_meta, "Beschreibung")):
     for r in ("Video", "Audio"):
         pruef(r not in rubriken or "AudioVideo" in rubriken,
-              f"{woher}: '{r}' verlangt zusaetzlich 'AudioVideo'")
+              f"{woher}: '{r}' verlangt zusätzlich 'AudioVideo'")
     haupt = rubriken & HAUPT
     if "AudioVideo" in haupt:
         haupt -= {"Audio", "Video"}      # gehoeren als Paar zusammen
@@ -180,7 +197,7 @@ if os.path.exists(innen):
     pruef(f"{KENNUNG}.desktop" in t, "innen.sh nimmt die neue Startdatei nicht")
     pruef("purelapse.desktop /tmp/AppDir" not in t, "innen.sh nimmt noch die alte Startdatei")
 else:
-    print("  (appimage/innen.sh nicht vorhanden, uebersprungen)")
+    print("  (appimage/innen.sh nicht vorhanden, übersprungen)")
 
 print(f"\n{ok_n} Pruefungen bestanden, {fail_n} fehlgeschlagen")
 sys.exit(1 if fail_n else 0)

@@ -57,7 +57,7 @@ os.utime(dateien[5], (time.time(), time.time()))
 drei, _, _ = einlesen()
 pruef([os.path.basename(f) for f in gelesen] == [os.path.basename(dateien[5])] * 2,
       f"neu gelesen wurde: {sorted(set(os.path.basename(f) for f in gelesen))}")
-pruef(len(drei) == 24, "nach der Aenderung fehlen Kacheln")
+pruef(len(drei) == 24, "nach der Änderung fehlen Kacheln")
 gelesen.clear()
 vier, _, _ = einlesen()
 pruef(gelesen == [], "das geaenderte Bild ist nicht wieder gemerkt worden")
@@ -65,13 +65,13 @@ pruef(gelesen == [], "das geaenderte Bild ist nicht wieder gemerkt worden")
 print("=== Anderer Messbereich: Werte neu, Bilder nicht ===")
 gelesen.clear()
 fuenf, _, _ = einlesen(roi=(0.1, 0.1, 0.3, 0.3))
-pruef(gelesen == [], "fuer einen anderen Messbereich wurden Bilder gelesen")
+pruef(gelesen == [], "für einen anderen Messbereich wurden Bilder gelesen")
 anders = [n for n in eins if abs(fuenf[n][1]['luma'] - eins[n][1]['luma']) > 1e-9]
 pruef(len(anders) > 10, f"der Messbereich wirkt sich nicht aus ({len(anders)} von 24)")
 gelesen.clear()
 sechs, _, _ = einlesen()
 pruef(gelesen == [] and all(abs(sechs[n][1]['luma'] - eins[n][1]['luma']) < 1e-9 for n in eins),
-      "zurueck beim alten Messbereich stimmen die Werte nicht mehr")
+      "zurück beim alten Messbereich stimmen die Werte nicht mehr")
 pm.bild_fuer_kachel, pm.get_exif_data = echt_bild, echt_exif
 
 print("=== Aufraeumen und Grenze ===")
@@ -89,7 +89,7 @@ for i in range(5):
 pm.vorschau_cache_begrenzen(grenze=3)
 uebrig = sorted(x for x in os.listdir(kn) if x.endswith(".db"))
 pruef(len(uebrig) == 3 and "alt0.db" not in uebrig and os.path.basename(pfad) in uebrig,
-      f"uebrig: {uebrig}")
+      f"übrig: {uebrig}")
 
 print("=== Nichts gelesen, nichts angelegt ===")
 leer = os.path.join(ARBEIT, "vorschau_leer")
@@ -122,7 +122,7 @@ pruef("\nimport gc\n" in quelle, "gc ist eingebunden")
 teil = quelle.split("    def _muell_einsammeln")[1].split("\n    def ")[0]
 pruef("gc.disable()" in teil, "automatisches Einsammeln ist aus")
 pruef("getattr(QtCore, 'PRUEFSTAND', False)" in teil,
-      "im Pruefstand bleibt es an - dort laeuft keine Ereignisschleife, die aufraeumt")
+      "im Pruefstand bleibt es an - dort läuft keine Ereignisschleife, die aufraeumt")
 import gc as _gc
 pruef(_gc.isenabled(), "und genau das gilt hier gerade")
 pruef("self._muell_takt" in teil and "timeout.connect(self._muell_runde_laufen)" in teil
@@ -130,13 +130,13 @@ pruef("self._muell_takt" in teil and "timeout.connect(self._muell_runde_laufen)"
 fenster = quelle.split("class MainWindow")[1]
 pruef("\n        self._muell_einsammeln()" in fenster,
       "wird beim Aufbau des Fensters eingeschaltet - und zwar nicht in einem "
-      "try, das den Aufruf verschlucken koennte (dann waere es eingerueckt)")
+      "try, das den Aufruf verschlucken könnte (dann wäre es eingerueckt)")
 pruef("STAND = 2" in quelle, "der Aufbau des Zwischenspeichers hat eine neue Kennziffer")
 pruef('os.environ.get("PURELAPSE_OHNE_ZWISCHENSPEICHER")' in quelle,
       "der Notausgang ohne Zwischenspeicher ist da")
 pruef("PURELAPSE_OHNE_NACHLADEN" not in quelle, "der Messschalter ist wieder draussen")
 # Was aus dem Zwischenspeicher kommt, geht geprueft an Qt
-pruef(quelle.count("kachel_gueltig(") >= 4, "jedes Bild wird vor dem QImage geprueft")
+pruef(quelle.count("kachel_gueltig(") >= 4, "jedes Bild wird vor dem QImage geprüft")
 pruef(pm.kachel_gueltig(np.zeros((4, 5, 3), np.uint8)) is True, "gutes Bild")
 pruef(pm.kachel_gueltig(np.zeros((4, 5), np.uint8)) is False, "zweidimensional: nein")
 pruef(pm.kachel_gueltig(np.zeros((4, 5, 4), np.uint8)) is False, "vier Kanaele: nein")
@@ -153,10 +153,10 @@ pruef("self._kachel_warte.append(" in fertig and "_kachel_bauen" not in fertig,
       "das Signal reiht nur ein, es baut nicht")
 ab = quelle.split("    def _kacheln_abarbeiten")[1].split("\n    def ")[0]
 pruef("_kachel_bauen" in ab and "_thema_laeuft" in ab,
-      "gebaut wird aus dem Zeitgeber, und nicht waehrend das Stilblatt laeuft")
+      "gebaut wird aus dem Zeitgeber, und nicht während das Stilblatt läuft")
 thema = quelle.split("    def _apply_theme")[1].split("\n    def ")[0]
 pruef("self._thema_laeuft = True" in thema and "finally:" in thema,
-      "die Markierung wird gesetzt und sicher wieder geloescht")
+      "die Markierung wird gesetzt und sicher wieder gelöscht")
 
 print(f"\n{OK} Pruefungen bestanden, {FEHL} fehlgeschlagen")
 sys.exit(1 if FEHL else 0)

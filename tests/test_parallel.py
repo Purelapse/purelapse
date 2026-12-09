@@ -2,9 +2,9 @@
 # -*- coding: utf-8 -*-
 import os  # fuer die Pfade der Pruefumgebung
 """
-Pruefungen fuer die parallele Entwicklung in Pass 2: Aufteilung der
-Bilder, Prozesszahl, Protokoll und das Zusammenspiel mit der Oberflaeche.
-Laeuft ohne Qt.
+Pruefungen für die parallele Entwicklung in Pass 2: Aufteilung der
+Bilder, Prozesszahl, Protokoll und das Zusammenspiel mit der Oberfläche.
+Läuft ohne Qt.
 """
 import io, os, re, ast, sys, time, glob, shutil, tempfile, subprocess, collections
 
@@ -59,7 +59,7 @@ pruef(pa(1000, 16, 0, 0.5) == 1, "fast kein Speicher -> immer noch 1")
 pruef(pa(1000, 16, 8, VIEL) == 8, "Wunsch 8 wird genommen")
 pruef(pa(1000, 4, 8, VIEL) == 4, "Wunsch wird von der Kernzahl begrenzt")
 pruef(pa(1000, 16, 1, VIEL) == 1, "Wunsch 1 bedeutet seriell")
-pruef(pa(1000, 16, 99, VIEL) == 8, "Wunsch ueber der Obergrenze")
+pruef(pa(1000, 16, 99, VIEL) == 8, "Wunsch über der Obergrenze")
 pruef(pa(1000, 16, 2, 3.0) == 1, "Speicher begrenzt auch den Wunsch")
 pruef(pa(1000, 16, 0, None) >= 1, "ohne Speicherangabe kein Absturz")
 pruef(pa(-5, -5, 0, VIEL) == 1, "Unsinn-Eingaben -> 1")
@@ -119,7 +119,7 @@ pruef(w._count_rendered(ziel, ["a", "b"]) == 0, "erwartete Namen, keine Dateien"
 io.open(os.path.join(ziel, "a.jpg"), "w").write("x")
 io.open(os.path.join(ziel, "b.JPG"), "w").write("x")
 io.open(os.path.join(ziel, "fremd.jpg"), "w").write("x")
-pruef(w._count_rendered(ziel, ["a", "b"]) == 2, "Gross- und Kleinschreibung")
+pruef(w._count_rendered(ziel, ["a", "b"]) == 2, "Groß- und Kleinschreibung")
 pruef(w._count_rendered(ziel, ["a", "b", "c"]) == 2, "fehlendes Bild nicht gezaehlt")
 pruef(w._count_rendered(ziel, None) == 3, "ohne Namensliste alles zaehlen")
 
@@ -145,13 +145,13 @@ w._run_engine_cli(cmds, os.environ.copy(), lauf, len(stems), "Prueflauf",
                   expected_stems=stems)
 dauer = time.time() - t0
 pruef(w._count_rendered(lauf, stems) == 15, "nicht alle 15 Bilder entstanden")
-pruef(dauer < 3.0, f"lief offenbar nicht parallel ({dauer:.2f}s, seriell waeren 4.5s)")
+pruef(dauer < 3.0, f"lief offenbar nicht parallel ({dauer:.2f}s, seriell wären 4.5s)")
 pruef(dauer > 1.0, f"unglaubwuerdig schnell ({dauer:.2f}s)")
 pruef(w.progress.gesendet and w.progress.gesendet[-1] == (15, 15),
       f"letzte Fortschrittsmeldung nicht 15/15: {w.progress.gesendet[-1:]}")
 # Fortschritt muss zwischendurch wachsen, nicht von 0 auf fertig springen
 werte = [a[0] for a in w.progress.gesendet]
-pruef(werte == sorted(werte), f"Fortschritt laeuft nicht monoton: {werte}")
+pruef(werte == sorted(werte), f"Fortschritt läuft nicht monoton: {werte}")
 pruef(any(0 < v < 15 for v in werte),
       f"keine Zwischenmeldung, Anzeige springt von 0 auf fertig: {werte}")
 pruef(not any("ACHTUNG" in str(a) for a in w.log.gesendet),
@@ -161,7 +161,7 @@ pruef(os.path.exists(logdatei), "Diagnose-Modus hat kein Protokoll geschrieben")
 inhalt = io.open(logdatei, encoding="utf-8").read()
 for i in (1, 2, 3):
     pruef(f"Prozess {i}/3" in inhalt, f"Prozess {i} fehlt im Protokoll")
-pruef(inhalt.count("Rueckgabewert 0") == 3, "Rueckgabewerte nicht protokolliert")
+pruef(inhalt.count("Rückgabewert 0") == 3, "Rueckgabewerte nicht protokolliert")
 pruef(inhalt.count("ENDEMARKE 5") == 3,
       f"Ausgaben der Prozesse fehlen im Protokoll "
       f"({inhalt.count('ENDEMARKE 5')}x statt 3x)")
@@ -219,7 +219,7 @@ pruef(src.count('"TT_PROCS"') == 2, "Hinweistext fehlt in einer Sprache")
 pruef(len(ns["PROZESS_WAHL"]) == 7, "PROZESS_WAHL passt nicht zur Auswahlliste")
 pruef(ns["PROZESS_WAHL"][0] == 0, "erster Eintrag muss die Automatik sein")
 m = re.search(r'self\.cmb_procs\.addItems\(\[(.*?)\]\)', src, re.S)
-pruef(m is not None, "addItems fuer cmb_procs nicht gefunden")
+pruef(m is not None, "addItems für cmb_procs nicht gefunden")
 if m:
     n_items = len(re.findall(r'"', m.group(1))) // 2
     pruef(n_items == len(ns["PROZESS_WAHL"]),
@@ -229,7 +229,7 @@ zeilen = re.findall(r'gperf\.addWidget\([^,]+,\s*(\d+),\s*0', src)
 pruef(len(zeilen) == len(set(zeilen)) or zeilen.count('2') > 1,
       f"zwei Bedienelemente in derselben Gitterzeile: {zeilen}")
 
-print("=== 8. Doppelte Definitionen und Schluessel ===")
+print("=== 8. Doppelte Definitionen und Schlüssel ===")
 tree = ast.parse(src)
 for kn in ast.walk(tree):
     if isinstance(kn, (ast.ClassDef, ast.Module)):
@@ -241,7 +241,7 @@ for kn in ast.walk(tree):
         schl = [k.value for k in kn.keys
                 if isinstance(k, ast.Constant) and isinstance(k.value, str)]
         dop = [n for n, c in collections.Counter(schl).items() if c > 1]
-        pruef(not dop, f"Zeile {kn.lineno}: doppelte Schluessel -> {dop[:5]}")
+        pruef(not dop, f"Zeile {kn.lineno}: doppelte Schlüssel -> {dop[:5]}")
 # Uebersetzungstabelle muss umkehrbar bleiben
 m = re.search(r'TRANSLATIONS = \{', src)
 tr = ast.literal_eval(src[src.index("TRANSLATIONS = {") + len("TRANSLATIONS = "):
@@ -250,7 +250,7 @@ tr = ast.literal_eval(src[src.index("TRANSLATIONS = {") + len("TRANSLATIONS = ")
 werte = re.findall(r'^\s*"([^"]+)":\s*"([^"]*)",\s*$', src, re.M)
 vorne = collections.Counter(v for k, v in werte if v)
 mehrfach = [v for v, c in vorne.items() if c > 1]
-pruef(not mehrfach, f"gleiche englische Fassung fuer mehrere deutsche Texte: {mehrfach[:5]}")
+pruef(not mehrfach, f"gleiche englische Fassung für mehrere deutsche Texte: {mehrfach[:5]}")
 
 print(f"\n{'='*52}\n{ok_n} Pruefungen bestanden, {fail_n} fehlgeschlagen")
 sys.exit(1 if fail_n else 0)

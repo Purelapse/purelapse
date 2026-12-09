@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 import os  # fuer die Pfade der Pruefumgebung
-"""D2: Protokoll eines Laufs in englischer Oberflaeche ohne deutsche Zeilen."""
+"""D2: Protokoll eines Laufs in englischer Oberfläche ohne deutsche Zeilen."""
 import os, sys, re
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pruefstand"))
 from stand import *
@@ -9,7 +9,7 @@ def pruef(b, t):
     global OK, FEHL
     if b: OK += 1
     else: FEHL += 1; print("  FEHLER:", t)
-DEUTSCH = re.compile(r"\b(Bilder|Starte|Berechne|gefunden|ueber|über|fuer|für|nicht|wurde|werden|Profile geprueft|"
+DEUTSCH = re.compile(r"\b(Bilder|Starte|Berechne|gefunden|über|über|für|für|nicht|wurde|werden|Profile geprüft|"
                      r"Restflackern|Entwicklung|Nachkalibrierung|Messung|keine|Keine|gleichzeitig|je Bild)\b")
 for name, kw in (("jpg", dict(art="jpg")), ("raw", {})):
     o = os.path.join(ARBEIT, "en_" + name); d, _ = szene(o, n=24, sonne=True, **kw)
