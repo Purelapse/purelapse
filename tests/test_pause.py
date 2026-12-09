@@ -179,7 +179,7 @@ pruef(e.ok(), f"Pass 1: {e.fehler}")
 langsam = os.path.join(ARBEIT, "rawtherapee-cli-langsam.py")
 open(langsam, "w").write(
     "#!/usr/bin/env python3\nimport time, sys, runpy\n"
-    "time.sleep(5.5)\n"
+    "time.sleep(3)\n"
     f"sys.argv[0] = {os.path.join(HIER, 'rawtherapee-cli')!r}\n"
     "runpy.run_path(sys.argv[0], run_name='__main__')\n")
 langsam = ausfuehrbar(langsam)
@@ -187,11 +187,17 @@ profil = pe.read_arp_dict(pe.sidecar(d2[0]))
 P = pm.BildleistenPause()
 e0 = pm.engine_einzelbild(langsam, d2[0], profil, 120, zeitlimit=1)
 pruef(e0['bgr'] is None and "Zeit" in e0['fehler'], f"ohne Pause greift das Zeitlimit: {e0['fehler']}")
-# Die Pause dauert laenger als die nachgebaute Engine braucht (5,5 s
+# Die Pause dauert laenger als die nachgebaute Engine braucht (3 s
 # Schlaf und ihre Arbeit), damit nach dem Fortsetzen kaum noch Zeit
-# zaehlt. Das Zeitlimit liegt dazwischen: kleiner als die Pause, sonst
-# wuerde nichts bewiesen - und gross genug, dass auch ein langsamer
-# Rechner nicht hineinlaeuft (auf dem Pruefserver fehlte dieser Puffer).
+# zaehlt. Das Zeitlimit liegt dazwischen: kleiner als die Pause (8,8 s),
+# sonst wuerde nichts bewiesen - und gross genug, dass auch ein langsamer
+# Rechner nicht hineinlaeuft.
+#
+# Der Abstand nach unten ist das Entscheidende: Gezaehlt werden rund 3 s,
+# erlaubt sind 6 - also 3 s Luft. Mit 5,5 s Schlaf war es eine halbe
+# Sekunde, und auf einem ausgelasteten Pruefserver von GitHub reichte das
+# nicht: Lauf 57 fiel genau hier um, auf demselben Stand, der hier und
+# unter Windows durchlief.
 def angehalten_starten():
     time.sleep(0.2); P.an('dialog'); time.sleep(8.8); P.aus('dialog')
 th = threading.Thread(target=angehalten_starten); th.start()

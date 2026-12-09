@@ -186,14 +186,23 @@ pruef(ns["distribution"](os.path.join(dist, "gibtsnicht")) == "",
 # Der fertige Satz
 intel_nvidia = [("/dev/dri/renderD128", "intel"), ("/dev/dri/renderD129", "nvidia")]
 nur_nvidia = [("/dev/dri/renderD128", "nvidia")]
-satz = ns["treiber_diagnose"]('qsv', nur_nvidia, 'debian')
-pruef("QuickSync gibt es nur von Intel" in satz, f"ohne Intel: {satz!r}")
 pruef(ns["treiber_diagnose"]('nvenc', intel_nvidia, 'debian') == "",
       "NVENC laeuft nicht ueber VA-API und darf nichts melden")
 pruef(ns["treiber_diagnose"]('qsv', [], 'debian') == "",
-      "ohne Knotenliste (Windows) keine Behauptung")
-en = ns["treiber_diagnose"]('qsv', nur_nvidia, 'debian', 'en')
-pruef("QuickSync only exists from Intel" in en, f"englisch: {en!r}")
+      "ohne Knotenliste keine Behauptung")
+if os.name == 'nt':
+    # Unter Windows gibt es weder VA-API noch Render-Knoten. Dort haelt
+    # treiber_diagnose() von vornherein den Mund, statt ueber Treiber zu
+    # reden, die es auf diesem System gar nicht gibt.
+    pruef(ns["treiber_diagnose"]('qsv', nur_nvidia, 'debian') == "",
+          "unter Windows darf nichts ueber VA-API-Treiber behauptet werden")
+    pruef(ns["treiber_diagnose"]('vaapi', intel_nvidia, 'debian') == "",
+          "unter Windows darf nichts ueber VA-API-Treiber behauptet werden")
+else:
+    satz = ns["treiber_diagnose"]('qsv', nur_nvidia, 'debian')
+    pruef("QuickSync gibt es nur von Intel" in satz, f"ohne Intel: {satz!r}")
+    en = ns["treiber_diagnose"]('qsv', nur_nvidia, 'debian', 'en')
+    pruef("QuickSync only exists from Intel" in en, f"englisch: {en!r}")
 pruef("treiber_diagnose(c['hw'], lang=self.lang)" in src,
       "die Meldung sieht nicht selbst nach, was fehlt")
 # Paketnamen nur, wo sie stimmen
