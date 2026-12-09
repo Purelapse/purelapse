@@ -4,7 +4,8 @@
 
 **Zeitraffer ohne Flackern – aus RAW- oder JPG-Serien, mit ART, RawTherapee, Darktable, RapidRAW oder Lightroom Classic. Für Linux und Windows.**
 
-> ⚠️ **Beta-Version.** Purelapse wird aktiv entwickelt. Bitte Originalbilder
+> ⚠️ **Vorabversion (Release Candidate).** Der Funktionsumfang steht, es folgen
+> nur noch Fehlerbehebungen. Bitte trotzdem die Originalbilder
 > sichern und Fehler als [Issue](https://github.com/purelapse/purelapse/issues) melden.
 
 ![Purelapse: Bildleiste, Helligkeitsverlauf und Einstellungen](docs/screenshot-de.jpg)

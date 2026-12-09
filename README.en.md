@@ -4,7 +4,8 @@
 
 **Flicker-free timelapses – from RAW or JPG sequences, with ART, RawTherapee, Darktable, RapidRAW or Lightroom Classic. For Linux and Windows.**
 
-> ⚠️ **Beta version.** Purelapse is under active development. Please back up
+> ⚠️ **Release candidate.** The feature set is settled, from here on it is bug
+> fixes only. Even so, please back up
 > your original images and report bugs as an [issue](https://github.com/purelapse/purelapse/issues).
 
 ![Purelapse: filmstrip, brightness chart and settings](docs/screenshot.jpg)

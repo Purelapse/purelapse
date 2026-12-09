@@ -5,6 +5,12 @@ Das Anhaengsel `-beta` kennzeichnet oeffentliche Testversionen.
 
 ## [Unveröffentlicht]
 
+### Neu
+- **Die Seite zählt Besuche.** Auf allen sechs Seiten unter `docs/` läuft jetzt Cloudflare Web Analytics: keine Cookies, keine Kennung, die einen Besucher über Seiten oder Besuche hinweg wiedererkennt. Gezählt werden der Seitenaufruf, das Land, die verweisende Seite und grobe Angaben zu Browser und Gerät. In der Fußzeile jeder Seite steht genau das, zweisprachig — gezählt wird nur, was auch dasteht. Die neue Prüfreihe `test_webseite.py` (86 Prüfungen) hält fest, dass die Zählung auf keiner Seite fehlt, nirgends doppelt steht, hinter der Fußzeile sitzt und dass kein zweiter Zähldienst dazukommt. Die Seiten entstehen teils von Hand und teils aus Bauskripten; ohne diese Reihe fällt es niemandem auf, wenn ein Neubau sie wieder herauswirft.
+
+### Geändert
+- **Der Hinweis über den READMEs nennt nicht mehr „Beta“.** Dort stand weiterhin „Beta-Version. Purelapse wird aktiv entwickelt.“ — das widerspricht dem Release-Kandidaten, bei dem der Funktionsumfang steht und nur noch Fehler behoben werden. Jetzt steht da „Vorabversion (Release Candidate)“, englisch „Release candidate“, mit derselben Bitte, die Originalbilder zu sichern.
+
 ## [2.51.0-rc.1] – 2026-12-09
 
 ### Neu
