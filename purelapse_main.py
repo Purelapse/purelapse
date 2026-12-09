@@ -921,6 +921,35 @@ def bild_datei_lesen(pfad, flags=cv2.IMREAD_COLOR):
     return bild_dekodieren(bild_roh(pfad), flags)
 
 
+def bild_datei_schreiben(pfad, img, qualitaet=92):
+    """
+    Schreibt ein Bild - auch in einen Ordner mit Umlauten. True/False.
+
+    cv2.imwrite reicht den Pfad an die C++-Bibliothek von OpenCV weiter,
+    und die nimmt ihn unter Windows in der Zeichentabelle des Systems
+    entgegen: "Zeitraffer Koeln" ginge, "Zeitraffer Koeln" mit oe als
+    Umlaut nicht. Die Datei waere dann ohne jede Fehlermeldung einfach
+    nicht da - cv2.imwrite gibt nur False zurueck, und wer das nicht
+    abfragt, merkt nichts. Deshalb kodiert Purelapse das Bild im
+    Arbeitsspeicher und laesst Python schreiben; Python kennt den Pfad
+    als Text und reicht ihn unter Windows als UTF-16 weiter.
+    """
+    endung = os.path.splitext(pfad)[1].lower() or ".jpg"
+    kenn = ([int(cv2.IMWRITE_JPEG_QUALITY), int(qualitaet)]
+            if endung in (".jpg", ".jpeg") else [])
+    try:
+        ok, kodiert = cv2.imencode(endung, img, kenn)
+    except cv2.error:
+        return False
+    if not ok:
+        return False
+    try:
+        kodiert.tofile(pfad)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 def tiefen_lichter(linear, tiefen=0.0, lichter=0.0):
     """Hellt Tiefen auf und dunkelt Lichter ab - lokal, ueber eine Maske."""
     b = np.asarray(linear, dtype=np.float32)
@@ -8864,7 +8893,7 @@ class Worker(QtCore.QThread):
                     img = np.clip(img.astype(np.float32) * float(gains[idx]),
                                   0, 255).astype(np.uint8)
                 q = os.path.join(out_dir, f"prev_{idx:05d}.jpg")
-                cv2.imwrite(q, img)
+                bild_datei_schreiben(q, img)
                 results.append((idx, q))
                 self.progress.emit(k + 1, len(picks))
         if not results:
@@ -8873,13 +8902,13 @@ class Worker(QtCore.QThread):
         final = []
         total = len(im_video)
         for idx, q in results:
-            img = cv2.imread(q, cv2.IMREAD_COLOR)
+            img = bild_datei_lesen(q)
             if img is None:
                 continue
             img = self._apply_camera_move(img, rang.get(idx, idx), total, width, calc_height)
             img = self._fade(img, idx, total)
             out = os.path.join(out_dir, f"final_{idx:05d}.jpg")
-            cv2.imwrite(out, img, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
+            bild_datei_schreiben(out, img, 92)
             final.append(f"{idx}|{out}")
         self.finished_ok.emit("PREVIEW::" + ";;".join(final))
 

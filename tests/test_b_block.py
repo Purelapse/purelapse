@@ -25,7 +25,10 @@ def sichtbar(ordner, endung="*.jpg"):
     return flackern(ev), len(fs)
 
 print("=== B1 Messung ohne ausgebrannte Flaechen ===")
-for name, kw, grenze in (("kleine Sonne", dict(sonne=True), 0.002), ("große Sonne", dict(sonne=True, sonne_r=45), 0.002),
+# ACHTUNG: 'name' wird zum Ordnernamen (bb_<name>). Hier bleiben die
+# Umlaute als ae/oe/ue/ss stehen: OpenCV liest und schreibt unter
+# Windows keine Pfade mit Sonderzeichen, die Bilder kaemen nicht an.
+for name, kw, grenze in (("kleine Sonne", dict(sonne=True), 0.002), ("grosse Sonne", dict(sonne=True, sonne_r=45), 0.002),
                          ("heller Himmel", dict(hell=2.6), 0.002), ("ohne Sonne", {}, 0.002)):
     o = os.path.join(ARBEIT, "bb_" + name.replace(" ", "_")); d, _ = szene(o, n=40, **kw)
     pe.set_engine('rt')

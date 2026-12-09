@@ -6,7 +6,10 @@
 3. Lange Befehlszeilen auf mehrere Durchgaenge verteilen (Grenze 32767).
 4. Encoder, die es auf dem System nicht gibt (VAAPI unter Windows), gesperrt.
 5. Kein Konsolenfenster je Engine- oder FFmpeg-Aufruf.
-6. Abbruch beendet unter Windows den ganzen Prozessbaum (.cmd-Huellen)."""
+6. Abbruch beendet unter Windows den ganzen Prozessbaum (.cmd-Huellen).
+7. Die Pruefreihen selbst rufen nichts auf, was es nur unter POSIX gibt.
+8. Bilder werden nicht ueber cv2.imread/imwrite gelesen und geschrieben:
+   Die kennen unter Windows keine Umlaute im Pfad."""
 import os, sys, re, subprocess, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pruefstand"))
 from stand import *
@@ -157,6 +160,49 @@ for pfad in dateien:
     for muster, was in NUR_POSIX:
         pruef(not re.search(muster, rumpf, re.M),
               f"{name}: {was} läuft unter Windows nicht")
+
+
+# ---------------------------------------------------------------------------
+#  8. Bilddateien: kein cv2.imread / cv2.imwrite
+# ---------------------------------------------------------------------------
+# OpenCV reicht den Pfad an seine C++-Bibliothek weiter, und die nimmt ihn
+# unter Windows in der Zeichentabelle des Systems entgegen. Ein Ordner wie
+# "Zeitraffer Koeln" mit oe als Umlaut laesst cv2.imwrite stillschweigend
+# False zurueckgeben - die Datei ist einfach nicht da. Deshalb gehen alle
+# Bilddateien ueber bild_datei_lesen() und bild_datei_schreiben(), die im
+# Arbeitsspeicher kodieren und Python schreiben lassen.
+print("\n=== 8. Bilddateien ohne cv2.imread/imwrite ===")
+WURZEL = os.path.dirname(ORDNER)
+for name in ("purelapse_main.py", "purelapse_engines.py", "purelapse_design.py"):
+    pfad = os.path.join(WURZEL, name)
+    if not os.path.exists(pfad):
+        continue
+    rumpf = "\n".join(z for z in io.open(pfad, encoding="utf-8").read().splitlines()
+                      if not z.lstrip().startswith("#"))
+    for ruf in ("cv2.imread(", "cv2.imwrite("):
+        pruef(ruf not in rumpf,
+              f"{name}: {ruf.rstrip('(')} kennt unter Windows keine Umlaute "
+              "im Pfad - bild_datei_lesen() bzw. bild_datei_schreiben() nehmen")
+
+# Und die Helfer tun wirklich, was sie sollen - auch mit Umlauten im Pfad.
+import numpy as _np
+_ordner = os.path.join(tempfile.mkdtemp(), "Zeitraffer K\u00f6ln (Gr\u00f6\u00dfe)")
+os.makedirs(_ordner, exist_ok=True)
+_bild = _np.full((8, 12, 3), 120, dtype=_np.uint8)
+_ziel = os.path.join(_ordner, "pr\u00fcf.jpg")
+pruef(pm.bild_datei_schreiben(_ziel, _bild) is True,
+      "bild_datei_schreiben scheitert an einem Pfad mit Umlauten")
+pruef(os.path.exists(_ziel) and os.path.getsize(_ziel) > 0,
+      "die Datei mit Umlauten im Pfad wurde nicht angelegt")
+_zurueck = pm.bild_datei_lesen(_ziel)
+pruef(_zurueck is not None and _zurueck.shape == _bild.shape,
+      f"bild_datei_lesen bringt den Pfad mit Umlauten nicht zurueck: "
+      f"{None if _zurueck is None else _zurueck.shape}")
+pruef(pm.bild_datei_schreiben(os.path.join(_ordner, "x.png"), _bild) is True,
+      "PNG laesst sich nicht schreiben")
+pruef(pm.bild_datei_schreiben(os.path.join(_ordner, "gibt", "es", "nicht.jpg"),
+                              _bild) is False,
+      "ein unmoeglicher Pfad muss False ergeben, nicht eine Ausnahme")
 
 print(f"\n{OK} Pruefungen bestanden, {FEHL} fehlgeschlagen")
 sys.exit(1 if FEHL else 0)
