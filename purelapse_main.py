@@ -2135,6 +2135,10 @@ VIDEO_THREADS_MAX = 4        # Vorauslesen beim Rendern; mehr kostet nur Speiche
 DT_MAX_PROZESSE = 4          # darktable-cli: mehr bringt auf einer Grafikkarte nichts
 DT_GB_PRO_PROZESS = 3.0      # darktable-cli braucht mehr Speicher als ART
 DT_ZEITLIMIT_S = 600         # haengt ein darktable-cli laenger, wird es beendet
+# Scheitern die ersten Aufrufe ALLE, liegt es nicht an den Bildern,
+# sondern daran, dass darktable gar nicht erst hochkommt. Dann hat es
+# keinen Sinn, noch 1400 weitere Male dasselbe zu versuchen.
+DT_FRUEH_ABBRUCH = 8         # so viele Fehlstarts in Folge genuegen
 GB_PRO_PROZESS = 2.5         # Schaetzung des Speicherbedarfs je Instanz
 MAX_PROZESSE = 8             # darueber bringt es erfahrungsgemaess nichts
 # Auswahl in der Oberflaeche; 0 bedeutet "automatisch"
@@ -5898,7 +5902,8 @@ def engine_einzelbild(cli, bild, profil, kante, abbruch=None, prozess=None,
     try:
         freigaben = ()
         if eng('kind') == 'darktable':
-            slots, _q = dt_konfig_slots(1, os.path.join(cache_ordner(), dt_ablage))
+            slots, _q = dt_konfig_slots(1, os.path.join(cache_ordner(), dt_ablage),
+                                         programm=cli)
             cmd, ziel = dt_vorschau_befehl(cli, bild, profil, ordner, kante,
                                            configdir=slots[0])
         elif eng('kind') == 'rapidraw':
@@ -10427,7 +10432,8 @@ class Worker(QtCore.QThread):
             jobs = min(jobs, max(1, int(frei // DT_GB_PRO_PROZESS)))
         jobs = max(1, min(jobs, DT_MAX_PROZESSE))
         try:
-            slots, quelle = dt_konfig_slots(jobs, os.path.join(cache_ordner(), "darktable"))
+            slots, quelle = dt_konfig_slots(jobs, os.path.join(cache_ordner(), "darktable"),
+                                            programm=dt_cli)
         except OSError as e:
             raise RuntimeError(self._t(
                 f"Arbeitsordner für darktable-cli nicht anlegbar: {e}",
@@ -10456,6 +10462,7 @@ class Worker(QtCore.QThread):
         laufend = []           # [proc, bild, ziel, start, slot, ausgabe-datei]
         frei_slots = list(slots)
         fertig = fehler = zeitueber = 0
+        frueh = 0              # uebersprungene Bilder nach lauter Fehlstarts
         fehlerbilder = []
 
         def beenden(eintrag):
@@ -10498,6 +10505,7 @@ class Worker(QtCore.QThread):
                     slot = frei_slots.pop(0)
                     ziel = os.path.join(out_dir, nur_name(bild)
                                         + (".tif" if tief else ".jpg"))
+                    dt_sperren_loesen(slot)
                     cmd = dt_build_cli_cmd(dt_cli, bild, sidecar(bild), ziel,
                                            quality=quality, configdir=slot, tief=tief)
                     ausgabe = tempfile.TemporaryFile() if dt_log else None
@@ -10541,6 +10549,14 @@ class Worker(QtCore.QThread):
                     fertig += 1
                     self._dev_fortschritt(label, fertig, total, start_time,
                                       zusatz=os.path.basename(bild))
+                    # Kein einziger Erfolg nach den ersten Versuchen: Das
+                    # ist kein Problem einzelner Bilder. Weitermachen
+                    # kostet nur Zeit und schreibt dieselbe Zeile tausendmal
+                    # ins Protokoll.
+                    if (fehler == fertig and fertig >= DT_FRUEH_ABBRUCH
+                            and offen):
+                        frueh = len(offen)
+                        offen = []
                 laufend = noch
         finally:
             for eintrag in laufend:
@@ -10551,6 +10567,14 @@ class Worker(QtCore.QThread):
                     dt_log.close()
                 except OSError:
                     pass
+        if frueh:
+            raise RuntimeError(self._kein_bild_grund(self._t(
+                f"Die Entwicklung mit {eng('label')} ist fehlgeschlagen.",
+                f"Developing with {eng('label')} failed.")) + "\n\n" + self._t(
+                f"Abgebrochen nach {fertig} Fehlversuchen; {frueh} Bilder "
+                "wurden gar nicht erst angefasst.",
+                f"Stopped after {fertig} failed attempts; {frueh} images "
+                "were not even tried."))
         self._dev_fertig(label, fertig - fehler - zeitueber, start_time)
         hinweis = self._t(" - Details in purelapse_art.log" if self._diag()
                           else " - für Details den Diagnose-Modus einschalten",
@@ -10628,12 +10652,41 @@ class Worker(QtCore.QThread):
                 fehlend.append(os.path.basename(f))
         return gefunden, fehlend
 
+    def _kein_bild_grund(self, kopf=None):
+        """
+        Warum kein einziges Bild herauskam - mit dem, was die Engine sagte.
+
+        Kein einziges Bild heisst fast immer: Es lag nicht an den Bildern,
+        sondern die Engine ist schon beim Start ausgestiegen. Der Grund
+        steht dann im Engine-Protokoll, oft gleich in der ersten Zeile.
+        Genau das blieb bisher ungelesen - zu sehen bekam der Benutzer nur
+        "Keine entwickelten JPGs gefunden", waehrend 1440-mal dieselbe
+        Erklaerung ins Protokoll geschrieben wurde.
+        """
+        lang = 'en' if self.p.get('lang') == 'en' else 'de'
+        if kopf is None:
+            kopf = self._t("Keine entwickelten JPGs gefunden.",
+                           "No developed JPGs found.")
+        try:
+            pfad = pl_datei(self.p['target_dir'], "purelapse_art.log")
+        except (KeyError, TypeError, OSError):
+            return kopf
+        zeilen = engine_erste_fehler(pfad)
+        if not zeilen:
+            return kopf
+        teile = [kopf, "",
+                 self._t(f"{eng('label')} meldet:", f"{eng('label')} reports:"),
+                 zeilen]
+        deutung = engine_fehler_deuten(zeilen, lang)
+        if deutung:
+            teile += ["", deutung]
+        return "\n".join(teile)
+
     def _alle_entwickelt(self, files, out_dir):
         """Wie _entwickelte, bricht aber ab, wenn etwas fehlt."""
         gefunden, fehlend = self._entwickelte(files, out_dir)
         if not gefunden:
-            raise RuntimeError(self._t("Keine entwickelten JPGs gefunden.",
-                                       "No developed JPGs found."))
+            raise RuntimeError(self._kein_bild_grund())
         if fehlend:
             namen = ", ".join(fehlend[:6]) + (" ..." if len(fehlend) > 6 else "")
             if self.p.get('lang') == 'en':

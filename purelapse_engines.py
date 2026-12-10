@@ -3110,11 +3110,36 @@ def dt_vorschau_befehl(dt_cli_path, raw_path, profil, ordner, kante, configdir=N
     return cmd, ziel
 
 
-def dt_konfig_quelle():
-    """Der Konfigurationsordner des Nutzers (darktablerc, data.db)."""
-    kandidaten = [os.environ.get('DARKTABLE_CONFIGDIR'),
-                  os.path.expanduser("~/.config/darktable"),
-                  os.path.expanduser("~/.var/app/org.darktable.Darktable/config/darktable")]
+DT_KONFIG_NATIV = "~/.config/darktable"
+DT_KONFIG_FLATPAK = "~/.var/app/org.darktable.Darktable/config/darktable"
+
+
+def dt_konfig_quelle(programm=None):
+    """
+    Der Konfigurationsordner des Nutzers (darktablerc, data.db).
+
+    Welcher der richtige ist, haengt davon ab, WELCHES darktable laeuft.
+    Das Flatpak schreibt nach ~/.var/app/..., eine native Installation
+    nach ~/.config/darktable. Oft liegen beide da - etwa weil frueher
+    einmal eine native Fassung installiert war und ihr Ordner stehen
+    geblieben ist. Dann gehoert der Vortritt dem, der zum laufenden
+    Programm passt.
+
+    Nimmt man den falschen, kopiert Purelapse eine Datenbank, die das
+    benutzte darktable nie zu Gesicht bekommen hat. Solange beide
+    Fassungen dasselbe Schema hatten, faellt das nicht auf. Nach dem
+    naechsten Update aber bricht darktable-cli mit
+    "database is out-of-date. aborting" ab - bei jedem einzelnen Bild,
+    und ohne dass ein Start der Oberflaeche daran je etwas aendert: Die
+    hebt ihre eigene Datenbank an, nicht die aus dem anderen Ordner.
+
+    'programm' ist der Pfad zu darktable-cli, also auch "flatpak:<ID>".
+    """
+    nativ = os.path.expanduser(DT_KONFIG_NATIV)
+    sandkasten = os.path.expanduser(DT_KONFIG_FLATPAK)
+    im_sandkasten = bool(programm) and str(programm).startswith(FLATPAK)
+    kandidaten = [os.environ.get('DARKTABLE_CONFIGDIR')]
+    kandidaten += [sandkasten, nativ] if im_sandkasten else [nativ, sandkasten]
     if os.name == 'nt':
         kandidaten.append(os.path.join(os.environ.get('LOCALAPPDATA', ''), 'darktable'))
     for ordner in kandidaten:
@@ -3123,14 +3148,114 @@ def dt_konfig_quelle():
     return None
 
 
-def dt_konfig_slots(anzahl, basis):
+# Meldungen, mit denen eine Engine schon beim Start aussteigt - bevor sie
+# ein einziges Bild gesehen hat. Sie stehen im Engine-Protokoll, und ohne
+# Deutung landet beim Benutzer nur "Keine entwickelten JPGs gefunden".
+# Jeder Eintrag: (Erkennungstext, Grund de, Grund en).
+ENGINE_STARTFEHLER = (
+    ("is out-of-date",
+     "Die Datenbank von darktable ist älter als das Programm. Das "
+     "passiert nach einem Update: darktable-cli hebt sie nicht selbst an, "
+     "das tut nur darktable mit Oberfläche. Starte darktable einmal, "
+     "warte bis der Leuchttisch steht, schliesse es wieder - dann läuft "
+     "Pass 2 durch.",
+     "darktable's database is older than the program. This happens after "
+     "an update: darktable-cli will not upgrade it, only darktable with "
+     "its interface does. Start darktable once, wait for the lighttable, "
+     "close it again - then pass 2 will run."),
+    ("can't acquire database lock",
+     "Eine Sperrdatei von darktable ist liegen geblieben, etwa nach einem "
+     "Absturz oder einem Flatpak-Update. Purelapse raeumt sie beim "
+     "nächsten Lauf weg - starte Pass 2 einfach noch einmal.",
+     "A darktable lock file was left behind, for instance after a crash "
+     "or a Flatpak update. Purelapse clears it on the next run - simply "
+     "start pass 2 again."),
+    ("Permission denied",
+     "Die Engine darf nicht auf die Dateien zugreifen. Bei einer "
+     "Flatpak-Fassung fehlt ihr oft der Zugriff auf den Bilderordner.",
+     "The engine is not allowed to access the files. A Flatpak build "
+     "often lacks access to the image folder."),
+    ("No space left on device",
+     "Auf dem Laufwerk ist kein Platz mehr.",
+     "The drive is full."),
+)
+
+
+def engine_fehler_deuten(text, lang='de'):
+    """Ein bekannter Startfehler im Engine-Protokoll, im Klartext - oder "".
+
+    Scheitert die Engine bei JEDEM Bild, liegt es fast nie an den Bildern.
+    Dann steht der Grund im Protokoll, meist gleich in den ersten Zeilen.
+    """
+    if not text:
+        return ""
+    for kennung, de, en in ENGINE_STARTFEHLER:
+        if kennung.lower() in text.lower():
+            return en if lang == 'en' else de
+    return ""
+
+
+def engine_erste_fehler(pfad, zeilen=3):
+    """Die ersten Fehlerzeilen aus einem Engine-Protokoll, als ein Text."""
+    try:
+        with open(pfad, encoding='utf-8', errors='ignore') as f:
+            roh = f.read(200000)
+    except OSError:
+        return ""
+    raus, gesehen = [], set()
+    for z in roh.splitlines():
+        z = z.strip()
+        # Die aufgezeichneten Befehlszeilen und das Gtk-Rauschen nicht.
+        if not z or z.startswith(('=====', 'flatpak:', '/')) or 'Gtk-Message' in z:
+            continue
+        if any(w in z.lower() for w in ('error', 'aborting', 'out-of-date',
+                                        'locked', 'denied', 'failed',
+                                        'no space')):
+            # Vier Prozesse melden viermal dasselbe, nur mit anderem Slot
+            # und anderer Zeitmarke. Einmal reicht.
+            kern = re.sub(r"[`'\"][^`'\"]*[`'\"]", "", z)
+            kern = re.sub(r"[0-9]+[.,][0-9]+", "", kern).strip()
+            if kern in gesehen:
+                continue
+            gesehen.add(kern)
+            raus.append(z)
+            if len(raus) >= zeilen:
+                break
+    return "\n".join(raus)
+
+
+def dt_sperren_loesen(ordner):
+    """Liegengebliebene Sperrdateien eines Slots wegraeumen. Anzahl.
+
+    darktable schreibt beim Start seine Prozessnummer in <datenbank>.lock
+    und prueft beim naechsten Start, ob dieser Prozess noch laeuft. Im
+    Flatpak zaehlt die Sandbox ihre Prozesse bei 1 an, in der Sperre
+    steht deshalb etwa "2" - und eine Nummer 2 gibt es in jeder neuen
+    Sandbox wieder. Die Pruefung sagt dann fuer immer "laeuft noch".
+
+    Ein Slot gehoert Purelapse allein und wird von einem Prozess zur
+    Zeit benutzt. Was vor einem Aufruf darin liegt, ist deshalb immer
+    ein Ueberbleibsel - von einem Absturz, einem Flatpak-Update, das
+    laufende Instanzen abschiesst, oder einem Rechner, der ausging.
+    """
+    weg = 0
+    for sperre in ('data.db.lock', 'library.db.lock'):
+        try:
+            os.remove(os.path.join(ordner, sperre))
+            weg += 1
+        except OSError:
+            pass
+    return weg
+
+
+def dt_konfig_slots(anzahl, basis, programm=None):
     """
     Legt je darktable-cli-Prozess einen eigenen Konfigurationsordner an
     und uebernimmt darktablerc und data.db des Nutzers - damit gelten seine
     Einstellungen (OpenCL, eigene Presets) auch hier. Die Ordner liegen im
     Zwischenspeicher von Purelapse und werden bei jedem Lauf aufgefrischt.
     """
-    quelle = dt_konfig_quelle()
+    quelle = dt_konfig_quelle(programm)
     ordner = []
     for i in range(max(1, int(anzahl))):
         ziel = os.path.join(basis, f"slot{i + 1}")
@@ -3139,11 +3264,7 @@ def dt_konfig_slots(anzahl, basis):
             alt = os.path.join(ziel, name)
             if quelle and os.path.isfile(os.path.join(quelle, name)):
                 shutil.copy2(os.path.join(quelle, name), alt)
-        for sperre in ('data.db.lock', 'library.db.lock'):
-            try:
-                os.remove(os.path.join(ziel, sperre))
-            except OSError:
-                pass
+        dt_sperren_loesen(ziel)
         ordner.append(ziel)
     return ordner, quelle
 
