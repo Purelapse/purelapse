@@ -429,8 +429,10 @@ pruef("eng('kind') in ('ini', 'darktable', 'lightroom', 'rapidraw')" in ub, "Kno
 # Der Darktable-Fall muss sich von selbst erklaeren - genau daran ist der
 # Knopf zuletzt stillschweigend haengengeblieben.
 pruef("Darktable" in ub, "der Darktable-Fall wird dem Nutzer nicht erklaert")
-pruef("Noch kein Keyframe markiert" in ub,
-      "der häufigste Fall - kein Keyframe - wird nicht erklaert")
+pruef("Noch kein Bild gewählt" in ub,
+      "der haeufigste Fall - nichts gewaehlt - wird nicht erklaert")
+pruef("zum Keyframe" in ub,
+      "dass der Knopf den Stern selbst setzt, muss im Hinweis stehen")
 
 print("=== 7. Doppelte Definitionen und Schlüssel ===")
 for datei, txt in (("purelapse_main.py", src), ("purelapse_engines.py", eng_src)):

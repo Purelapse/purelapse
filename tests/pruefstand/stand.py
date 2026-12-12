@@ -80,6 +80,26 @@ from PyQt5 import _basis             # noqa: E402
 
 WINDOWS = os.name == 'nt'
 
+# Keine Pruefreihe darf das echte Telegram anrufen: Das waere langsam,
+# von der Netzverbindung abhaengig und wuerde bei einem gueltigen Token
+# wirklich eine Nachricht verschicken. Wer Telegram pruefen will, stellt
+# sich wie test_telegram.py einen eigenen kleinen Server hin und setzt
+# pm.TELEGRAM_API darauf. Hier zeigt es ins Leere - und sagt, wer gerufen
+# hat, damit so ein Aufruf nicht unbemerkt bleibt.
+pm.TELEGRAM_API = "http://127.0.0.1:1/bot{token}/{methode}"
+_telegram_echt = pm.telegram_anfrage
+
+
+def _telegram_gewacht(*a, **k):
+    if "127.0.0.1" not in pm.TELEGRAM_API:
+        import traceback
+        sys.stderr.write("\n*** Telegram-Aufruf ins echte Netz:\n"
+                         + "".join(traceback.format_stack()[:-1]))
+    return _telegram_echt(*a, **k)
+
+
+pm.telegram_anfrage = _telegram_gewacht
+
 
 def ausfuehrbar(skript):
     """

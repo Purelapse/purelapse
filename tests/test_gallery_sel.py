@@ -209,6 +209,108 @@ for fn, name, gelesen, gesetzt in treffer:
     print(f"  {fn}(): '{name}' in Zeile {gelesen} gelesen, erst in {gesetzt} gesetzt")
 pruef(not treffer, f"{len(treffer)} Name(n) vor ihrer Zuweisung benutzt")
 
+print("=== 2b. Jedes Bedienelement wird auch angelegt ===")
+# Ein Feld wie self.lbl_hyper_status, das irgendeine Methode benutzt, das
+# aber niemand anlegt, faellt beim Uebersetzen nicht auf: Python merkt es
+# erst, wenn die Zeile laeuft. Steht sie in _set_folder, laedt das
+# Programm ab dann keine Bilder mehr - und kein Pruefstand sagt etwas,
+# weil die Oberflaeche selbst nicht gestartet wird. Genau so ist es
+# passiert, als ein halb durchgelaufenes Umbauskript den Knopf und sein
+# Schild aus der Oberflaeche verschwinden liess.
+#
+# Darum: Jedes self.<name> mit einem der Namensanfaenge, die dieses
+# Programm fuer Bedienelemente benutzt, muss irgendwo auch zugewiesen
+# werden. Nur eigene Namensanfaenge - was von QMainWindow geerbt ist,
+# kann hier niemand sehen.
+PRAEFIXE = ("btn_", "lbl_", "chk_", "cmb_", "txt_", "box_", "list_",
+            "sl_", "row_", "spalte_", "teiler_", "zeile_")
+
+
+def felder_ohne_zuweisung(code):
+    baum = ast.parse(code)
+    gelesen, gesetzt = {}, set()
+
+    class Gang(ast.NodeVisitor):
+        def visit_Attribute(self, knoten):
+            if (isinstance(knoten.value, ast.Name)
+                    and knoten.value.id == 'self'
+                    and knoten.attr.startswith(PRAEFIXE)):
+                if isinstance(knoten.ctx, (ast.Store, ast.Del)):
+                    gesetzt.add(knoten.attr)
+                else:
+                    gelesen.setdefault(knoten.attr, knoten.lineno)
+            self.generic_visit(knoten)
+
+    Gang().visit(baum)
+    return sorted((n, z) for n, z in gelesen.items() if n not in gesetzt)
+
+
+gut = """
+class F:
+    def bauen(self):
+        self.btn_los = Knopf()
+        self.btn_los.setText("los")
+"""
+pruef(felder_ohne_zuweisung(gut) == [],
+      f"Fehlalarm bei einem angelegten Knopf: {felder_ohne_zuweisung(gut)}")
+# Zuweisung in einer anderen Methode zaehlt auch - so ist es ueberall.
+getrennt = """
+class F:
+    def bauen(self):
+        self.lbl_a = Schild()
+    def nutzen(self):
+        self.lbl_a.setText("x")
+"""
+pruef(felder_ohne_zuweisung(getrennt) == [],
+      "Fehlalarm, wenn Anlegen und Benutzen in verschiedenen Methoden stehen")
+fehlt = """
+class F:
+    def nutzen(self):
+        self.lbl_weg.setText("x")
+        self.btn_weg.setEnabled(False)
+"""
+pruef(len(felder_ohne_zuweisung(fehlt)) == 2,
+      f"der echte Fall wird nicht erkannt: {felder_ohne_zuweisung(fehlt)}")
+# Ein Name ohne bekannten Anfang gehoert nicht hierher: er koennte von
+# QMainWindow kommen.
+fremd = """
+class F:
+    def nutzen(self):
+        self.statusBar().showMessage("x")
+"""
+pruef(felder_ohne_zuweisung(fremd) == [],
+      "ein geerbter Name darf nicht angeschlagen werden")
+
+for datei in ("purelapse_main.py", "purelapse_design.py"):
+    offen = felder_ohne_zuweisung(
+        io.open(f"{BASIS}/{datei}", encoding="utf-8").read())
+    for name, zeile in offen:
+        print(f"  {datei}: self.{name} in Zeile {zeile} benutzt, nie angelegt")
+    pruef(not offen,
+          f"{datei}: {len(offen)} Bedienelement(e) benutzt, aber nie angelegt")
+
+print("=== 2c. Der Arbeiter kennt seine Sprache nur aus dem Auftrag ===")
+# Worker._t liest self.p['lang']. Ein self.lang gibt es dort nicht - in
+# anderen Klassen dieser Datei dagegen schon, und deshalb liest sich die
+# Zeile voellig harmlos. Genau so ist ein Tippfehler in den Telegram-
+# Versand gelangt und hat einen Lauf abgebrochen, dessen Video laengst
+# geschrieben war.
+baum = ast.parse(io.open(f"{BASIS}/purelapse_main.py", encoding="utf-8").read())
+for knoten in baum.body:
+    if not (isinstance(knoten, ast.ClassDef) and knoten.name == "Worker"):
+        continue
+    treffer = [k.lineno for k in ast.walk(knoten)
+               if isinstance(k, ast.Attribute) and k.attr == "lang"
+               and isinstance(k.value, ast.Name) and k.value.id == "self"]
+    for zeile in treffer:
+        print(f"  purelapse_main.py: self.lang in Zeile {zeile} - "
+              "der Arbeiter hat kein solches Feld")
+    pruef(not treffer,
+          f"Worker benutzt self.lang ({len(treffer)}x) statt self.p['lang']")
+    pruef("self.p.get('lang')" in ast.get_source_segment(
+        io.open(f"{BASIS}/purelapse_main.py", encoding="utf-8").read(), knoten),
+        "Worker liest die Sprache nirgends aus dem Auftrag - stimmt die Annahme noch?")
+
 print("=== 3. Kachel-Klicks ===")
 ef = schnitt(src[src.index("class MainWindow"):], "    def eventFilter", "    def _toggle_keyframe_status")
 pruef("MouseButtonPress" in ef, "Mausklicks werden nicht ausgewertet")
@@ -305,8 +407,15 @@ pruef(mach([0, 1, 0, 1], -1)._ziel_keyframe() == 1,
       "ohne Auswahl muss das erste Keyframe genommen werden")
 pruef(mach([0, 1, 0, 1], 3)._ziel_keyframe() == 3,
       "ein ausgewaehltes Keyframe hat Vorrang")
-pruef(mach([0, 1, 0, 1], 2)._ziel_keyframe() == 1,
-      "ist die Auswahl kein Keyframe, fällt es auf das erste zurück")
+# Ein gewaehltes Bild ohne Stern ist jetzt selbst das Ziel: Der Knopf
+# setzt den Stern. Vorher wirkte er auf ein anderes Bild als das
+# angeklickte - das war nicht zu erraten.
+pruef(mach([0, 1, 0, 1], 2)._ziel_keyframe() == 2,
+      "die Auswahl ohne Stern muss selbst zum Ziel werden")
+pruef(mach([0, 0, 0], 1)._ziel_keyframe() == 1,
+      "ganz ohne Keyframe muss die Auswahl das Ziel sein")
+pruef(mach([0, 1], 9)._ziel_keyframe() == 1,
+      "eine Zeile ausserhalb der Galerie darf nicht genommen werden")
 pruef(mach([1], 0)._ziel_keyframe() == 0, "einzelnes Keyframe, Zeile 0")
 pruef(mach([1, 1], -1)._keyframe_zeilen() == [0, 1], "Zeilenliste falsch")
 pruef(mach([0, 0], -1)._keyframe_zeilen() == [], "Zeilenliste nicht leer")

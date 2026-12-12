@@ -33,6 +33,7 @@ import time
 import subprocess
 import shutil
 import tempfile
+import collections
 import multiprocessing
 import concurrent.futures
 from collections import deque
@@ -565,8 +566,15 @@ MODUS_DB = "purelapse_modus.json"
 # weil ART, RawTherapee und darktable sie genau dort erwarten.
 PL_ORDNER = "Purelapse"
 ZWISCHEN_ORDNER = "Deflickered_JPG"
+# Das Laufprotokoll steht mit in dieser Liste: Dadurch raeumt der Knopf
+# "Zuruecksetzen" es unter "Protokolle und Messdaten" mit weg, ohne dass
+# es dort eigens eingetragen werden muesste.
+LAUF_PROTOKOLL = "purelapse_protokoll.log"
+# Wird es groesser, bleibt die juengere Haelfte stehen. Ein Protokoll,
+# das ueber Monate waechst, liest ohnehin niemand mehr von vorn.
+LAUF_PROTOKOLL_MAX = 2 * 1024 * 1024
 PROTOKOLLE = ("purelapse_pass1.csv", "purelapse_pass2.csv", "purelapse_profiles.csv",
-              "purelapse_arp_check.log", "purelapse_art.log")
+              "purelapse_arp_check.log", "purelapse_art.log", LAUF_PROTOKOLL)
 
 if os.environ.get("APPIMAGE"):
     # AppImage: das Programm liegt in einem schreibgeschuetzten Abbild.
@@ -4145,7 +4153,21 @@ class RrAbbruch(RuntimeError):
 
 
 class RrStillstand(RuntimeError):
-    """RapidRAW liefert seit RR_STILLSTAND_SEK kein Bild mehr."""
+    """RapidRAW liefert seit RR_STILLSTAND_SEK kein Bild mehr.
+
+    Traegt mit, wie weit es gekommen war und welche Bilder noch
+    ausstanden. Das trennt zwei ganz verschiedene Faelle: Kam gar kein
+    Bild, ist meist die Fassung zu alt und RapidRAW hat sein Fenster
+    geoeffnet. Blieb es mittendrin stehen, kann das nicht die Ursache
+    sein - dann liegt es an einem bestimmten Bild oder am Arbeitsspeicher,
+    und dann will man wissen, an welchem.
+    """
+
+    def __init__(self, fertig=0, gesamt=0, offen=()):
+        super().__init__("RapidRAW steht still")
+        self.fertig = int(fertig)
+        self.gesamt = int(gesamt)
+        self.offen = list(offen)
 
 
 def rr_export_lauf(cli, files, out_dir, tief=False, quality=100, abbruch=None,
@@ -4271,7 +4293,8 @@ def rr_export_lauf(cli, files, out_dir, tief=False, quality=100, abbruch=None,
                 # stattdessen ihr Fenster und kehrt nie zurueck.
                 for pr in laufend:
                     prozess_beenden(pr)
-                raise RrStillstand()
+                raise RrStillstand(len(verschoben), len(gesucht),
+                                   [st for st in stems if st not in verschoben])
             if offen or laufend:
                 time.sleep(0.5)
         durch = True
@@ -4667,7 +4690,124 @@ def kamera_verlauf(t, rampe=KAMERA_RAMPE):
     return (t - r / 2.0) / (1.0 - r)
 
 
-def ausschnitt_subpixel(img, x0, y0, bw, bh, width, height):
+def _gewichteter_median(werte, gewichte):
+    """Median, bei dem jeder Wert so schwer wiegt wie sein Gewicht."""
+    paare = sorted(zip(werte, gewichte))
+    gesamt = sum(gewichte)
+    if gesamt <= 0:
+        return 0.0
+    haelfte, summe = gesamt / 2.0, 0.0
+    for wert, g in paare:
+        summe += g
+        if summe >= haelfte:
+            return wert
+    return paare[-1][0]
+
+
+# Ab diesem Anteil einiger Geraden gilt die Messung als verlaesslich.
+HORIZONT_GUT = 0.55
+# So viele Abschnitte bilden die gestrichelten Waagerechten im
+# Zuschnitt-Fenster - acht Abschnitte heisst sieben Linien.
+HORIZONT_LINIEN = 8
+# So weit duerfen zwei Geraden auseinanderliegen und noch als einig gelten.
+HORIZONT_EINIG_GRAD = 0.6
+
+
+def horizont_schaetzen(img, max_grad=HORIZONT_MAX_GRAD):
+    """
+    Wie schief steht das Bild? Gibt (Grad, Guete, Anzahl) zurueck.
+
+    Grad ist der Winkel, um den gedreht werden muss, damit Waagerechtes
+    wieder waagerecht steht. Guete liegt zwischen 0 und 1 und sagt, wie
+    einig sich die gefundenen Geraden waren. Findet sich nichts
+    Brauchbares, kommt (None, 0.0, 0).
+
+    Gemessen wird an Kanten: fast waagerechte Geraden (Horizont,
+    Dachkanten, Wasserlinie) und fast senkrechte (Laternenmasten,
+    Hauskanten, Tuerrahmen). Die senkrechten sind oft die besseren - ein
+    Horizont ist selten eine saubere Gerade, ein Mast schon.
+
+    Dabei wiegt die Bildmitte schwerer als der Rand. Jedes Objektiv
+    verzeichnet nach aussen hin, Tonne oder Kissen; eine Laterne am
+    Bildrand steht dort krumm im Bild, obwohl sie in Wirklichkeit gerade
+    ist. Ganz verwerfen sollte man den Rand aber auch nicht - oft steht
+    gerade dort das, was man an Geraden hat. Deshalb faellt das Gewicht
+    zur Ecke hin auf ein Drittel, nicht auf null.
+    """
+    if img is None or getattr(img, 'size', 0) == 0:
+        return (None, 0.0, 0)
+    hoehe, breite = img.shape[:2]
+    if breite < 80 or hoehe < 80:
+        return (None, 0.0, 0)
+
+    # Verkleinern: schneller, und feines Rauschen stoert die Kantensuche.
+    ziel = 1200
+    if breite > ziel:
+        massstab = ziel / float(breite)
+        klein = cv2.resize(img, (ziel, max(1, int(round(hoehe * massstab)))),
+                           interpolation=cv2.INTER_AREA)
+    else:
+        klein = img
+    kh, kb = klein.shape[:2]
+    grau = klein if klein.ndim == 2 else cv2.cvtColor(klein, cv2.COLOR_BGR2GRAY)
+    grau = cv2.GaussianBlur(grau, (0, 0), 1.2)
+    # Schwellen aus dem Bild selbst - ein Nachtbild braucht andere als ein Tagbild.
+    mitte = float(np.median(grau))
+    unten = int(max(10, 0.66 * mitte))
+    oben = int(min(255, max(unten + 10, 1.33 * mitte)))
+    kanten = cv2.Canny(grau, unten, oben, L2gradient=True)
+    linien = cv2.HoughLinesP(kanten, 1, math.pi / 1440.0,
+                             threshold=max(30, kb // 20),
+                             minLineLength=max(20, kb // 16),
+                             maxLineGap=max(3, kb // 120))
+    if linien is None or len(linien) == 0:
+        return (None, 0.0, 0)
+
+    mx, my = kb / 2.0, kh / 2.0
+    ecke = math.hypot(mx, my)
+    winkel, gewichte = [], []
+    # Je nach OpenCV-Fassung kommt (N, 1, 4) oder (N, 4) zurueck.
+    for (x1, y1, x2, y2) in np.asarray(linien).reshape(-1, 4):
+        dx, dy = float(x2 - x1), float(y2 - y1)
+        laenge = math.hypot(dx, dy)
+        if laenge < 8:
+            continue
+        a = math.degrees(math.atan2(dy, dx))
+        if a > 90:
+            a -= 180
+        elif a <= -90:
+            a += 180
+        # Fast waagerecht: der Winkel selbst. Fast senkrecht: der Abstand
+        # zur Senkrechten - eine Laterne, die nach rechts kippt, bedeutet
+        # dasselbe wie ein Horizont, der nach rechts abfaellt.
+        if abs(a) <= 25.0:
+            kipp = a
+        elif abs(a) >= 65.0:
+            kipp = a - 90.0 if a > 0 else a + 90.0
+        else:
+            continue
+        if abs(kipp) > max_grad:
+            continue
+        # Mitte schwerer als Rand - gegen die Verzeichnung des Objektivs.
+        r = math.hypot((x1 + x2) / 2.0 - mx, (y1 + y2) / 2.0 - my)
+        nah = 1.0 / (1.0 + 2.0 * (r / ecke) ** 2) if ecke > 0 else 1.0
+        winkel.append(kipp)
+        gewichte.append(laenge * nah)
+
+    if not winkel:
+        return (None, 0.0, 0)
+    grad = _gewichteter_median(winkel, gewichte)
+    gesamt = sum(gewichte)
+    einig = sum(g for w, g in zip(winkel, gewichte)
+                if abs(w - grad) <= HORIZONT_EINIG_GRAD)
+    guete = einig / gesamt if gesamt > 0 else 0.0
+    # Wenig Material heisst wenig Verlass, auch wenn es sich einig ist.
+    if gesamt < kb * 0.5:
+        guete *= 0.5
+    return (round(grad, 2), round(guete, 3), len(winkel))
+
+
+def ausschnitt_subpixel(img, x0, y0, bw, bh, width, height, grad=0.0):
     """
     Schneidet das Rechteck (x0, y0, bw, bh) - in Bildpunkten, mit
     Nachkommastellen - aus und bringt es auf width x height.
@@ -4678,6 +4818,12 @@ def ausschnitt_subpixel(img, x0, y0, bw, bh, width, height):
     Schaerfe dabei gleich, egal wo zwischen zwei Bildpunkten der
     Ausschnitt gerade liegt - sonst wuerde feine Struktur bei einer
     langsamen Fahrt im Takt der Bildpunkte flimmern.
+
+    'grad' begradigt den Horizont: Stand die Kamera schief, wird schraeg
+    abgetastet, und das fertige Bild steht gerade. Die Drehung steckt in
+    derselben Matrix wie Ausschnitt und Massstab, es wird also weiterhin
+    nur EINMAL abgetastet. Erst drehen und dann ausschneiden wuerde
+    zweimal interpolieren und sichtbar Feinzeichnung kosten.
     """
     ih, iw = img.shape[:2]
     bw = max(1.0, min(float(bw), iw))
@@ -4685,7 +4831,11 @@ def ausschnitt_subpixel(img, x0, y0, bw, bh, width, height):
     x0 = max(0.0, min(float(x0), iw - bw))
     y0 = max(0.0, min(float(y0), ih - bh))
     sx, sy = width / bw, height / bh            # Zielpunkte je Quellpunkt
-    rand = 6
+    bogen = math.radians(float(grad or 0.0))
+    kos, sin = math.cos(bogen), math.sin(bogen)
+    # Gedreht wird ueber den Ausschnitt hinausgegriffen - so weit, wie die
+    # Ecken ausscheren.
+    rand = 6 + int(math.ceil((bw + bh) * abs(sin) / 2.0))
     ix0 = max(0, int(math.floor(x0)) - rand)
     iy0 = max(0, int(math.floor(y0)) - rand)
     ix1 = min(iw, int(math.ceil(x0 + bw)) + rand)
@@ -4695,9 +4845,22 @@ def ausschnitt_subpixel(img, x0, y0, bw, bh, width, height):
         grob = cv2.GaussianBlur(grob, (0, 0),
                                 sigmaX=KAMERA_WEICH / min(1.0, sx),
                                 sigmaY=KAMERA_WEICH / min(1.0, sy))
-    # Zielpunkt (u, v) -> Quellpunkt im Ausschnitt (Pixelmitten)
-    m = np.array([[1.0 / sx, 0.0, x0 - ix0 + 0.5 / sx - 0.5],
-                  [0.0, 1.0 / sy, y0 - iy0 + 0.5 / sy - 0.5]], dtype=np.float64)
+    # Zielpunkt (u, v) -> Quellpunkt im Ausschnitt (Pixelmitten).
+    # Ohne Drehung bleibt es die alte Rechnung; mit Drehung wird um die
+    # Mitte des Ausschnitts gedreht, damit sie an ihrem Platz bleibt.
+    if sin == 0.0:
+        m = np.array([[1.0 / sx, 0.0, x0 - ix0 + 0.5 / sx - 0.5],
+                      [0.0, 1.0 / sy, y0 - iy0 + 0.5 / sy - 0.5]],
+                     dtype=np.float64)
+    else:
+        zu = (width - 1) / 2.0
+        zv = (height - 1) / 2.0
+        qx = x0 - ix0 + bw / 2.0 - 0.5
+        qy = y0 - iy0 + bh / 2.0 - 0.5
+        m = np.array([[kos / sx, -sin / sy,
+                       qx - kos * zu / sx + sin * zv / sy],
+                      [sin / sx, kos / sy,
+                       qy - sin * zu / sx - kos * zv / sy]], dtype=np.float64)
     return cv2.warpAffine(grob, m, (int(width), int(height)),
                           flags=cv2.INTER_CUBIC | cv2.WARP_INVERSE_MAP,
                           borderMode=cv2.BORDER_REPLICATE)
@@ -4760,14 +4923,595 @@ def apply_hotpixel_fix(img, idx):
     img[idx] = med[idx]
     return img
 
-def calculate_stabilization(files, status_sig, prog_sig, check_abort):
+# Hyperlapse: So wenige verfolgbare Punkte duerfen im Ankerkasten
+# uebrig bleiben, bevor neu gesucht wird.
+HYPERLAPSE_MIN_PUNKTE = 8
+# Mehr als das Doppelte wegzuschneiden ergibt kein Bild mehr.
+HYPERLAPSE_MAX_ZOOM = 2.0
+# Staerkste Zoom-Unschaerfe bei 100 % am Schieberegler.
+# Zoomweg bei 100 Prozent: Wie weit die aeusserste Fassung herangezogen
+# wird. 0,30 heisst, dass ein Punkt am Bildrand ueber knapp ein Drittel
+# seines Abstands zum Ankerpunkt verschmiert.
+HYPERLAPSE_UNSCHAERFE_MAX = 0.30
+
+# Zusaetzliche Weichzeichnung ganz aussen, als Anteil der Bilddiagonale.
+# Das Verwischen allein bleibt gerichtet - es zieht Striche. Was nach
+# "ausserhalb der Schaerfe" aussieht, braucht auch eine Unschaerfe ohne
+# Richtung; die kommt hier dazu, aber nur am aeusseren Ende.
+HYPERLAPSE_DEFOKUS_MAX = 0.022
+
+
+def bilder_vorauslesen(files, lesen, vorrat=None):
+    """Gibt die Bilder der Reihe nach, liest aber im Voraus und nebenher.
+
+    Das Dekodieren eines 24-Megapixel-JPEG kostet rund 70 Millisekunden
+    und laesst sich kaum beschleunigen: Die Huffman-Entschluesselung
+    muss den ganzen Datenstrom durchgehen, auch wenn man das Bild
+    anschliessend verkleinert haben will. Gemessen bringt das
+    geachtelte Dekodieren nur 71 gegen 57 Millisekunden.
+
+    Dafuer laesst es sich nebenher erledigen. Die Verfolgung selbst ist
+    streng der Reihe nach - jedes Bild haengt an seinem Vorgaenger -,
+    das Lesen aber nicht. Waehrend ein Bild verfolgt wird, dekodieren
+    die anderen Faeden schon die naechsten. cv2.imdecode gibt dabei die
+    GIL frei, die Kerne werden also wirklich benutzt.
+
+    Der Vorrat ist begrenzt, sonst lauft das Lesen davon und haelt bei
+    einer langen Serie hunderte Bilder im Speicher.
+    """
+    kerne = max(1, (multiprocessing.cpu_count() or 2) - 1)
+    faeden = max(1, min(kerne, 8))
+    tiefe = vorrat or (faeden * 2)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=faeden) as pool:
+        auftraege = collections.deque()
+        naechstes = 0
+        try:
+            while naechstes < len(files) and len(auftraege) < tiefe:
+                auftraege.append(pool.submit(lesen, files[naechstes]))
+                naechstes += 1
+            while auftraege:
+                bild = auftraege.popleft().result()
+                if naechstes < len(files):
+                    auftraege.append(pool.submit(lesen, files[naechstes]))
+                    naechstes += 1
+                yield bild
+        finally:
+            for a in auftraege:
+                a.cancel()
+
+
+def grau_lesen(f):
+    """Ein Bild als Graustufen - der uebliche Weg ueber die Datei."""
+    return bild_datei_lesen(f, cv2.IMREAD_GRAYSCALE)
+
+
+def abgleich_messen(vorlage_bild, vorlage_punkte, bild, schaetzung):
+    """Wo das Objekt liegt, gemessen gegen eine feste Vorlage.
+
+    Anders als die Verfolgung von Bild zu Bild hat dieses Ergebnis keine
+    Summe hinter sich: Es wird einmal von der Vorlage zum aktuellen Bild
+    gerechnet, mit der laufenden Schaetzung als Startwert - sonst faende
+    die Suche ueber hunderte Bilder hinweg nichts mehr.
+
+    Rueckgabe: (x, y) im verkleinerten Bild, oder None, wenn zu wenige
+    Punkte uebrig bleiben oder sie zu weit auseinanderliegen. Letzteres
+    ist der eigentliche Waechter: Findet die Suche etwas anderes als das
+    Objekt, zeigen die Punkte in verschiedene Richtungen.
+    """
+    if (vorlage_bild is None or vorlage_punkte is None
+            or len(vorlage_punkte) < HYPERLAPSE_MIN_PUNKTE):
+        return None
+    start = vorlage_punkte + np.float32(schaetzung).reshape(1, 1, 2)
+    neu, zustand, _f = cv2.calcOpticalFlowPyrLK(
+        vorlage_bild, bild, vorlage_punkte, start.copy(),
+        flags=cv2.OPTFLOW_USE_INITIAL_FLOW)
+    if zustand is None:
+        return None
+    gut = np.where(zustand == 1)[0]
+    if len(gut) < HYPERLAPSE_MIN_PUNKTE:
+        return None
+    d = neu[gut].reshape(-1, 2) - vorlage_punkte[gut].reshape(-1, 2)
+    mitte = np.median(d, axis=0)
+    streuung = float(np.median(np.abs(d - mitte)))
+    if streuung > HYPERLAPSE_ABGLEICH_STREUUNG:
+        return None
+    return float(mitte[0]), float(mitte[1])
+
+
+def spur_abgleichen(versatz, marken, massstab):
+    """Zieht die aufsummierte Spur auf die nachgemessenen Lagen zurueck.
+
+    An jeder Marke ist bekannt, wo das Objekt wirklich liegt. Die
+    Differenz zur aufsummierten Spur ist der bis dahin aufgelaufene
+    Fehler. Zwischen zwei Marken wird er geradlinig verteilt, vor der
+    ersten mit null angefangen und nach der letzten gehalten - so geht
+    die Spur genau durch die Messungen, ohne an den Marken zu springen.
+    Ein Sprung waere im Video deutlicher zu sehen als das Rutschen, das
+    hier behoben wird.
+
+    Ohne Marken bleibt alles, wie es war. Das ist der Rueckfall, wenn
+    sich die Szene zu stark aendert und keine Vorlage mehr passt.
+
+    Rueckgabe: (versatz, groesste Korrektur in Bildpunkten).
+    """
+    if not marken or massstab <= 0:
+        return versatz, 0.0
+    n = len(versatz)
+    stuetz_i = [0] + [i for i, _l in marken]
+    # Vor der ersten Marke gibt es nichts zu korrigieren.
+    stuetz_k = [(0.0, 0.0)]
+    for i, lage in marken:
+        roh_x = -versatz[i][0] * massstab
+        roh_y = -versatz[i][1] * massstab
+        stuetz_k.append((lage[0] - roh_x, lage[1] - roh_y))
+    neu = [list(v) for v in versatz]
+    groesste = 0.0
+    for k in range(len(stuetz_i)):
+        von = stuetz_i[k]
+        bis = stuetz_i[k + 1] if k + 1 < len(stuetz_i) else n - 1
+        for i in range(von, min(bis, n - 1) + 1):
+            if bis > von and k + 1 < len(stuetz_i):
+                anteil = (i - von) / float(bis - von)
+                kx = stuetz_k[k][0] + (stuetz_k[k + 1][0] - stuetz_k[k][0]) * anteil
+                ky = stuetz_k[k][1] + (stuetz_k[k + 1][1] - stuetz_k[k][1]) * anteil
+            else:
+                kx, ky = stuetz_k[k]
+            neu[i][0] = versatz[i][0] - kx / massstab
+            neu[i][1] = versatz[i][1] - ky / massstab
+            groesste = max(groesste, abs(kx / massstab), abs(ky / massstab))
+    return neu, groesste
+
+
+def hyperlapse_spur(files, anker, status_sig=None, prog_sig=None,
+                    check_abort=None, lesen=None):
+    """
+    Verfolgt das eingerahmte Objekt durch die ganze Serie.
+
+    'anker' ist (x, y, b, h) in Anteilen des ersten Bildes. Zurueck kommt
+    (versatz, verloren): je Bild [dx, dy, 0.0] in Bildpunkten - die
+    Verschiebung, die das Objekt wieder dorthin bringt, wo es im ersten
+    Bild stand - und die Nummern der Bilder, bei denen die Spur abriss.
+
+    Anders als die Stabilisierung wird hier NICHT geglaettet. Die soll
+    Wackeln herausnehmen und einen langsamen Schwenk stehen lassen; hier
+    soll das Objekt stehen bleiben, komme was wolle. Geglaettet wuerde
+    genau das wieder zunichte gemacht.
+
+    Gedreht wird nichts: Ein einzelner Ankerpunkt sagt nichts ueber eine
+    Drehung aus, dafuer braeuchte es zwei.
+
+    Verfolgt wird von Bild zu Bild, und die Schritte werden aufaddiert.
+    Jeder einzelne ist auf Bruchteile eines Bildpunktes genau, aber bei
+    tausend Bildern summiert sich auch das: Gemessen an einer Serie von
+    1440 Bildern wanderte der Anker am Ende um neunzehn Bildpunkte
+    davon - gleichmaessig, ohne Sprung, und genau deshalb als Rutschen zu
+    sehen. Dagegen wird alle HYPERLAPSE_ABGLEICH Bilder gegen eine feste
+    Vorlage abgeglichen; was dabei herauskommt, hat keine Summe hinter
+    sich. Die Einzelheiten stehen bei spur_abgleichen().
+
+    Rueckgabe: (versatz, verloren, masse, abgleich). 'abgleich' sagt,
+    wie oft der Abgleich gegriffen hat und wie viel er geradegezogen
+    hat - fuers Protokoll.
+    """
+    versatz = [[0.0, 0.0, 0.0]]
+    verloren = []
+    masse = (0, 0)
+    bericht = {'punkte': 0, 'versuche': 0, 'korrektur': 0.0, 'quelle': {}}
+    if not files:
+        return versatz, verloren, masse, bericht
+    start = time.time()
+    vorher = None          # Graubild, verkleinert
+    punkte = None
+    massstab = 1.0
+    kasten = None          # (x, y, b, h) im verkleinerten Bild, wandert mit
+    summe_x = summe_y = 0.0
+    # Fuer den Abgleich: das erste Bild mit seinen Punkten, und zusaetzlich
+    # der letzte gelungene Abgleich als zweite Rueckfallebene.
+    ziel_groesse = None    # feste Groesse des verkleinerten Bildes
+    null_bild = null_punkte = None
+    ref_bild = ref_punkte = None
+    ref_pos = (0.0, 0.0)
+    marken = []            # (Bildnummer, absolute Lage) ohne Aufsummierung
+
+    def suchen(bild, k):
+        """Verfolgbare Ecken im Kasten - oder None.
+
+        Der Parameter heisst nicht 'grau', obwohl genau das hineingeht:
+        Der Name wuerde die gleichnamige Variable der Schleife verdecken,
+        und wer das liest, muss dann zweimal hinsehen.
+        """
+        maske = np.zeros(bild.shape[:2], np.uint8)
+        x, y, b, h = (int(round(v)) for v in k)
+        x0, y0 = max(0, x), max(0, y)
+        x1, y1 = min(bild.shape[1], x + b), min(bild.shape[0], y + h)
+        if x1 - x0 < 8 or y1 - y0 < 8:
+            return None
+        # Oval, wie es der Nutzer gezogen hat - nicht dessen Huellrechteck.
+        # In den Ecken eines Rechtecks liegt meist schon der Hintergrund,
+        # und dessen Ecken wuerden die Spur in die falsche Richtung ziehen.
+        cv2.ellipse(maske, ((x0 + x1) // 2, (y0 + y1) // 2),
+                    (max(1, (x1 - x0) // 2), max(1, (y1 - y0) // 2)),
+                    0, 0, 360, 255, -1)
+        return cv2.goodFeaturesToTrack(bild, maxCorners=120, qualityLevel=0.01,
+                                       minDistance=4, mask=maske, blockSize=7)
+
+    # Gelesen wird nebenher, waehrend verfolgt wird. Fuer schon fertige
+    # Bilder (Schnellvorschau, Probelauf) ist 'lesen' nur ein Umwandeln
+    # und kostet nichts - dann laeuft hier eben nichts Nennenswertes
+    # parallel, und das macht auch nichts.
+    for i, grau in enumerate(bilder_vorauslesen(files, lesen or grau_lesen)):
+        if check_abort is not None:
+            check_abort()
+        if grau is None:
+            if i:
+                versatz.append(list(versatz[-1]))
+                verloren.append(i)
+            continue
+        if vorher is None:
+            masse = (grau.shape[1], grau.shape[0])
+            massstab = 800.0 / max(grau.shape[0], grau.shape[1])
+            massstab = min(1.0, massstab)
+            # Ab jetzt wird jedes Bild auf genau diese Groesse gebracht,
+            # egal wie gross es aus dem Dekoder kam. Damit kann die
+            # Verkleinerung beim Dekodieren den Massstab nicht
+            # verfaelschen - und ein verfaelschter Massstab wuerde die
+            # ganze Spur um denselben Faktor danebenlegen.
+            ziel_groesse = (max(2, int(round(grau.shape[1] * massstab))),
+                            max(2, int(round(grau.shape[0] * massstab))))
+            klein = cv2.resize(grau, ziel_groesse,
+                               interpolation=cv2.INTER_AREA)
+            ax, ay, ab, ah = anker
+            kasten = (ax * klein.shape[1], ay * klein.shape[0],
+                      ab * klein.shape[1], ah * klein.shape[0])
+            punkte = suchen(klein, kasten)
+            null_bild, null_punkte = klein, punkte
+            ref_bild, ref_punkte = klein, punkte
+            vorher = klein
+            continue
+        klein = (grau if grau.shape[1::-1] == ziel_groesse
+                 else cv2.resize(grau, ziel_groesse,
+                                 interpolation=cv2.INTER_AREA))
+        if punkte is None or len(punkte) < HYPERLAPSE_MIN_PUNKTE:
+            punkte = suchen(vorher, kasten)
+        schritt_x = schritt_y = 0.0
+        if punkte is not None and len(punkte) >= 3:
+            neu_pkt, zustand, _fehler = cv2.calcOpticalFlowPyrLK(
+                vorher, klein, punkte, None)
+            gut = np.where(zustand == 1)[0] if zustand is not None else []
+            if len(gut) >= 3:
+                # Median statt Mittelwert: ein einzelner Ausreisser - etwa
+                # ein Punkt, der auf den Hintergrund springt - soll die
+                # Spur nicht mitziehen.
+                d = neu_pkt[gut].reshape(-1, 2) - punkte[gut].reshape(-1, 2)
+                schritt_x = float(np.median(d[:, 0]))
+                schritt_y = float(np.median(d[:, 1]))
+                punkte = neu_pkt[gut].reshape(-1, 1, 2)
+            else:
+                punkte = None
+                verloren.append(i)
+        else:
+            punkte = None
+            verloren.append(i)
+        summe_x += schritt_x
+        summe_y += schritt_y
+        kasten = (kasten[0] + schritt_x, kasten[1] + schritt_y,
+                  kasten[2], kasten[3])
+        versatz.append([-summe_x / massstab, -summe_y / massstab, 0.0])
+        # Alle paar Bilder gegen eine feste Vorlage nachmessen. Zuerst
+        # gegen das allererste Bild - was dabei herauskommt, hat keine
+        # Summe hinter sich. Findet sich dort nichts mehr, weil sich die
+        # Szene zu sehr geaendert hat, dann wenigstens gegen den letzten
+        # gelungenen Abgleich; das haelt die Summe kurz.
+        if i % HYPERLAPSE_ABGLEICH == 0 and punkte is not None:
+            bericht['versuche'] += 1
+            lage, woher = None, None
+            frisch = abgleich_messen(null_bild, null_punkte, klein,
+                                     (summe_x, summe_y))
+            if frisch is not None:
+                lage, woher = frisch, 'erstes'
+            elif ref_bild is not None:
+                weiter = abgleich_messen(
+                    ref_bild, ref_punkte, klein,
+                    (summe_x - ref_pos[0], summe_y - ref_pos[1]))
+                if weiter is not None:
+                    lage = (ref_pos[0] + weiter[0], ref_pos[1] + weiter[1])
+                    woher = 'letzter'
+            grenze = HYPERLAPSE_ABGLEICH_MAX * max(klein.shape)
+            if lage is not None and max(abs(lage[0] - summe_x),
+                                        abs(lage[1] - summe_y)) <= grenze:
+                marken.append((len(versatz) - 1, lage))
+                bericht['punkte'] += 1
+                bericht['quelle'][woher] = bericht['quelle'].get(woher, 0) + 1
+                neu_pkt2 = suchen(klein, kasten)
+                if neu_pkt2 is not None and len(neu_pkt2) >= HYPERLAPSE_MIN_PUNKTE:
+                    ref_bild, ref_punkte, ref_pos = klein, neu_pkt2, lage
+        vorher = klein
+        if status_sig is not None:
+            status_sig.emit(fortschritt_text("Verfolge den Ankerpunkt",
+                                             i + 1, len(files), start))
+        if prog_sig is not None:
+            prog_sig.emit(i + 1, len(files))
+    versatz, bericht['korrektur'] = spur_abgleichen(versatz, marken, massstab)
+    return versatz, verloren, masse, bericht
+
+
+def hyperlapse_zoom(versatz, breite, hoehe):
+    """Wie weit herangezoomt werden muss, damit keine Raender frei werden.
+
+    Die Stabilisierung nimmt dafuer feste 3 Prozent. Bei einem Hyperlapse
+    wandert das Bild viel weiter, deshalb wird hier aus der tatsaechlichen
+    Spur gerechnet: genau so viel wie noetig, und keinen Punkt mehr.
+    """
+    if not versatz or breite <= 0 or hoehe <= 0:
+        return 1.0
+    groesst_x = max(abs(float(v[0])) for v in versatz)
+    groesst_y = max(abs(float(v[1])) for v in versatz)
+    noetig = max(1.0, 1.0 + 2.0 * groesst_x / float(breite),
+                 1.0 + 2.0 * groesst_y / float(hoehe))
+    return min(noetig, HYPERLAPSE_MAX_ZOOM)
+
+
+# Wie weit hinter dem Oval die Streifen ihre volle Staerke erreichen,
+# gemessen in Ovalradien. Zwei Radien: Am Ovalrand faengt es bei null
+# an, bei doppeltem Abstand ist es voll da. Das ist der Bereich, in dem
+# es wie der gewohnte Zoom aussieht; dahinter wird es von selbst
+# staerker, weil der Weg mit dem Abstand waechst.
+HYPERLAPSE_SAUM = 2.0
+
+
+def anker_masken(breite, hoehe, mx, my, hx, hy, saum=HYPERLAPSE_SAUM):
+    """Zwei Gewichte je Bildpunkt: fuer die Streifen und fuers Weichsein.
+
+    Gerechnet wird als Ellipse: 'r' ist der Abstand zur Mitte, gemessen
+    in Vielfachen des Ovalrandes in derselben Richtung. Im Oval ist r
+    hoechstens 1.
+
+    Ein Rechteck waere hier falsch. Seine Ecken liegen anderthalbmal so
+    weit draussen wie seine Seitenmitten, die Unschaerfe setzte dort
+    also viel spaeter ein - man saehe vier Zipfel Schaerfe in die
+    verwischte Umgebung ragen. Ein Oval hat diese Ecken nicht, und
+    Dinge, die man einrahmt, sind ohnehin eher rund als eckig.
+
+    Warum zwei Masken und nicht eine: Die Streifen sind der eigentliche
+    Effekt, sie sollen gleich hinter dem Oval zu sehen sein und dort
+    aussehen wie ein Zoom auf den Ankerpunkt. Ihre Staerke waechst
+    danach von selbst weiter, weil der Weg, ueber den ein Punkt
+    verschmiert, mit dem Abstand zunimmt. Was sie nicht koennen, ist
+    die letzte Zeichnung herausnehmen - Striche bleiben Striche. Dafuer
+    gibt es die zweite Maske, und die laeuft ueber den ganzen Weg bis
+    zur entferntesten Bildecke und steigt mit der dritten Potenz: bei
+    halbem Weg sind das acht Prozent, sie faellt also erst ganz aussen
+    ins Gewicht.
+
+    Beide laufen weich bei null an (3s^2 - 2s^3). Eine harte Kante
+    genau am Ovalrand saehe aus wie ein aufgeklebter Aufkleber.
+    """
+    ax = (np.arange(breite, dtype=np.float32) - float(mx)) / max(float(hx), 1.0)
+    ay = (np.arange(hoehe, dtype=np.float32) - float(my)) / max(float(hy), 1.0)
+    r = np.sqrt(ax[None, :] ** 2 + ay[:, None] ** 2)
+
+    s = np.clip((r - 1.0) / max(saum, 1e-6), 0.0, 1.0)
+    streifen = s * s * (3.0 - 2.0 * s)
+
+    # Bis zur entferntesten Bildecke - dort und nur dort voll.
+    ecken = max(abs(ax[0]), abs(ax[-1])) ** 2 + max(abs(ay[0]), abs(ay[-1])) ** 2
+    spanne = max(float(np.sqrt(ecken)) - 1.0, saum)
+    w = np.clip((r - 1.0) / spanne, 0.0, 1.0)
+    weich = w * w * (3.0 - 2.0 * w)
+    return streifen, weich * weich * weich
+
+
+# Wie weit zurueck die Glaettung schaut, wenn der Ankerpunkt nicht
+# streng festgehalten wird. Derselbe Wert wie bei der optischen
+# Stabilisierung, damit beide dieselbe Vorstellung davon haben, was eine
+# Bewegung ist und was Zittern.
+HYPERLAPSE_GLAETTUNG = 30.0
+
+# Jedes wievielte Bild gegen eine feste Vorlage abgeglichen wird, um das
+# Aufsummieren der Messfehler zu beenden.
+HYPERLAPSE_ABGLEICH = 15
+# Wie weit die einzelnen Punkte beim Abgleich auseinanderliegen duerfen
+# (Bildpunkte im verkleinerten Bild). Streuen sie staerker, hat die
+# Suche vermutlich etwas anderes gefunden.
+HYPERLAPSE_ABGLEICH_STREUUNG = 2.5
+# Wie gross eine Korrektur hoechstens sein darf, als Anteil der langen
+# Bildkante. Alles darueber ist kein Messfehler mehr, sondern ein
+# Irrtum - und dann bleibt die bisherige Rechnung stehen.
+HYPERLAPSE_ABGLEICH_MAX = 0.10
+
+
+def hyperlapse_festigkeit(versatz, staerke, sigma=HYPERLAPSE_GLAETTUNG):
+    """Wie streng der Ankerpunkt festgehalten wird.
+
+    'versatz' ist die volle Gegenbewegung aus hyperlapse_spur: Damit
+    steht das Objekt wie angenagelt. Das ist nicht immer gewollt. Ein
+    Mensch, ein Boot, ein Baum im Wind bewegt sich ja wirklich, und ihn
+    auf den Bildpunkt genau festzuhalten laesst stattdessen die ganze
+    Welt zappeln.
+
+    'staerke' geht von 0 bis 1 und regelt, wie viel von der eigenen
+    Bewegung des Objekts stehen bleibt:
+
+      1,0  Die volle Gegenbewegung. Das Objekt steht still.
+      0,5  Die Haelfte seiner geglaetteten Bewegung bleibt.
+      0,0  Nur noch die Abweichung von der geglaetteten Bahn wird
+           ausgeglichen - das Objekt wandert also, aber ruhig.
+
+    Bei 0 ist das genau die optische Stabilisierung, nur eben auf das
+    eingerahmte Objekt bezogen statt auf das ganze Bild. Die Rechnung
+    ist dieselbe: Dort wird geglaettete Bahn minus wirkliche Bahn
+    angewandt, und hier bleibt bei staerke=0 ebendas uebrig.
+
+    Rueckgabe: (versatz_neu, wandern). 'wandern' sagt je Bild, wo der
+    Ankerpunkt dann wirklich sitzt - gemessen von seinem Platz im
+    ersten Bild. Das braucht die Unschaerfe, damit sie dem Objekt folgt
+    und nicht an seinem Startplatz haengen bleibt.
+    """
+    v = np.asarray(versatz, dtype=np.float64)
+    k = max(0.0, min(1.0, float(staerke)))
+    if k >= 1.0 or v.shape[0] < 3:
+        return [list(z) for z in v], [[0.0, 0.0] for _ in v]
+    glatt = np.zeros_like(v)
+    for spalte in (0, 1):
+        glatt[:, spalte] = gaussian_filter1d(v[:, spalte], sigma=sigma,
+                                             mode='nearest')
+    neu = v - (1.0 - k) * glatt
+    wandern = -(1.0 - k) * glatt[:, :2]
+    return [list(z) for z in neu], [list(z) for z in wandern]
+
+
+def versatz_anwenden(img, dx, dy, da, zoom):
+    """Schiebt ein Bild um (dx, dy), dreht um da und zoomt gegen die Raender.
+
+    Die Verschiebung muss mitgezoomt werden. warpAffine rechnet
+    Ziel = Zoom * Quelle + Versatz; ohne das "* Zoom" bleibt von jeder
+    Verschiebung ein Rest von (Zoom - 1) stehen. Bei der Stabilisierung
+    mit drei Prozent ist das ein Bruchteil eines Bildpunktes, beim
+    Hyperlapse wandert der Ankerpunkt dadurch sichtbar davon.
+    """
+    h, b = img.shape[:2]
+    m = np.zeros((2, 3), np.float32)
+    m[0, 0] = np.cos(da) * zoom
+    m[0, 1] = -np.sin(da) * zoom
+    m[1, 0] = np.sin(da) * zoom
+    m[1, 1] = np.cos(da) * zoom
+    m[0, 2] = dx * zoom + (1.0 - zoom) * b / 2.0
+    m[1, 2] = dy * zoom + (1.0 - zoom) * h / 2.0
+    return cv2.warpAffine(img, m, (b, h), flags=cv2.INTER_LINEAR,
+                          borderMode=cv2.BORDER_REPLICATE)
+
+
+def anker_lage(breite, hoehe, anker, zoom, wandern=(0.0, 0.0)):
+    """Mitte und halbe Achsen des Ovals im verzerrten Bild.
+
+    Der Ankerpunkt steht fest an seiner Stelle aus dem ersten Bild -
+    das ist ja der Sinn der Sache. Der Zoom gegen die freien Raender
+    zieht ihn noch von der Bildmitte weg und macht ihn ebenso groesser.
+    'wandern' ist dazu, wo das Objekt wirklich sitzt, wenn es nicht
+    streng festgehalten wird.
+    """
+    ax, ay, ab, ah = anker
+    px = (ax + ab / 2.0) * breite + wandern[0]
+    py = (ay + ah / 2.0) * hoehe + wandern[1]
+    return (breite / 2.0 + (px - breite / 2.0) * zoom,
+            hoehe / 2.0 + (py - hoehe / 2.0) * zoom,
+            ab * breite / 2.0 * zoom, ah * hoehe / 2.0 * zoom)
+
+
+def zoom_stufen(staerke, breite, hoehe):
+    """Wie viele Fassungen gemittelt werden muessen.
+
+    Eine feste Zahl war zu wenig. Der Weg, ueber den ein Punkt
+    verschmiert, waechst mit seinem Abstand zum Ankerpunkt: Am Bildrand
+    sind das bei voller Staerke ueber hundert Bildpunkte. Acht Fassungen
+    darueber verteilt stehen dann fuenfzehn Bildpunkte auseinander - man
+    sieht keine Unschaerfe mehr, sondern acht Geisterbilder nebeneinander.
+    Darum eine Fassung je drei Bildpunkte Weg, gedeckelt bei 28, damit es
+    bei grossen Bildern nicht ausufert.
+    """
+    weg = staerke * 0.5 * float(np.hypot(breite, hoehe))
+    return int(max(8, min(28, weg / 3.0 + 4)))
+
+
+def zoom_unschaerfe(img, mx, my, staerke, stufen=None, kasten=None):
+    """
+    Radiale Unschaerfe um (mx, my): Das Motiv bleibt scharf, der Rest
+    zieht nach aussen.
+
+    Gemittelt werden mehrere Fassungen desselben Bildes, jede ein wenig
+    weiter um den Ankerpunkt herangezoomt. Weil die Verschiebung mit dem
+    Abstand zum Mittelpunkt waechst, bleibt dort alles stehen und wird
+    nach aussen hin zunehmend verwischt.
+
+    Das allein reicht aber nicht: Es bliebe nur der eine Punkt in der
+    Mitte scharf, und das eingerahmte Objekt waere schon verwischt.
+    Deshalb wird das Ergebnis ueber 'kasten' - die halbe Breite und
+    Hoehe des Rahmens in Bildpunkten - gegen das scharfe Bild
+    zurueckgeblendet: im Rahmen bleibt es unberuehrt, erst dahinter
+    setzt die Unschaerfe ein. Ohne 'kasten' wirkt sie wie zuvor vom
+    Mittelpunkt an.
+
+    Gemittelt wird fortlaufend in uint8 statt in einem float-Puffer: bei
+    4K spart das ein paar Dutzend Megabyte je Bild, und der
+    Rundungsfehler liegt unter einer Stufe. Auch das Zurueckblenden
+    bleibt in uint8 - cv2.multiply mit scale rechnet das in einem Zug.
+    """
+    if img is None or staerke <= 0:
+        return img
+    h, b = img.shape[:2]
+    if stufen is None:
+        stufen = zoom_stufen(staerke, b, h)
+    if stufen < 2:
+        return img
+    # Die gestreifte Lage traegt keine feinen Einzelheiten mehr - sie wird
+    # gleich mit dem scharfen Bild verrechnet, und das umso staerker, je
+    # weiter draussen. Darum reicht die halbe Kantenlaenge: ein Viertel
+    # der Bildpunkte je Fassung, und zu sehen ist davon nichts. Das
+    # scharfe Bild bleibt unangetastet, die Mitte also knackig.
+    halb = max(b, h) > 1100
+    sk = 0.5 if halb else 1.0
+    quelle = (cv2.resize(img, (b // 2, h // 2), interpolation=cv2.INTER_AREA)
+              if halb else img)
+    qh, qb = quelle.shape[:2]
+    erg = quelle
+    for i in range(1, stufen):
+        f = 1.0 + staerke * i / float(stufen - 1)
+        m = cv2.getRotationMatrix2D((float(mx) * sk, float(my) * sk), 0.0, f)
+        gezoomt = cv2.warpAffine(quelle, m, (qb, qh), flags=cv2.INTER_LINEAR,
+                                 borderMode=cv2.BORDER_REPLICATE)
+        erg = cv2.addWeighted(erg, i / float(i + 1), gezoomt,
+                              1.0 / float(i + 1), 0.0)
+    if halb:
+        erg = cv2.resize(erg, (b, h), interpolation=cv2.INTER_LINEAR)
+    if kasten is None:
+        return erg
+    hx, hy = kasten
+    if hx <= 0 or hy <= 0:
+        return erg
+    streifen, weich = anker_masken(b, h, mx, my, hx, hy)
+    m8 = cv2.cvtColor((streifen * 255.0).astype(np.uint8), cv2.COLOR_GRAY2BGR)
+    d8 = cv2.cvtColor((weich * 255.0).astype(np.uint8), cv2.COLOR_GRAY2BGR)
+    # Erst scharf gegen gestreift, dann das Ganze gegen richtig weich.
+    #     gemischt = scharf*(1-m) + gestreift*m
+    #     Ergebnis = gemischt*(1-d) + defokus*d
+    #
+    # Die Trennung ist der ganze Punkt. Zuerst standen alle drei Lagen
+    # nebeneinander, und die Streifen bekamen m*(1-m) - ein Ausdruck,
+    # der nie groesser als ein Viertel wird. Die Streifen kamen damit
+    # nirgends ueber 25 Prozent, ueberall sonst sass die richtungslose
+    # Weichzeichnung. Das Ergebnis sah aus wie Nebel und nicht mehr wie
+    # ein Zoom auf den Ankerpunkt, also wie etwas ganz anderes als das,
+    # wofuer die Rechnung da ist.
+    gemischt = cv2.add(cv2.multiply(img, 255 - m8, scale=1.0 / 255.0),
+                       cv2.multiply(erg, m8, scale=1.0 / 255.0))
+    defokus = _defokus(erg, staerke)
+    return cv2.add(cv2.multiply(gemischt, 255 - d8, scale=1.0 / 255.0),
+                   cv2.multiply(defokus, d8, scale=1.0 / 255.0))
+
+
+def _defokus(img, staerke):
+    """Richtungslose Weichzeichnung fuer den aeusseren Rand."""
+    h, b = img.shape[:2]
+    anteil = staerke / max(HYPERLAPSE_UNSCHAERFE_MAX, 1e-6)
+    radius = HYPERLAPSE_DEFOKUS_MAX * anteil * float(np.hypot(b, h))
+    if radius < 1.0 or min(b, h) < 16:
+        return img
+    klein = cv2.resize(img, (max(4, b // 4), max(4, h // 4)),
+                       interpolation=cv2.INTER_AREA)
+    k = int(radius / 4.0) * 2 + 1
+    klein = cv2.GaussianBlur(klein, (k, k), 0, borderType=cv2.BORDER_REPLICATE)
+    return cv2.resize(klein, (b, h), interpolation=cv2.INTER_LINEAR)
+
+
+def calculate_stabilization(files, status_sig, prog_sig, check_abort,
+                            lesen=None):
     transforms = [[0.0, 0.0, 0.0]]
     prev_gray = None
     prev_pts = None
     start_time = time.time()
     for i, f in enumerate(files):
         check_abort()
-        img = bild_datei_lesen(f, cv2.IMREAD_GRAYSCALE)
+        img = (lesen or grau_lesen)(f)
         if img is None:
             continue
         scale = 800.0 / max(img.shape[0], img.shape[1])
@@ -4888,8 +5632,588 @@ class ROIDialog(QtWidgets.QDialog):
         self.roi_rel = (rect.x() / w, rect.y() / h, rect.width() / w, rect.height() / h)
 
 
+class HyperlapseProbe(QtCore.QThread):
+    """
+    Ein kurzer Probelauf: zeigt in Sekunden, wie die Einstellungen
+    durchschlagen, statt ein ganzes Video abzuwarten.
+
+    Genommen werden wenige, gleichmaessig ueber die Serie verteilte
+    Bilder, und zwar die eingebetteten Vorschaubilder der Kamera - rund
+    zwanzigmal schneller als eine Entwicklung. Darauf wird der
+    Ankerpunkt verfolgt, die Festigkeit angewandt, der noetige Beschnitt
+    gerechnet und der Hintergrund weichgezeichnet.
+
+    Was dabei herauskommt, ist ein Eindruck, keine Vorhersage. Bei 100
+    von 500 Bildern springt die Verfolgung in Schritten von fuenf
+    Bildern; fuer den Beschnitt und das Aussehen reicht das, aber
+    abgerissene Spuren meldet sie dadurch strenger als der echte Lauf,
+    wo jedes Bild an seinem Vorgaenger haengt. Bildausschnitt und
+    Kamerafahrt bleiben hier aussen vor.
+
+    Die fertigen Bilder bleiben im Speicher, einmal bearbeitet und
+    einmal roh fuer den Vergleich. Bei hundert Bildern in 560 Punkten
+    Breite sind das zusammen gut 120 MB; sie werden frei, sobald der
+    Probelauf verworfen oder das Fenster geschlossen wird.
+    """
+    fertig = QtCore.pyqtSignal(list, list, dict)
+    schiefgelaufen = QtCore.pyqtSignal(str)
+    schritt = QtCore.pyqtSignal(int, int)
+
+    def __init__(self, dateien, anker, fest, unschaerfe, breite=560,
+                 anzahl=100):
+        super().__init__()
+        self.dateien = list(dateien)
+        self.anker = anker
+        self.fest = float(fest)
+        self.unschaerfe = float(unschaerfe)
+        self.breite = int(breite)
+        self.anzahl = int(anzahl)
+        self._abort = False
+
+    def abbrechen(self):
+        self._abort = True
+
+    def _pruefen(self):
+        if self._abort:
+            raise RuntimeError("abgebrochen")
+
+    def _auswahl(self):
+        n = len(self.dateien)
+        if n <= self.anzahl:
+            return list(self.dateien)
+        schritt = (n - 1) / float(self.anzahl - 1)
+        return [self.dateien[int(round(i * schritt))] for i in range(self.anzahl)]
+
+    def run(self):
+        try:
+            auswahl = self._auswahl()
+            roh = []
+            for i, pfad in enumerate(auswahl):
+                self._pruefen()
+                daten, _l = schnell_bild_laden(pfad, self.breite)
+                if daten is None:
+                    continue
+                img = bild_dekodieren(daten, cv2.IMREAD_COLOR)
+                if img is None:
+                    continue
+                if img.shape[1] != self.breite:
+                    hoehe = max(2, int(round(self.breite * img.shape[0]
+                                             / float(img.shape[1]))))
+                    img = cv2.resize(img, (self.breite, hoehe),
+                                     interpolation=cv2.INTER_AREA)
+                roh.append(img)
+                self.schritt.emit(i + 1, len(auswahl) + 2)
+            if len(roh) < 4:
+                raise RuntimeError("zu wenige lesbare Bilder")
+            self._pruefen()
+            versatz, verloren, masse, _abgleich = hyperlapse_spur(
+                roh, self.anker, None, None, self._pruefen,
+                lesen=lambda bgr: cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY))
+            self.schritt.emit(len(auswahl) + 1, len(auswahl) + 2)
+            neu, wandern = hyperlapse_festigkeit(versatz, self.fest / 100.0)
+            zoom = hyperlapse_zoom(neu, *masse)
+            staerke = HYPERLAPSE_UNSCHAERFE_MAX * max(0.0, min(100.0, self.unschaerfe)) / 100.0
+            mit = []
+            for i, img in enumerate(roh):
+                self._pruefen()
+                dx, dy, da = neu[i]
+                bild = versatz_anwenden(img, dx, dy, da, zoom)
+                if staerke > 0 and self.anker:
+                    h, b = bild.shape[:2]
+                    cx, cy, hx, hy = anker_lage(b, h, self.anker, zoom,
+                                                wandern[i])
+                    bild = zoom_unschaerfe(bild, cx, cy, staerke,
+                                           kasten=(hx, hy))
+                mit.append(bild)
+            weg = max((abs(v[0]) + abs(v[1])) for v in neu) if neu else 0.0
+            self.schritt.emit(len(auswahl) + 2, len(auswahl) + 2)
+            self.fertig.emit(mit, roh, {
+                'zoom': zoom, 'weg': weg, 'verloren': len(verloren),
+                'bilder': len(roh), 'von': len(self.dateien),
+                'beschnitt': (1.0 - 1.0 / zoom) * 100.0 if zoom > 0 else 0.0})
+        except Exception as e:      # auch der Abbruch landet hier
+            if not self._abort:
+                self.schiefgelaufen.emit(str(e))
+
+
+class HyperlapseDialog(QtWidgets.QDialog):
+    """
+    Ankerpunkt einrahmen und die Unschaerfe des Hintergrunds einstellen.
+
+    Beides gehoert in ein Fenster: Die Unschaerfe zieht zum Ankerpunkt
+    hin, ihre Wirkung laesst sich nur beurteilen, wenn man sieht, wo er
+    liegt.
+    """
+
+    def __init__(self, img_path, anker=None, unschaerfe=0, fest=100,
+                 dateien=None, parent=None, lang='de'):
+        super().__init__(parent)
+        de = (lang == 'de')
+        self._de = de
+        self.setWindowTitle("Hyperlapse: Ankerpunkt festlegen" if de
+                            else "Hyperlapse: set the anchor")
+        self.setMinimumSize(1000, 700)
+        self.setWindowFlags(self.windowFlags() & ~QtCore.Qt.WindowContextHelpButtonHint)
+        img = load_preview_image(img_path, max_width=1200)
+        if img is None:
+            raise ValueError(f"Bild konnte nicht gelesen werden: {img_path}" if de
+                             else f"Could not read image: {img_path}")
+        self._bild = img
+        self.img_h, self.img_w = img.shape[:2]
+        self.anker = None
+        self.unschaerfe = int(unschaerfe or 0)
+        self.fest = 100 if fest is None else int(fest)
+        self._dateien = list(dateien or [])
+        self._probe = None
+        self._film = []
+        self._film_roh = []
+        self._bild_nr = 0
+
+        layout = QtWidgets.QHBoxLayout(self)
+        self.view = pg.PlotWidget()
+        self.view.setAspectLocked(True)
+        self.view.invertY(True)
+        self.view.hideAxis('left')
+        self.view.hideAxis('bottom')
+        self._img_item = pg.ImageItem(cv2.cvtColor(img, cv2.COLOR_BGR2RGB),
+                                      axisOrder='row-major')
+        self.view.addItem(self._img_item)
+        layout.addWidget(self.view, stretch=4)
+
+        if anker:
+            ax, ay, ab, ah = anker
+        else:   # mittig, ein Fuenftel der Bildbreite
+            ab, ah = 0.2, 0.2 * self.img_w / float(self.img_h)
+            ax, ay = 0.5 - ab / 2, 0.5 - ah / 2
+        # Ein Oval, kein Rechteck: Genau dieser Bereich bleibt scharf, und
+        # was man sieht, soll das sein, was spaeter geschieht.
+        self.roi = pg.EllipseROI([ax * self.img_w, ay * self.img_h],
+                                 [ab * self.img_w, ah * self.img_h],
+                                 pen=pg.mkPen('#9ad14a', width=3))
+        self.roi.maxBounds = QtCore.QRectF(0, 0, self.img_w, self.img_h)
+        # EllipseROI bringt von sich aus zwei Griffe mit: einen zum Drehen
+        # und einen einzigen zum Groesserziehen, der um die Mitte wirkt.
+        # Beide sind hier verkehrt. Das Drehen aendert gar nichts - die
+        # Unschaerfe wird achsenparallel gerechnet, das Oval drehte sich
+        # also unter einer Maske weg, die stehen bleibt. Und mit einem
+        # einzigen Griff bekommt man kein Oval, das breiter als hoch ist.
+        # Darum alle weg und acht eigene hin: vier Ecken, vier Seiten,
+        # jeder zieht an der gegenueberliegenden Seite fest - so, wie man
+        # es von jedem Rahmen kennt.
+        self.roi.handleSize = 10
+        self.roi.handlePen = pg.mkPen('#eaf5e2', width=2)
+        while getattr(self.roi, 'handles', None):
+            self.roi.removeHandle(0)
+        for gx, gy in ((0, 0), (1, 0), (0, 1), (1, 1),
+                       (0.5, 0), (0.5, 1), (0, 0.5), (1, 0.5)):
+            self.roi.addScaleHandle([gx, gy], [1 - gx, 1 - gy])
+        self.view.addItem(self.roi)
+        # Grobfassung fuers Ziehen. Die volle Unschaerfe ueber 1200
+        # Bildpunkte kostet ein paar Dutzend Millisekunden - laenger, als
+        # bis zur naechsten Mausbewegung vergeht. Die Ereignisse stauen
+        # sich dann, und der Griff haengt dem Zeiger hinterher.
+        self._grob_faktor = min(1.0, 520.0 / max(self.img_w, self.img_h))
+        self._grob = (cv2.resize(img, (0, 0), fx=self._grob_faktor,
+                                 fy=self._grob_faktor)
+                      if self._grob_faktor < 1.0 else img)
+        self._vorschau_timer = QtCore.QTimer(self)
+        self._vorschau_timer.setSingleShot(True)
+        self._vorschau_timer.setInterval(30)
+        self._vorschau_timer.timeout.connect(self._vorschau_grob)
+
+        rechts = QtWidgets.QVBoxLayout()
+        info = QtWidgets.QLabel(
+            "<b>Ankerpunkt einrahmen</b><br><br>Zieh das Oval um das Objekt, "
+            "das im Video an seinem Platz bleiben soll. Purelapse verfolgt es "
+            "durch die ganze Serie und schiebt jedes Bild so, dass es dort "
+            "stehen bleibt. Was dabei am Rand hinausl\u00e4uft, wird "
+            "abgeschnitten." if de else
+            "<b>Frame the anchor</b><br><br>Drag the oval around the object "
+            "that should stay in place. Purelapse tracks it through the whole "
+            "sequence and shifts every frame so that it stays put. Whatever "
+            "runs out at the border is cropped away.")
+        info.setWordWrap(True)
+        rechts.addWidget(info)
+        rechts.addSpacing(14)
+        hinweis = QtWidgets.QLabel(
+            "Nimm etwas mit klaren Kanten, das die ganze Strecke \u00fcber zu "
+            "sehen ist \u2014 ein Haus, einen Turm, einen Baumstamm. Wolken, "
+            "Wasser und Laub taugen nicht." if de else
+            "Pick something with clear edges that stays visible the whole way "
+            "\u2014 a building, a tower, a tree trunk. Clouds, water and "
+            "foliage will not do.")
+        hinweis.setWordWrap(True)
+        hinweis.setObjectName("hinweis")
+        rechts.addWidget(hinweis)
+        rechts.addSpacing(18)
+
+        rechts.addWidget(QtWidgets.QLabel(
+            "<b>Wie streng festhalten</b>" if de
+            else "<b>How strictly to hold</b>"))
+        self.sl_fest = QtWidgets.QSlider(QtCore.Qt.Horizontal)
+        self.sl_fest.setRange(0, 100)
+        self.sl_fest.setValue(self.fest)
+        self.sl_fest.setToolTip(
+            "Ganz rechts steht das Objekt still, als wäre es angenagelt. "
+            "Das ist nicht immer gewollt: Ein Mensch, ein Boot, ein Baum im "
+            "Wind bewegt sich ja wirklich, und ihn auf den Bildpunkt genau "
+            "festzuhalten lässt stattdessen die ganze Welt zappeln.\n\nWeiter "
+            "links bleibt seine eigene, ruhige Bewegung stehen und nur das "
+            "Zittern geht heraus. Ganz links ist das dieselbe Rechnung wie "
+            "bei der optischen Stabilisierung, nur auf das eingerahmte "
+            "Objekt bezogen statt auf das ganze Bild.\n\nNebenbei: Je weniger "
+            "streng, desto weniger muss am Rand abgeschnitten werden."
+            if de else
+            "At the far right the object stands still, as if nailed down. "
+            "That is not always wanted: a person, a boat, a tree in the wind "
+            "really does move, and holding it to the pixel makes the whole "
+            "world jitter instead.\n\nFurther left its own calm movement "
+            "remains and only the jitter is taken out. At the far left this "
+            "is the same calculation as optical stabilisation, only applied "
+            "to the framed object instead of the whole image.\n\nBy the way: "
+            "the less strict, the less has to be cropped at the border.")
+        rechts.addWidget(self.sl_fest)
+        self.lbl_fest = QtWidgets.QLabel()
+        self.lbl_fest.setWordWrap(True)
+        rechts.addWidget(self.lbl_fest)
+        rechts.addSpacing(18)
+
+        rechts.addWidget(QtWidgets.QLabel(
+            "<b>Hintergrund weichzeichnen</b>" if de
+            else "<b>Blur the background</b>"))
+        self.sl_weich = QtWidgets.QSlider(QtCore.Qt.Horizontal)
+        self.sl_weich.setRange(0, 100)
+        self.sl_weich.setValue(self.unschaerfe)
+        self.sl_weich.setToolTip(
+            "Zieht die Unschaerfe strahlenfoermig zum Ankerpunkt hin: Das "
+            "Objekt bleibt scharf, alles andere verwischt nach außen - umso "
+            "mehr, je weiter es entfernt ist.\n\nDie Vorschau zeigt es sofort; "
+            "gerechnet wird später am fertigen Videobild." if de else
+            "Pulls the blur radially towards the anchor: the object stays "
+            "sharp, everything else streaks outwards - the further away, the "
+            "more.\n\nThe preview shows it at once; it is computed later on "
+            "the finished video frame.")
+        rechts.addWidget(self.sl_weich)
+        self.lbl_weich = QtWidgets.QLabel()
+        rechts.addWidget(self.lbl_weich)
+        rechts.addSpacing(18)
+        self.btn_probe = QtWidgets.QPushButton(
+            " Probelauf \u25b6" if de else " Trial run \u25b6")
+        self.btn_probe.setToolTip(
+            "Rechnet aus rund hundert über die Serie verteilten Bildern "
+            "eine kurze Schleife und spielt sie hier ab - in Sekunden "
+            "statt in Stunden.\n\nDas ist ein Eindruck, keine Vorhersage: "
+            "Die Verfolgung springt dabei in großen Schritten, meldet "
+            "abgerissene Spuren also strenger als der echte Lauf. "
+            "Bildausschnitt und Kamerafahrt bleiben außen vor."
+            if de else
+            "Computes a short loop from about a hundred frames spread over "
+            "the series and plays it here - in seconds instead of hours.\n\n"
+            "This is an impression, not a prediction: the tracking jumps in "
+            "large steps, so it reports lost tracks more strictly than the "
+            "real run. Crop and camera path are left out.")
+        rechts.addWidget(self.btn_probe)
+        self.chk_vergleich = QtWidgets.QCheckBox(
+            "Ohne Hyperlapse zeigen" if de else "Show without Hyperlapse")
+        self.chk_vergleich.setEnabled(False)
+        rechts.addWidget(self.chk_vergleich)
+        self.lbl_probe = QtWidgets.QLabel()
+        self.lbl_probe.setWordWrap(True)
+        self.lbl_probe.setObjectName("hinweis")
+        rechts.addWidget(self.lbl_probe)
+        rechts.addStretch()
+
+        self.btn_aus = QtWidgets.QPushButton(
+            "Hyperlapse ausschalten" if de else "Switch Hyperlapse off")
+        rechts.addWidget(self.btn_aus)
+        knopfe = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        rechts.addWidget(knopfe)
+        layout.addLayout(rechts, stretch=1)
+
+        self._film_timer = QtCore.QTimer(self)
+        self._film_timer.setInterval(80)        # rund zwoelf Bilder je Sekunde
+        self._film_timer.timeout.connect(self._film_weiter)
+        self.btn_probe.clicked.connect(self._probelauf)
+        self.chk_vergleich.toggled.connect(self._film_weiter)
+        self.sl_fest.valueChanged.connect(self._fest_geschoben)
+        self.sl_weich.valueChanged.connect(self._weich_geschoben)
+        self.sl_weich.sliderReleased.connect(self._vorschau)
+        self.roi.sigRegionChanged.connect(self._oval_gezogen)
+        # Erst wenn der Griff losgelassen ist, lohnt die volle Rechnung.
+        self.roi.sigRegionChangeFinished.connect(self._vorschau)
+        self.btn_aus.clicked.connect(self._ausschalten)
+        knopfe.accepted.connect(self._uebernehmen)
+        knopfe.rejected.connect(self.reject)
+        self._beschriften()
+        self._vorschau()
+
+    def _probe_stoppen(self):
+        """Beendet einen laufenden Probelauf und wartet auf seinen Faden.
+
+        Das Warten ist nicht Hoeflichkeit. Die Referenz auf den Faden
+        liegt in self._probe; ein neuer Probelauf ueberschreibt sie.
+        Laeuft der alte dann noch, zerstoert Qt einen laufenden Faden,
+        und von da an geht im Fenster gar nichts mehr. Genau das
+        passierte, wenn jemand einen Regler schob, waehrend der
+        Probelauf noch rechnete: Der Film lief ja noch nicht, also
+        wurde nichts abgebrochen.
+
+        Die Verbindungen werden vorher geloest, damit ein Ergebnis, das
+        unterwegs noch fertig wird, nicht mehr ankommt - es gehoerte zu
+        den alten Einstellungen.
+        """
+        probe, self._probe = self._probe, None
+        if probe is None:
+            return
+        for signal in (probe.fertig, probe.schritt, probe.schiefgelaufen,
+                       probe.finished):
+            try:
+                signal.disconnect()
+            except TypeError:
+                pass
+        if probe.isRunning():
+            probe.abbrechen()
+            probe.wait(3000)
+        self.btn_probe.setEnabled(True)
+
+    def _film_anhalten(self):
+        """Schleife aus, Oval wieder sichtbar, Knopf zurueck."""
+        self._film_timer.stop()
+        self._film, self._film_roh = [], []
+        self.chk_vergleich.setEnabled(False)
+        self.roi.setVisible(True)
+        self.btn_probe.setText(" Probelauf \u25b6" if self._de
+                               else " Trial run \u25b6")
+
+    def _film_verwerfen(self):
+        """Nach einer Reglerbewegung gilt der alte Probelauf nicht mehr.
+
+        Auch einer, der noch rechnet: Sein Ergebnis gehoerte zu den
+        Einstellungen von eben und waere beim Erscheinen schon falsch.
+        """
+        if not self._film and self._probe is None:
+            return
+        # Nur melden, wenn wirklich etwas lief. Ein fertiger Faden, den
+        # niemand mehr braucht, wird still weggeraeumt.
+        lief = bool(self._film) or self._probe.isRunning()
+        self._probe_stoppen()
+        self._film_anhalten()
+        if lief:
+            self.lbl_probe.setText(
+                "Die Einstellung hat sich geändert \u2014 Probelauf erneut "
+                "starten." if self._de else
+                "The setting has changed \u2014 run the trial again.")
+        self._vorschau()
+
+    def _probelauf(self):
+        if self._film:                      # laeuft gerade: anhalten
+            self._film_anhalten()
+            self.lbl_probe.setText("")
+            self._vorschau()
+            return
+        if self._probe is not None and self._probe.isRunning():
+            self._probe_stoppen()
+            self.lbl_probe.setText("Probelauf abgebrochen." if self._de
+                                   else "Trial run cancelled.")
+            return
+        # Ein fertiger Faden von vorhin liegt noch herum: weg damit, ehe
+        # die Referenz ueberschrieben wird.
+        self._probe_stoppen()
+        x, y, b, h = self._oval()
+        if b * self.img_w < self.img_w / 50.0:
+            self.lbl_probe.setText("Das Oval ist zu klein." if self._de
+                                   else "The oval is too small.")
+            return
+        if len(self._dateien) < 4:
+            self.lbl_probe.setText(
+                "Zu wenige Bilder für einen Probelauf." if self._de
+                else "Too few images for a trial run.")
+            return
+        self.lbl_probe.setText("Lese Bilder \u2026" if self._de
+                               else "Reading images \u2026")
+        self._probe = HyperlapseProbe(self._dateien, (x, y, b, h), self.fest,
+                                      self.unschaerfe)
+        self._probe.schritt.connect(self._probe_schritt)
+        self._probe.fertig.connect(self._probe_fertig)
+        self._probe.schiefgelaufen.connect(self._probe_fehler)
+        self._probe.finished.connect(self._probe_beendet)
+        self.btn_probe.setText(" Probelauf abbrechen" if self._de
+                               else " Cancel trial run")
+        self._probe.start()
+
+    def _probe_beendet(self):
+        """Der Faden ist durch - der Knopf darf wieder."""
+        self.btn_probe.setEnabled(True)
+        if not self._film:
+            self.btn_probe.setText(" Probelauf \u25b6" if self._de
+                                   else " Trial run \u25b6")
+
+    def _probe_schritt(self, fertig, gesamt):
+        self.lbl_probe.setText(
+            (f"Probelauf \u2026 {fertig} von {gesamt}" if self._de
+             else f"Trial run \u2026 {fertig} of {gesamt}"))
+
+    def _probe_fehler(self, text):
+        self.lbl_probe.setText(
+            ("Probelauf nicht möglich: " if self._de
+             else "Trial run failed: ") + text)
+
+    def _probe_fertig(self, mit, ohne, zahlen):
+        self._film, self._film_roh = mit, ohne
+        self._bild_nr = 0
+        self.chk_vergleich.setEnabled(True)
+        self.btn_probe.setText(" Probelauf anhalten" if self._de
+                               else " Stop trial run")
+        verloren = zahlen.get('verloren', 0)
+        if self._de:
+            text = (f"{zahlen['bilder']} von {zahlen['von']} Bildern. "
+                    f"Größter Weg {zahlen['weg']:.0f} Bildpunkte, "
+                    f"Beschnitt {zahlen['beschnitt']:.1f} %.")
+            if verloren:
+                text += (f" Bei {verloren} Bildern war der Anker nicht "
+                         "wiederzufinden - im echten Lauf meist weniger, "
+                         "weil dort jedes Bild an seinem Vorgaenger haengt.")
+        else:
+            text = (f"{zahlen['bilder']} of {zahlen['von']} frames. "
+                    f"Largest shift {zahlen['weg']:.0f} pixels, "
+                    f"crop {zahlen['beschnitt']:.1f} %.")
+            if verloren:
+                text += (f" The anchor was not found in {verloren} frames - "
+                         "usually fewer in the real run, where each frame "
+                         "follows its predecessor.")
+        self.lbl_probe.setText(text)
+        # Das Oval waehrend der Schleife aus dem Weg: Es sagt jetzt
+        # nichts mehr, was man nicht saehe, und liegt nur im Bild.
+        self.roi.setVisible(False)
+        self._film_timer.start()
+        self._film_weiter()
+
+    def _film_weiter(self):
+        if not self._film:
+            return
+        reihe = (self._film_roh if self.chk_vergleich.isChecked()
+                 else self._film)
+        bild = reihe[self._bild_nr % len(reihe)]
+        if self._film_timer.isActive():
+            self._bild_nr = (self._bild_nr + 1) % len(reihe)
+        self._img_item.setImage(cv2.cvtColor(
+            cv2.resize(bild, (self.img_w, self.img_h),
+                       interpolation=cv2.INTER_LINEAR), cv2.COLOR_BGR2RGB))
+
+    def _oval(self):
+        pos, groesse = self.roi.pos(), self.roi.size()
+        return (max(0.0, pos.x() / self.img_w), max(0.0, pos.y() / self.img_h),
+                min(1.0, groesse.x() / self.img_w),
+                min(1.0, groesse.y() / self.img_h))
+
+    def _fest_geschoben(self, wert):
+        self.fest = int(wert)
+        self._film_verwerfen()
+        self._beschriften()
+
+    def _beschriften(self):
+        if self.fest >= 100:
+            self.lbl_fest.setText(
+                "100 % \u2014 das Objekt steht still." if self._de
+                else "100 % \u2014 the object stands still.")
+        elif self.fest <= 0:
+            self.lbl_fest.setText(
+                "0 % \u2014 das Objekt darf wandern, aber ruhig." if self._de
+                else "0 % \u2014 the object may drift, but calmly.")
+        else:
+            self.lbl_fest.setText(
+                f"{self.fest} % \u2014 ein Teil seiner eigenen Bewegung "
+                "bleibt stehen." if self._de else
+                f"{self.fest} % \u2014 part of its own movement remains.")
+        if self.unschaerfe <= 0:
+            self.lbl_weich.setText("Aus \u2014 der Hintergrund bleibt scharf."
+                                   if self._de else
+                                   "Off \u2014 the background stays sharp.")
+        else:
+            self.lbl_weich.setText(f"{self.unschaerfe} %")
+
+    def _weich_geschoben(self, wert):
+        self.unschaerfe = int(wert)
+        self._film_verwerfen()
+        self._beschriften()
+        self._anstossen()
+
+    def _oval_gezogen(self, *_):
+        """Ein verschobenes Oval macht den Probelauf ungueltig."""
+        self._film_verwerfen()
+        self._anstossen()
+
+    def _anstossen(self, *_):
+        """Waehrend des Ziehens hoechstens alle 30 ms rechnen, und grob.
+
+        Der Zeitgeber wird bei jeder Bewegung neu gestartet, es bleibt
+        also immer nur die letzte Lage ueber. Ohne das rechnet die
+        Vorschau jede einzelne Mausbewegung voll durch, kommt nicht
+        hinterher, und das Ziehen wird hakelig.
+        """
+        self._vorschau_timer.start()
+
+    def _vorschau_grob(self):
+        self._vorschau(grob=True)
+
+    def _vorschau(self, grob=False):
+        """Zeigt die Unschaerfe sofort - sonst stellt man sie blind ein."""
+        self._vorschau_timer.stop()
+        if self.unschaerfe <= 0:
+            self._img_item.setImage(cv2.cvtColor(self._bild, cv2.COLOR_BGR2RGB))
+            return
+        x, y, b, h = self._oval()
+        mx = (x + b / 2.0) * self.img_w
+        my = (y + h / 2.0) * self.img_h
+        hx, hy = b * self.img_w / 2.0, h * self.img_h / 2.0
+        staerke = HYPERLAPSE_UNSCHAERFE_MAX * self.unschaerfe / 100.0
+        if grob and self._grob_faktor < 1.0:
+            f = self._grob_faktor
+            # Stufenzahl nicht festnageln: Bei voller Staerke stuenden
+            # fuenf Fassungen als einzelne Geisterbilder nebeneinander,
+            # und die Vorschau loge ueber das Ergebnis. Auf dem kleinen
+            # Bild kostet die volle Zahl wenig.
+            klein = zoom_unschaerfe(self._grob, mx * f, my * f, staerke,
+                                    kasten=(hx * f, hy * f))
+            weich = cv2.resize(klein, (self.img_w, self.img_h),
+                               interpolation=cv2.INTER_LINEAR)
+        else:
+            weich = zoom_unschaerfe(self._bild, mx, my, staerke,
+                                    kasten=(hx, hy))
+        self._img_item.setImage(cv2.cvtColor(weich, cv2.COLOR_BGR2RGB))
+
+    def _ausschalten(self):
+        self.anker = None
+        self.unschaerfe = 0
+        self.fest = 100
+        self.accept()
+
+    def done(self, ergebnis):
+        self._film_timer.stop()
+        self._probe_stoppen()
+        super().done(ergebnis)
+
+    def _uebernehmen(self):
+        x, y, b, h = self._oval()
+        # Ein Oval unter einem Fuenfzigstel der Bildbreite gibt zu wenige
+        # verfolgbare Ecken her.
+        if b * self.img_w < self.img_w / 50.0 or h * self.img_h < self.img_h / 50.0:
+            QtWidgets.QMessageBox.warning(
+                self, "Zu klein" if self._de else "Too small",
+                "Das Oval ist zu klein, darin findet sich nichts zum "
+                "Verfolgen. Zieh es gro\u00dfz\u00fcgig um das Objekt."
+                if self._de else
+                "The oval is too small, there is nothing to track in it. "
+                "Draw it generously around the object.")
+            return
+        self.anker = (x, y, b, h)
+        self.accept()
+
+
 class CameraPathDialog(QtWidgets.QDialog):
-    def __init__(self, img_path, current_kf, parent=None, lang='de'):
+    def __init__(self, img_path, current_kf, parent=None, lang='de',
+                 grad=0.0, endbild=None):
         super().__init__(parent)
         de = (lang == 'de')
         self.setWindowTitle("Kamerafahrt und 16:9 Ausschnitt festlegen" if de
@@ -4908,8 +6232,32 @@ class CameraPathDialog(QtWidgets.QDialog):
         self.view.invertY(True)
         self.view.hideAxis('left')
         self.view.hideAxis('bottom')
-        img_item = pg.ImageItem(img_rgb, axisOrder='row-major')
-        self.view.addItem(img_item)
+        self._img_item = pg.ImageItem(img_rgb, axisOrder='row-major')
+        self.view.addItem(self._img_item)
+        self._bild = img                    # BGR, fuer die Messung
+        self._endbild_pfad = endbild        # erst beim Umschalten geladen
+        self._bild_ende = None
+        anfang, ende = horizont_paar(grad)
+        self._grade = {'start': anfang, 'end': ende}
+        # Gestrichelte Waagerechte zum Vergleichen. Sie drehen sich NICHT
+        # mit - nur das Bild dreht sich darunter weg, und genau daran
+        # sieht man, ob der Horizont steht. Mehrere uebereinander, damit
+        # immer eine in der Naehe der Kante liegt, auf die man schaut.
+        self._hilfslinien = []
+        for teil in range(1, HORIZONT_LINIEN):
+            linie = pg.InfiniteLine(
+                pos=self.img_h * teil / float(HORIZONT_LINIEN), angle=0,
+                movable=False,
+                pen=pg.mkPen((255, 255, 255, 90), width=1,
+                             style=QtCore.Qt.DashLine))
+            linie.setZValue(20)
+            linie.setVisible(False)
+            self.view.addItem(linie)
+            self._hilfslinien.append(linie)
+        self._linien_uhr = QtCore.QTimer(self)
+        self._linien_uhr.setSingleShot(True)
+        self._linien_uhr.setInterval(1500)
+        self._linien_uhr.timeout.connect(self._hilfslinien_aus)
         layout.addWidget(self.view, stretch=4)
         self.roi = pg.ROI([0, 0], [160, 90], pen=pg.mkPen('#ffaa00', width=3))
         self.roi.maxBounds = QtCore.QRectF(0, 0, self.img_w, self.img_h)
@@ -4943,6 +6291,45 @@ class CameraPathDialog(QtWidgets.QDialog):
             "Setzt einen festen 16:9 Ausschnitt ohne Kamerafahrt." if de else
             "Sets a fixed 16:9 crop without a camera move.")
         right_panel.addWidget(btn_copy)
+
+        right_panel.addSpacing(18)
+        right_panel.addWidget(QtWidgets.QLabel(
+            "<b>Horizont begradigen</b>" if de else "<b>Straighten horizon</b>"))
+        zeile_h = QtWidgets.QHBoxLayout()
+        self.btn_horizont = QtWidgets.QPushButton("Automatik" if de else "Auto")
+        self.btn_horizont.setToolTip(
+            "Sucht Kanten im Bild und schätzt daraus, wie schief die Kamera "
+            "stand.\n\nDie Bildmitte wiegt dabei schwerer als der Rand: Jedes "
+            "Objektiv verzeichnet nach außen hin, eine Laterne am Bildrand "
+            "steht dort krumm, obwohl sie gerade ist.\n\nGrün heißt: Die "
+            "gefundenen Geraden waren sich einig. Gelb heißt: Sie waren es "
+            "nicht - sieh dir das Ergebnis genau an und stelle von Hand nach."
+            if de else
+            "Finds edges in the image and estimates how far the camera was "
+            "tilted.\n\nThe centre counts for more than the edges: every lens "
+            "distorts towards the border, so a lamp post near the edge looks "
+            "bent even though it is straight.\n\nGreen means the lines agreed. "
+            "Yellow means they did not - look closely and adjust by hand.")
+        zeile_h.addWidget(self.btn_horizont)
+        self.btn_hor_reset = QtWidgets.QPushButton(
+            "Zurücksetzen" if de else "Reset")
+        self.btn_hor_reset.setToolTip(
+            "Stellt den Winkel auf 0 zurück." if de else
+            "Sets the angle back to 0.")
+        zeile_h.addWidget(self.btn_hor_reset)
+        right_panel.addLayout(zeile_h)
+        self.sl_horizont = QtWidgets.QSlider(QtCore.Qt.Horizontal)
+        grenze = int(round(HORIZONT_MAX_GRAD * 10))
+        self.sl_horizont.setRange(-grenze, grenze)
+        self.sl_horizont.setValue(int(round(self._grade['start'] * 10)))
+        self.sl_horizont.setToolTip(
+            "Ein Schritt ist ein Zehntelgrad." if de else
+            "One step is a tenth of a degree.")
+        right_panel.addWidget(self.sl_horizont)
+        self.lbl_horizont = QtWidgets.QLabel()
+        self.lbl_horizont.setWordWrap(True)
+        right_panel.addWidget(self.lbl_horizont)
+
         right_panel.addStretch()
         btn_box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
         right_panel.addWidget(btn_box)
@@ -4966,27 +6353,191 @@ class CameraPathDialog(QtWidgets.QDialog):
         self.roi.sigRegionChanged.connect(self._on_roi_changed)
         self.rb_start.toggled.connect(self._on_radio_toggled)
         btn_copy.clicked.connect(self._copy_start_to_end)
+        self.sl_horizont.valueChanged.connect(self._horizont_geschoben)
+        self.btn_horizont.clicked.connect(self._horizont_automatik)
+        self.btn_hor_reset.clicked.connect(self._horizont_zurueck)
+        self._horizont_anwenden()
         btn_box.accepted.connect(self.accept)
         btn_box.rejected.connect(self.reject)
 
+    # ---------------------------------------------------------- Horizont
+    @property
+    def _grad(self):
+        """Der Winkel der gerade bearbeiteten Seite."""
+        return self._grade[self.active_state]
+
+    @property
+    def grad(self):
+        """[Start, Ende] in Grad - so liest es das Hauptfenster."""
+        return [self._grade['start'], self._grade['end']]
+
+    def _hilfslinien_zeigen(self, an):
+        for linie in self._hilfslinien:
+            linie.setVisible(bool(an))
+
+    def _hilfslinien_aus(self):
+        self._hilfslinien_zeigen(False)
+
+    def _horizont_geschoben(self, wert):
+        self._grade[self.active_state] = wert / 10.0
+        # Beim Schieben die Waagerechten einblenden und kurz nach der
+        # letzten Bewegung wieder ausblenden - stehen bleiben sollen sie
+        # nicht, sie verdecken ja das Bild.
+        self._hilfslinien_zeigen(True)
+        self._linien_uhr.start()
+        self._horizont_anwenden()
+
+    def _horizont_zurueck(self):
+        self.btn_horizont.setStyleSheet("")
+        self._hilfslinien_zeigen(False)
+        self._linien_uhr.stop()
+        self._grade = {'start': 0.0, 'end': 0.0}
+        self.sl_horizont.blockSignals(True)
+        self.sl_horizont.setValue(0)
+        self.sl_horizont.blockSignals(False)
+        self._horizont_anwenden()
+
+    def _horizont_anwenden(self):
+        """Bild drehen, Rahmen nachfuehren, Beschriftung schreiben.
+
+        Gedreht wird die Anzeige um das Gegenteil des Winkels: Beim
+        Rendern wird schraeg abgetastet, das Ergebnis steht also gerade -
+        und genau so soll es hier schon aussehen.
+        """
+        mx, my = self.img_w / 2.0, self.img_h / 2.0
+        tr = QtGui.QTransform()
+        tr.translate(mx, my)
+        tr.rotate(-self._grad)
+        tr.translate(-mx, -my)
+        self._img_item.setTransform(tr)
+        self._rahmen_nachfuehren()
+        verhaeltnis = 16.0 / 9.0
+        verlust = horizont_verlust(self._grad, verhaeltnis,
+                                   self.img_w, self.img_h) * 100.0
+
+        def zahl(g):
+            s = f"{g:+.1f}\u00b0"
+            return s.replace(".", ",") if self._de else s
+
+        seite = (("Start" if self._de else "start") if self.active_state == 'start'
+                 else ("Ende" if self._de else "end"))
+        if abs(self._grad) < 0.05:
+            kopf = (f"{seite}: 0,0\u00b0 \u00b7 Ausschnitt unver\u00e4ndert"
+                    if self._de else f"{seite}: 0.0\u00b0 \u00b7 crop unchanged")
+        elif self._de:
+            kopf = (f"{seite}: {zahl(self._grad)} \u00b7 Ausschnitt \u2212"
+                    + f"{verlust:.1f}".replace(".", ",") + " % schmaler")
+        else:
+            kopf = (f"{seite}: {zahl(self._grad)} \u00b7 crop {verlust:.1f} % narrower")
+        # Unterscheiden sich die Seiten, wird dazwischen ueberblendet -
+        # das soll man sehen, ohne umschalten zu muessen.
+        andere = 'end' if self.active_state == 'start' else 'start'
+        if abs(self._grade[andere] - self._grad) >= 0.05:
+            wort = ("Ende" if andere == 'end' else "Start") if self._de else andere
+            kopf += (f"\n{wort}: {zahl(self._grade[andere])} \u2014 wird "
+                     "\u00fcberblendet" if self._de else
+                     f"\n{wort}: {zahl(self._grade[andere])} \u2014 blended")
+        self.lbl_horizont.setText(kopf)
+
+    def _rahmen_nachfuehren(self):
+        """Haelt beide Rahmen innerhalb des gedrehten Bildes."""
+        for zustand in ('start', 'end'):
+            r = self.kf.get(zustand)
+            if not r:
+                continue
+            self.kf[zustand] = list(horizont_rahmen_anpassen(
+                r, self._grade[zustand], self.img_w, self.img_h))
+        self._set_roi_from_kf(self.active_state)
+
+    def _horizont_automatik(self):
+        """Winkel aus dem gezeigten Bild schaetzen; die Farbe sagt, wie sicher.
+
+        Gemessen wird immer das Bild der Seite, die gerade bearbeitet
+        wird - fuer das Ende also das letzte Bild. Ueber Start und Ende
+        zu mitteln waere falsch, seit beide ihren eigenen Winkel haben.
+        """
+        grad, guete, _n = horizont_schaetzen(self._gezeigtes_bild())
+        if grad is None:
+            self.btn_horizont.setStyleSheet("color: #ffaa00; font-weight: bold;")
+            self.lbl_horizont.setText(
+                "Keine brauchbaren Geraden gefunden \u2014 von Hand einstellen."
+                if self._de else
+                "No usable straight lines found \u2014 please adjust by hand.")
+            return
+        sicher = guete >= HORIZONT_GUT
+        self.btn_horizont.setStyleSheet(
+            "color: #4caf50; font-weight: bold;" if sicher
+            else "color: #ffaa00; font-weight: bold;")
+        self.sl_horizont.setValue(int(round(max(-HORIZONT_MAX_GRAD,
+                                                min(HORIZONT_MAX_GRAD, grad)) * 10)))
+        if not sicher:
+            self.lbl_horizont.setText(self.lbl_horizont.text() + (
+                "  \u2014 die Geraden waren sich uneinig, bitte prüfen."
+                if self._de else
+                "  \u2014 the lines disagreed, please check."))
+
+    def _drehen_um_mitte(self, x, y, grad):
+        """Einen Punkt um die Bildmitte drehen."""
+        mx, my = self.img_w / 2.0, self.img_h / 2.0
+        bogen = math.radians(grad)
+        kos, sin = math.cos(bogen), math.sin(bogen)
+        dx, dy = x - mx, y - my
+        return (mx + kos * dx - sin * dy, my + sin * dx + kos * dy)
+
     def _set_roi_from_kf(self, state):
+        """Rahmen aus den gespeicherten Werten setzen.
+
+        Gespeichert wird im Quellbild. Angezeigt wird das Bild gedreht,
+        also sitzt der Rahmen auf dem Bildschirm woanders - um dieselbe
+        Drehung zurueck um die Bildmitte.
+        """
         try:
             self.roi.sigRegionChanged.disconnect(self._on_roi_changed)
         except TypeError:
             pass
         rx, ry, rw, rh = self.kf[state]
-        self.roi.setPos([rx * self.img_w, ry * self.img_h])
-        self.roi.setSize([rw * self.img_w, rh * self.img_h])
+        bw, bh = rw * self.img_w, rh * self.img_h
+        qx, qy = rx * self.img_w + bw / 2.0, ry * self.img_h + bh / 2.0
+        px, py = self._drehen_um_mitte(qx, qy, -self._grade[state])
+        self.roi.setPos([px - bw / 2.0, py - bh / 2.0])
+        self.roi.setSize([bw, bh])
         self.roi.sigRegionChanged.connect(self._on_roi_changed)
 
     def _on_roi_changed(self):
+        """Den gezogenen Rahmen zurueck ins Quellbild rechnen."""
         pos = self.roi.pos()
         size = self.roi.size()
-        rx = max(0.0, pos.x() / self.img_w)
-        ry = max(0.0, pos.y() / self.img_h)
-        rw = min(1.0, size.x() / self.img_w)
-        rh = min(1.0, size.y() / self.img_h)
-        self.kf[self.active_state] = [rx, ry, rw, rh]
+        bw, bh = size.x(), size.y()
+        px, py = pos.x() + bw / 2.0, pos.y() + bh / 2.0
+        qx, qy = self._drehen_um_mitte(px, py, self._grad)
+        rx = (qx - bw / 2.0) / self.img_w
+        ry = (qy - bh / 2.0) / self.img_h
+        self.kf[self.active_state] = list(horizont_rahmen_anpassen(
+            (rx, ry, bw / self.img_w, bh / self.img_h),
+            self._grad, self.img_w, self.img_h))
+
+    def _bild_wechseln(self):
+        """Zeigt das Bild der gerade bearbeiteten Seite.
+
+        Den Winkel fuer das Ende kann man nur am letzten Bild beurteilen -
+        am ersten waere es Raten. Hat die Serie nur ein Bild oder laesst
+        sich das letzte nicht lesen, bleibt das erste stehen.
+        """
+        bild = self._bild
+        if self.active_state == 'end' and self._endbild_pfad:
+            if self._bild_ende is None:
+                self._bild_ende = load_preview_image(self._endbild_pfad,
+                                                     max_width=1800)
+            if self._bild_ende is not None:
+                bild = self._bild_ende
+        if bild is None or bild.shape[:2] != (self.img_h, self.img_w):
+            return
+        self._img_item.setImage(cv2.cvtColor(bild, cv2.COLOR_BGR2RGB))
+
+    def _gezeigtes_bild(self):
+        if self.active_state == 'end' and self._bild_ende is not None:
+            return self._bild_ende
+        return self._bild
 
     def _on_radio_toggled(self):
         if self.rb_start.isChecked():
@@ -4995,12 +6546,24 @@ class CameraPathDialog(QtWidgets.QDialog):
         else:
             self.active_state = 'end'
             self.roi.setPen(pg.mkPen('#00aaff', width=3))
-        self._set_roi_from_kf(self.active_state)
+        self._bild_wechseln()
+        # Der Regler gehoert zur Seite, die gerade bearbeitet wird.
+        self.sl_horizont.blockSignals(True)
+        self.sl_horizont.setValue(int(round(self._grad * 10)))
+        self.sl_horizont.blockSignals(False)
+        self.btn_horizont.setStyleSheet("")
+        self._horizont_anwenden()
 
     def _copy_start_to_end(self):
         self.kf['end'] = list(self.kf['start'])
+        self._grade['end'] = self._grade['start']
         if self.active_state == 'end':
-            self._set_roi_from_kf('end')
+            self.sl_horizont.blockSignals(True)
+            self.sl_horizont.setValue(int(round(self._grade['end'] * 10)))
+            self.sl_horizont.blockSignals(False)
+            self._horizont_anwenden()
+        else:
+            self._set_roi_from_kf(self.active_state)
         QtWidgets.QMessageBox.information(
             self, "Kopiert" if self._de else "Copied",
             "Der Start-Rahmen gilt jetzt auch für das Ende. Das Video zeigt damit "
@@ -5015,7 +6578,7 @@ class ResetDialog(QtWidgets.QDialog):
         super().__init__(parent)
         self.target_dir = target_dir
         de = (lang == 'de')
-        self.setWindowTitle("Zuruecksetzen" if de else "Reset")
+        self.setWindowTitle("Zurücksetzen" if de else "Reset")
         self.setMinimumWidth(560)
         self.setWindowFlags(self.windowFlags() & ~QtCore.Qt.WindowContextHelpButtonHint)
         groups = self._scan()
@@ -5110,7 +6673,7 @@ class ResetDialog(QtWidgets.QDialog):
         else:
             warn = (f"{n} Dateien löschen?" if self._de else f"Delete {n} files?")
         ok = QtWidgets.QMessageBox.warning(
-            self, "Zuruecksetzen" if self._de else "Reset", warn,
+            self, "Zurücksetzen" if self._de else "Reset", warn,
             QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
             QtWidgets.QMessageBox.No)
         if ok != QtWidgets.QMessageBox.Yes:
@@ -6330,7 +7893,11 @@ class QuickLookDialog(QtWidgets.QDialog):
         self._anzeige_breite = 0
         self._iso = 100
         self._lader = None
-        self._andere = list(andere or [])   # [(Name, Sidecar-Pfad), ...]
+        # [(Bildnummer, Name, Sidecar-Pfad), ...] - die Nummer steht in der
+        # Auswahlliste vorn, damit man den Keyframe in der Bildleiste
+        # wiederfindet. Dateinamen aus der Kamera unterscheiden sich oft
+        # erst in den letzten Ziffern.
+        self._andere = list(andere or [])
         self.setWindowTitle(self._t(f"Schnelleinstellungen - {bildname}",
                                     f"Quick settings - {bildname}"))
         self.setMinimumWidth(620)
@@ -6553,8 +8120,8 @@ class QuickLookDialog(QtWidgets.QDialog):
             self.cmb_uebernehmen = QtWidgets.QComboBox()
             self.cmb_uebernehmen.addItem(self._t("— auswählen —",
                                                  "— choose —"))
-            for name, _pfad in self._andere:
-                self.cmb_uebernehmen.addItem(name)
+            for nummer, name, _pfad in self._andere:
+                self.cmb_uebernehmen.addItem(f"{nummer} · {name}")
             self.cmb_uebernehmen.setToolTip(self._t(
                 "Liest die Schnelleinstellungen aus dem Profil eines "
                 "anderen Keyframes und setzt sie hier ein.\n\n"
@@ -7011,7 +8578,9 @@ class QuickLookDialog(QtWidgets.QDialog):
         """
         if idx <= 0 or idx > len(self._andere):
             return
-        name, pfad = self._andere[idx - 1]
+        nummer, name, pfad = self._andere[idx - 1]
+        name = f"{nummer} · {name}"
+
         try:
             fremd = read_arp_dict(pfad)
         except OSError:
@@ -8299,18 +9868,281 @@ class Worker(QtCore.QThread):
         if self._abort:
             raise RuntimeError(self._t("Vom Benutzer abgebrochen.", "Cancelled by user."))
 
-    def _apply_camera_move(self, img, step, total_steps, width, calc_height):
+    def _anker_im_bild(self, breite, hoehe, zoom, idx=0):
+        """Mitte und halbe Groesse des Rahmens nach der Stabilisierung.
+
+        Er steht fest an seiner Stelle aus dem ersten Bild - das ist ja
+        der Sinn der Sache. Der Zoom gegen die freien Raender zieht ihn
+        noch von der Bildmitte weg und macht ihn ebenso groesser.
+        """
+        anker = self.p.get('hyper_anker')
+        if not anker:
+            return None
+        # Wird nicht streng festgehalten, wandert das Objekt im Bild. Die
+        # Unschaerfe muss ihm folgen, sonst liegt der scharfe Fleck bald
+        # neben dem Objekt.
+        wandern = getattr(self, '_hyper_wandern', None)
+        return anker_lage(breite, hoehe, anker, zoom,
+                          wandern[idx] if wandern and idx < len(wandern)
+                          else (0.0, 0.0))
+
+    def _stillstand_text(self, stand):
+        """Was zu tun ist, wenn RapidRAW stehen bleibt.
+
+        Zwei verschiedene Faelle, und der Unterschied ist der ganze
+        Wert der Meldung. Kam ueberhaupt kein Bild, ist meist die
+        Fassung zu alt. Blieb es mittendrin stehen, kann das gar nicht
+        die Ursache sein - dann nuetzt der Hinweis auf die Fassung
+        nichts und schickt nur in die falsche Richtung.
+        """
+        minuten = RR_STILLSTAND_SEK // 60
+        kopf = self._t(
+            f"RapidRAW hat seit {minuten} Minuten kein Bild geliefert und "
+            "wurde beendet.",
+            f"RapidRAW has not delivered an image for {minuten} minutes and "
+            "was stopped.")
+        if not stand.fertig:
+            return kopf + self._t(
+                "\n\nEs kam kein einziges Bild an. Entwickeln ohne Oberfläche "
+                "(„RapidRAW export“) gibt es ab RapidRAW 1.6; hat sich ein "
+                "RapidRAW-Fenster geöffnet, ist die Fassung zu alt.",
+                "\n\nNot a single image arrived. Developing without the "
+                "interface (“RapidRAW export”) exists from RapidRAW 1.6; if a "
+                "RapidRAW window opened, the version is too old.")
+        namen = ", ".join(stand.offen[:3])
+        mehr = (self._t(f" (und {len(stand.offen) - 3} weitere)",
+                        f" (and {len(stand.offen) - 3} more)")
+                if len(stand.offen) > 3 else "")
+        return kopf + self._t(
+            f"\n\n{stand.fertig} von {stand.gesamt} Bildern waren fertig, "
+            "es blieb also mittendrin stehen. An der RapidRAW-Fassung liegt "
+            f"es damit nicht.\n\nAls Nächstes stand an: {namen}{mehr}. Öffne "
+            "dieses Bild einmal von Hand in RapidRAW - bleibt es auch dort "
+            "hängen, liegt es am Bild. Sonst ist meist der Arbeitsspeicher "
+            "knapp geworden; dann hilft, weniger Bilder gleichzeitig "
+            "entwickeln zu lassen.\n\nDie fertigen Bilder bleiben erhalten, "
+            "der nächste Lauf setzt dort auf.",
+            f"\n\n{stand.fertig} of {stand.gesamt} images were finished, so "
+            "it stopped midway. The RapidRAW version is therefore not the "
+            f"cause.\n\nNext in line was: {namen}{mehr}. Open that image in "
+            "RapidRAW by hand - if it hangs there too, the image is the "
+            "problem. Otherwise memory has usually run short; developing "
+            "fewer images at a time helps.\n\nThe finished images are kept, "
+            "the next run resumes there.")
+
+    def _versatz_anwenden(self, img, stab_diffs, idx):
+        """Schiebt ein Bild um den gemessenen Versatz und zoomt dabei.
+
+        Eine Stelle fuer alle, die das brauchen: den Videobau und die
+        Schnellvorschau. Die Rechnung hat eine Feinheit, die man leicht
+        falsch macht (siehe unten), und die soll nicht zweimal im
+        Programm stehen.
+
+        Rueckgabe: (Bild, Ankerlage). Die Ankerlage braucht die
+        Hintergrundunschaerfe, um dem Objekt zu folgen; ohne Hyperlapse
+        ist sie None.
+        """
+        if stab_diffs is None or idx >= len(stab_diffs):
+            return img, None
+        dx, dy, da = stab_diffs[idx]
+        # Die Stabilisierung nimmt feste 3 Prozent. Beim Hyperlapse
+        # wandert das Bild viel weiter, dort wird aus der Spur
+        # gerechnet - genau so viel wie noetig.
+        zoom = float(getattr(self, '_stab_zoom', 1.03) or 1.03)
+        h, w = img.shape[:2]
+        return (versatz_anwenden(img, dx, dy, da, zoom),
+                self._anker_im_bild(w, h, zoom, idx))
+
+    def _versatz_bestimmen(self, video_files, lesen=None, immer=False):
+        """Hyperlapse oder Stabilisierung - beide verschieben die Bilder.
+
+        Eine Stelle fuer beide Renderstrecken, die JPG- und die
+        RAW-Strecke. Vorher stand diese Entscheidung zweimal im
+        Programm, und beim Einbau des Hyperlapse bekam nur die eine
+        Strecke ihn ab: Wer RAW entwickelte, sah nichts davon und
+        bekam nicht einmal eine Meldung. Kommt einmal eine dritte
+        Strecke dazu, kann sie es nicht mehr vergessen.
+        """
+        p = self.p
+        # 'immer' ist fuer die Schnellvorschau: Die baut ihr Video
+        # unabhaengig davon, ob am Ende eines gerendert werden soll. Ohne
+        # das bliebe sie bei abgeschaltetem Video wieder unstabilisiert -
+        # und wieder ohne ein Wort darueber.
+        if not (p['make_video'] or immer):
+            return None
+        if p.get('hyper_anker'):
+            self.log.emit(self._t("\n> Hyperlapse: verfolge den Ankerpunkt...",
+                                  "\n> Hyperlapse: tracking the anchor..."))
+            versatz, verloren, masse, abgleich = hyperlapse_spur(
+                video_files, p['hyper_anker'], self.status, self.progress,
+                self._check_abort, lesen)
+            versatz, self._hyper_wandern = hyperlapse_festigkeit(
+                versatz, float(p.get('hyper_fest', 100)) / 100.0)
+            self._hyper_melden(versatz, verloren, len(video_files), masse,
+                               abgleich)
+            return versatz
+        if p['stabilize']:
+            self.log.emit(self._t("\n> F\u00fchre Optische Stabilisierung durch...",
+                                  "\n> Running optical stabilisation..."))
+            return calculate_stabilization(video_files, self.status,
+                                           self.progress, self._check_abort,
+                                           lesen)
+        return None
+
+    def _hyper_melden(self, versatz, verloren, anzahl, masse, abgleich=None):
+        """Sagt, wie weit das Bild wandert - und wo die Spur abriss."""
+        self._stab_zoom = hyperlapse_zoom(versatz, *masse)
+        weg = max((abs(v[0]) + abs(v[1])) for v in versatz) if versatz else 0
+        beschnitt = (1.0 - 1.0 / self._stab_zoom) * 100.0
+        self.log.emit(self._t(
+            f"> Ankerpunkt verfolgt: größter Weg {weg:.0f} Bildpunkte, "
+            f"dafür werden {beschnitt:.1f} % vom Rand beschnitten.",
+            f"> Anchor tracked: largest shift {weg:.0f} pixels, "
+            f"{beschnitt:.1f} % of the border is cropped for it."))
+        if self._stab_zoom >= HYPERLAPSE_MAX_ZOOM - 1e-6:
+            self.log.emit(self._t(
+                "> ACHTUNG: Der Ankerpunkt wandert weiter, als sich ausgleichen "
+                "lässt. Das Bild bleibt am Rand stehen - setze den Anker auf "
+                "etwas, das sich weniger bewegt, oder nimm eine kuerzere Strecke.",
+                "> WARNING: the anchor moves further than can be compensated. "
+                "The image will stick at the border - pick an anchor that moves "
+                "less, or use a shorter stretch."))
+        # Was mit dem Hintergrund geschieht, gehoert ins Protokoll. Sonst
+        # sucht man im fertigen Video nach einer Wirkung und weiss nicht,
+        # ob sie ausblieb oder nie eingestellt war.
+        if abgleich and abgleich.get('versuche'):
+            if abgleich['punkte']:
+                quelle = abgleich.get('quelle', {})
+                woher = self._t(
+                    f"{quelle.get('erstes', 0)} gegen das erste Bild, "
+                    f"{quelle.get('letzter', 0)} gegen den letzten Abgleich",
+                    f"{quelle.get('erstes', 0)} against the first frame, "
+                    f"{quelle.get('letzter', 0)} against the last check")
+                self.log.emit(self._t(
+                    f"> Driftkorrektur: {abgleich['punkte']} von "
+                    f"{abgleich['versuche']} Abgleichen haben gegriffen "
+                    f"({woher}); größte Berichtigung "
+                    f"{abgleich['korrektur']:.1f} Bildpunkte.",
+                    f"> Drift correction: {abgleich['punkte']} of "
+                    f"{abgleich['versuche']} checks succeeded ({woher}); "
+                    f"largest adjustment {abgleich['korrektur']:.1f} pixels."))
+            else:
+                self.log.emit(self._t(
+                    "> Driftkorrektur: Keiner der Abgleiche hat gegriffen - "
+                    "die Szene aendert sich wohl zu stark. Verfolgt wird wie "
+                    "bisher von Bild zu Bild.",
+                    "> Drift correction: none of the checks succeeded - the "
+                    "scene probably changes too much. Tracking continues "
+                    "frame by frame as before."))
+        fest = int(self.p.get('hyper_fest', 100))
+        if fest >= 100:
+            self.log.emit(self._t(
+                "> Der Ankerpunkt wird streng festgehalten - das Objekt "
+                "steht still.",
+                "> The anchor is held strictly - the object stands still."))
+        elif fest <= 0:
+            self.log.emit(self._t(
+                "> Der Ankerpunkt wird nur beruhigt: Seine eigene Bewegung "
+                "bleibt, das Zittern geht heraus.",
+                "> The anchor is only calmed: its own movement remains, the "
+                "jitter is taken out."))
+        else:
+            self.log.emit(self._t(
+                f"> Der Ankerpunkt wird zu {fest} % festgehalten - ein Teil "
+                "seiner eigenen Bewegung bleibt stehen.",
+                f"> The anchor is held at {fest} % - part of its own movement "
+                "remains."))
+        prozent = int(self.p.get('hyper_unschaerfe') or 0)
+        if prozent > 0:
+            self.log.emit(self._t(
+                f"> Hintergrund wird weichgezeichnet: {prozent} %. Innerhalb "
+                "des Ovals bleibt alles scharf.",
+                f"> Background blur: {prozent} %. Everything inside the oval "
+                "stays sharp."))
+        else:
+            self.log.emit(self._t(
+                "> Hintergrund bleibt scharf - der Regler im Fenster "
+                "\u201eAnkerpunkt festlegen\u201c steht auf 0 %.",
+                "> Background stays sharp - the slider in the "
+                "\u201cset the anchor\u201d window is at 0 %."))
+        if verloren:
+            zeig = ", ".join(str(i + 1) for i in verloren[:8])
+            mehr = f" (+{len(verloren) - 8})" if len(verloren) > 8 else ""
+            self.log.emit(self._t(
+                f"> ACHTUNG: Bei {len(verloren)} von {anzahl} Bildern war der "
+                f"Ankerpunkt nicht wiederzufinden - Bild {zeig}{mehr}. Dort "
+                "bleibt die Verschiebung stehen, wie sie war.",
+                f"> WARNING: the anchor could not be found in {len(verloren)} of "
+                f"{anzahl} frames - frame {zeig}{mehr}. The shift is held as it "
+                "was for those."))
+
+    def _hyper_weich(self, bild, anker, quelle, ziel):
+        """Zoom-Unschaerfe um den Ankerpunkt, falls eingestellt.
+
+        Gerechnet wird am fertigen, kleinen Ausgabebild - nicht am
+        Rohbild. Das ist um ein Vielfaches billiger und sieht genauso
+        aus, weil die Unschaerfe ohnehin erst nach der Verkleinerung
+        sichtbar wird.
+        """
+        prozent = float(self.p.get('hyper_unschaerfe') or 0.0)
+        if bild is None or anker is None or prozent <= 0:
+            return bild
+        (qx, qy, qb, qh) = quelle
+        if qb <= 0 or qh <= 0:
+            return bild
+        # Vom stabilisierten Bild in das fertige, ausgeschnittene: Der
+        # Rahmen schrumpft oder waechst dabei genauso wie das Bild.
+        sx, sy = ziel[0] / qb, ziel[1] / qh
+        mx = (anker[0] - qx) * sx
+        my = (anker[1] - qy) * sy
+        staerke = HYPERLAPSE_UNSCHAERFE_MAX * max(0.0, min(100.0, prozent)) / 100.0
+        return zoom_unschaerfe(bild, mx, my, staerke,
+                               kasten=(anker[2] * sx, anker[3] * sy))
+
+    def _apply_camera_move(self, img, step, total_steps, width, calc_height,
+                           anker=None):
         orig_h, orig_w = img.shape[:2]
+        # Stand die Kamera schief, wird schraeg abgetastet. Die Drehung
+        # steckt in derselben Matrix wie Ausschnitt und Massstab.
+        g_start, g_ende = horizont_paar(self.p.get('horizont_grad'))
+        t = kamera_verlauf(step / max(1, total_steps - 1))
+        grad = g_start + (g_ende - g_start) * t
         if self.p.get('cam_keyframes'):
             kf = self.p['cam_keyframes']
-            t = kamera_verlauf(step / max(1, total_steps - 1))
             sx, sy, sw, sh = kf['start']
             ex, ey, ew, eh = kf['end']
-            return ausschnitt_subpixel(
-                img, (sx + (ex - sx) * t) * orig_w, (sy + (ey - sy) * t) * orig_h,
-                (sw + (ew - sw) * t) * orig_w, (sh + (eh - sh) * t) * orig_h,
-                width, calc_height)
+            rechteck = (sx + (ex - sx) * t, sy + (ey - sy) * t,
+                        sw + (ew - sw) * t, sh + (eh - sh) * t)
+            if abs(grad) > 1e-6:
+                # Start und Ende passen jeder fuer sich ins Bild; ein
+                # Zwischenschritt muss es deshalb noch nicht. Einmal
+                # nachrechnen kostet nichts und verhindert schwarze Ecken.
+                rechteck = horizont_rahmen_anpassen(rechteck, grad,
+                                                    orig_w, orig_h)
+            rx, ry, rw, rh = rechteck
+            fertig = ausschnitt_subpixel(
+                img, rx * orig_w, ry * orig_h, rw * orig_w, rh * orig_h,
+                width, calc_height, grad=grad)
+            return self._hyper_weich(fertig, anker,
+                                     (rx * orig_w, ry * orig_h,
+                                      rw * orig_w, rh * orig_h),
+                                     (width, calc_height))
         target_ratio = width / calc_height
+        if abs(grad) > 1e-6:
+            # Ohne Kamerafahrt: der groesste mittige Ausschnitt, der auch
+            # gedreht noch ganz im Bild liegt.
+            halb_b = horizont_halbbreite(orig_w / 2.0, orig_h / 2.0,
+                                         target_ratio, grad, orig_w, orig_h)
+            halb_h = halb_b / target_ratio
+            if halb_b > 1 and halb_h > 1:
+                fertig = ausschnitt_subpixel(
+                    img, orig_w / 2.0 - halb_b, orig_h / 2.0 - halb_h,
+                    halb_b * 2, halb_h * 2, width, calc_height, grad=grad)
+                return self._hyper_weich(fertig, anker,
+                                         (orig_w / 2.0 - halb_b,
+                                          orig_h / 2.0 - halb_h,
+                                          halb_b * 2, halb_h * 2),
+                                         (width, calc_height))
         img_ratio = orig_w / orig_h
         if img_ratio > target_ratio:
             new_h = orig_h
@@ -8321,7 +10153,11 @@ class Worker(QtCore.QThread):
         start_x = (orig_w - new_w) // 2
         start_y = (orig_h - new_h) // 2
         img_crop = img[start_y:start_y + new_h, start_x:start_x + new_w]
-        return cv2.resize(img_crop, (width, calc_height), interpolation=cv2.INTER_AREA)
+        fertig = cv2.resize(img_crop, (width, calc_height),
+                            interpolation=cv2.INTER_AREA)
+        return self._hyper_weich(fertig, anker,
+                                 (start_x, start_y, new_w, new_h),
+                                 (width, calc_height))
 
     def _fade(self, frame, step, total):
         """Blendet Anfang und Ende weich aus Schwarz auf bzw. nach Schwarz ab."""
@@ -8414,7 +10250,60 @@ class Worker(QtCore.QThread):
             f"({mb:.0f} MB, {time.time() - start:.0f} s)",
             f"> For the phone: {os.path.basename(ziel)} "
             f"({mb:.0f} MB, {time.time() - start:.0f} s)"))
+        # Gleich hier verschicken und nicht beim Aufrufer: Die Fassung
+        # fuers Telefon wird an zwei Stellen gebaut, und eine davon zu
+        # vergessen waere ein stiller Fehler.
+        if self.p.get('telegram_video'):
+            self._telefon_verschicken(ziel)
         return ziel
+
+    def _telefon_verschicken(self, pfad):
+        """Schickt die Fassung fuers Telefon ueber Telegram.
+
+        Scheitert das, bleibt es bei einer Zeile im Protokoll: Das Video
+        liegt ja fertig auf der Platte, und daran soll ein Bot nichts
+        aendern.
+
+        Darum faengt diese Methode *alles* ab, auch einen Programmierfehler
+        in ihr selbst. Beim ersten Anlauf stand hier self.lang, das es am
+        Arbeiter gar nicht gibt - und dieser Tippfehler hat einen Lauf
+        abgebrochen, dessen Video laengst geschrieben war. Eine
+        Bequemlichkeit am Ende darf drei Stunden Arbeit nicht wegwerfen.
+        """
+        try:
+            self._telegram_schicken(pfad)
+        except Exception as e:
+            self.log.emit(self._t(
+                f"! Das Verschicken an Telegram ist fehlgeschlagen: {e}\n"
+                "  Das Video liegt im Ordner, der Lauf ist davon nicht "
+                "betroffen.",
+                f"! Sending to Telegram failed: {e}\n"
+                "  The video is in the folder, the run is not affected."))
+
+    def _telegram_schicken(self, pfad):
+        zug = telegram_laden()
+        token, chat = zug.get('token', ''), zug.get('chat', '')
+        if not token or not chat:
+            self.log.emit(self._t(
+                "! Direkt an Telegram: Es sind kein Token und keine Chat-ID "
+                "hinterlegt. Das Video liegt im Ordner.",
+                "! Straight to Telegram: no token and chat ID are stored. "
+                "The video is in the folder."))
+            return
+        self.log.emit(self._t("> Schicke die Fassung fürs Telefon an Telegram ...",
+                              "> Sending the phone version to Telegram ..."))
+        ok, antwort = telegram_video_senden(
+            token, chat, pfad, os.path.basename(pfad),
+            lang=self.p.get('lang', 'de'))
+        if ok:
+            self.log.emit(self._t("> An Telegram geschickt.",
+                                  "> Sent to Telegram."))
+        else:
+            self.log.emit(self._t(
+                f"! Telegram hat das Video nicht angenommen: {antwort}\n"
+                "  Das Video liegt im Ordner.",
+                f"! Telegram did not accept the video: {antwort}\n"
+                "  The video is in the folder."))
 
     def _encoder_error(self):
         """Die gesammelten FFmpeg-Meldungen als Text."""
@@ -8538,21 +10427,10 @@ class Worker(QtCore.QThread):
             if not mach_video:
                 return None, exif
             img = vollbild
-            if stab_diffs is not None and idx < len(stab_diffs):
-                idx_stab = (total - 1 - idx) if reverse else idx
-                dx, dy, da = stab_diffs[idx_stab]
-                m = np.zeros((2, 3), np.float32)
-                scale_stab = 1.03
-                m[0, 0] = np.cos(da) * scale_stab
-                m[0, 1] = -np.sin(da) * scale_stab
-                m[1, 0] = np.sin(da) * scale_stab
-                m[1, 1] = np.cos(da) * scale_stab
-                h, w = img.shape[:2]
-                m[0, 2] = dx + (1.0 - scale_stab) * w / 2.0
-                m[1, 2] = dy + (1.0 - scale_stab) * h / 2.0
-                img = cv2.warpAffine(img, m, (w, h), flags=cv2.INTER_LINEAR,
-                                     borderMode=cv2.BORDER_REPLICATE)
-            return self._apply_camera_move(img, idx, total, width, calc_height), exif
+            idx_stab = (total - 1 - idx) if reverse else idx
+            img, anker_q = self._versatz_anwenden(img, stab_diffs, idx_stab)
+            return self._apply_camera_move(img, idx, total, width, calc_height,
+                                           anker=anker_q), exif
 
         fertig = [0]
 
@@ -8957,7 +10835,7 @@ class Worker(QtCore.QThread):
                 written += 1
             except BrokenPipeError:
                 err = self._encoder_error()
-                raise RuntimeError(self._t("Der Video-Encoder (FFmpeg) ist abgestuerzt!\n"
+                raise RuntimeError(self._t("Der Video-Encoder (FFmpeg) ist abgestürzt!\n"
                                            f"Ursache: {err.strip()}",
                                            "The video encoder (FFmpeg) crashed!\n"
                                            f"Reason: {err.strip()}"))
@@ -8976,9 +10854,15 @@ class Worker(QtCore.QThread):
 
         Grundlage sind die eingebetteten Vorschaubilder der Kamera (bei
         JPG verkleinert gelesene Bilder). Die Helligkeit wird mit derselben
-        Glaettung wie im Diagramm ausgeglichen, Bildausschnitt und
-        Kamerafahrt gelten. Keine Engine, keine Keyframes, keine
-        Schnelleinstellungen, keine Effekte - nur zum ersten Eindruck.
+        Glaettung wie im Diagramm ausgeglichen; Bildausschnitt, Kamerafahrt,
+        Horizont, optische Stabilisierung und Hyperlapse gelten. Keine
+        Engine, keine Keyframes, keine Schnelleinstellungen, keine
+        Effekte - nur zum ersten Eindruck.
+
+        Stabilisierung und Hyperlapse werden auf denselben verkleinerten
+        Bildern gemessen, die gleich auch verzerrt werden. Das ist nicht
+        nur billiger, sondern auch richtig: So stehen die Verschiebungen
+        von vornherein in deren Massstab.
         """
         p = self.p
         files = self._ohne_nacht(p['files'])
@@ -9002,6 +10886,20 @@ class Worker(QtCore.QThread):
             raise RuntimeError(self._t("Zu wenige Bilder für eine Schnellvorschau lesbar.",
                                        "Too few readable images for a quick preview."))
         self._schritt_fertig("Vorschaubilder gelesen", len(bilder), start)
+        # Stabilisierung und Hyperlapse gelten auch hier. Frueher taten
+        # sie es nicht, und die Schnellvorschau verschwieg das: Wer sie
+        # ansah, um das Ergebnis zu beurteilen, bekam genau den Teil
+        # nicht zu sehen, um den es ihm ging.
+        #
+        # Gemessen wird auf denselben verkleinerten Bildern, die gleich
+        # auch verzerrt werden - damit sind die Verschiebungen von
+        # vornherein in deren Massstab, und es muss nichts umgerechnet
+        # werden. Die Bilder liegen als JPEG im Speicher, darum ein
+        # eigener Leser statt des Umwegs ueber die Datei.
+        stab_diffs = self._versatz_bestimmen(
+            [daten for daten, _l in bilder],
+            lesen=lambda d: bild_dekodieren(d, cv2.IMREAD_GRAYSCALE),
+            immer=True)
         luma = np.asarray([l for _b, l in bilder], dtype=np.float64)
         if p.get('entflackern', True):
             ziel = two_pass_smooth(luma, p['scene_int'], p['smooth_val'])
@@ -9036,12 +10934,15 @@ class Worker(QtCore.QThread):
             if img is None:
                 continue
             img = cv2.LUT(img, helligkeit_lut(faktor))
-            frame = self._apply_camera_move(img, i, gesamt, width, calc_height)
+            idx_stab = (gesamt - 1 - i) if p.get('reverse_play') else i
+            img, anker_q = self._versatz_anwenden(img, stab_diffs, idx_stab)
+            frame = self._apply_camera_move(img, i, gesamt, width, calc_height,
+                                            anker=anker_q)
             frame = spuren.bild(frame, frame, stamm)
             try:
                 proc.stdin.write(np.ascontiguousarray(frame).tobytes())
             except BrokenPipeError:
-                raise RuntimeError(self._t("Der Video-Encoder (FFmpeg) ist abgestuerzt:\n",
+                raise RuntimeError(self._t("Der Video-Encoder (FFmpeg) ist abgestürzt:\n",
                                            "The video encoder (FFmpeg) crashed:\n")
                                    + self._encoder_error().strip())
             self._fortschritt("Schnellvorschau Video", i + 1, gesamt, start)
@@ -9158,7 +11059,7 @@ class Worker(QtCore.QThread):
                 try:
                     enc.stdin.write(frame.tobytes())
                 except BrokenPipeError:
-                    raise RuntimeError(self._t("Der Video-Encoder (FFmpeg) ist abgestuerzt:\n",
+                    raise RuntimeError(self._t("Der Video-Encoder (FFmpeg) ist abgestürzt:\n",
                                                "The video encoder (FFmpeg) crashed:\n")
                                        + self._encoder_error().strip())
                 n += 1
@@ -9268,11 +11169,7 @@ class Worker(QtCore.QThread):
             else:
                 self.log.emit(self._t(f"> {hot_idx[0].size} defekte Bildpunkte werden korrigiert.",
                 f"> {hot_idx[0].size} defective pixels are corrected."))
-        stab_diffs = None
-        if p['make_video'] and p['stabilize']:
-            self.log.emit(self._t("> Führe Optische Stabilisierung durch...",
-                "> Running optical stabilisation..."))
-            stab_diffs = calculate_stabilization(video_files, self.status, self.progress, self._check_abort)
+        stab_diffs = self._versatz_bestimmen(video_files)
         out_dir = zwischen_ordner(abs_target_dir)
         os.makedirs(out_dir, exist_ok=True)
         ffmpeg_proc, out_video = None, None
@@ -10379,18 +12276,8 @@ class Worker(QtCore.QThread):
                            beginn=beginn, bericht=bericht)
         except RrAbbruch:
             raise RuntimeError(self._t("Vom Benutzer abgebrochen.", "Cancelled by user."))
-        except RrStillstand:
-            raise RuntimeError(self._t(
-                f"RapidRAW hat seit {RR_STILLSTAND_SEK // 60} Minuten kein "
-                "Bild geliefert und wurde beendet.\n\n"
-                "Entwickeln ohne Oberfläche („RapidRAW export“) "
-                "gibt es ab RapidRAW 1.6. Hat sich ein RapidRAW-Fenster "
-                "geöffnet, ist die Fassung zu alt.",
-                f"RapidRAW has not delivered an image for "
-                f"{RR_STILLSTAND_SEK // 60} minutes and was stopped.\n\n"
-                "Developing without the interface (“RapidRAW export”) "
-                "exists from RapidRAW 1.6. If a RapidRAW window opened, the "
-                "version is too old."))
+        except RrStillstand as stand:
+            raise RuntimeError(self._stillstand_text(stand))
         finally:
             letzte_zeile = rr_letzte_zeile(bericht)
             self._write_engine_log(bericht.get('cmds', []), bericht.get('procs', []),
@@ -11334,11 +13221,7 @@ class Worker(QtCore.QThread):
         """
         p = self.p
         abs_target_dir = p['target_dir']
-        stab_diffs = None
-        if p['make_video'] and p['stabilize']:
-            self.log.emit(self._t("\n> Führe Optische Stabilisierung durch...",
-                "\n> Running optical stabilisation..."))
-            stab_diffs = calculate_stabilization(file_list_for_video, self.status, self.progress, self._check_abort)
+        stab_diffs = self._versatz_bestimmen(file_list_for_video)
         width = p['width']
         calc_height = int(width * 9 / 16)
         render_sequence = list(file_list_for_video)
@@ -11505,7 +13388,15 @@ def telegram_speichern(an, token, chat):
     konfig_setzen('telegram', {'an': bool(an), 'token': token.strip(), 'chat': chat.strip()})
 
 
-def telegram_anfrage(token, methode, daten=None, timeout=15, lang='de'):
+# Telegram nimmt von einem Bot Videos bis 50 MB an ("Bots can currently
+# send video files of up to 50 MB in size"). Darueber lehnt die Bot-API
+# ab, und zwar erst nach dem vollstaendigen Hochladen - deshalb wird die
+# Groesse vorher geprueft und nicht erst die Fehlermeldung abgewartet.
+TELEGRAM_MAX_MB = 50
+
+
+def telegram_anfrage(token, methode, daten=None, timeout=15, lang='de',
+                     rumpf=None, kopf=None):
     """
     Eine Anfrage an die Bot-API. Rueckgabe: (True, Antwort-Dict) oder
     (False, Fehlertext). Der Token erscheint nie in einer Fehlermeldung.
@@ -11519,10 +13410,12 @@ def telegram_anfrage(token, methode, daten=None, timeout=15, lang='de'):
     if not token:
         return False, ("No bot token entered." if en else "Kein Bot-Token eingetragen.")
     url = TELEGRAM_API.format(token=token, methode=methode)
-    rumpf = urllib.parse.urlencode(daten or {}).encode("utf-8")
+    if rumpf is None:
+        rumpf = urllib.parse.urlencode(daten or {}).encode("utf-8")
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, data=rumpf),
-                                    timeout=timeout) as antwort:
+        with urllib.request.urlopen(
+                urllib.request.Request(url, data=rumpf, headers=kopf or {}),
+                timeout=timeout) as antwort:
             d = json.loads(antwort.read().decode("utf-8", "ignore"))
     except urllib.error.HTTPError as e:
         try:
@@ -11547,6 +13440,64 @@ def telegram_senden(token, chat, text, timeout=15, lang='de'):
     return telegram_anfrage(token, "sendMessage",
                             {'chat_id': chat, 'text': text[:4000],
                              'disable_web_page_preview': 'true'}, timeout, lang)
+
+
+def multipart_rumpf(felder, feld, dateiname, daten, typ="video/mp4"):
+    """Baut einen multipart/form-data-Rumpf von Hand.
+
+    Die Bot-API nimmt eine Datei nur so entgegen, und Purelapse soll
+    dafuer keine zusaetzliche Bibliothek brauchen. Rueckgabe:
+    (Rumpf, Kopfzeilen).
+    """
+    grenze = "----purelapse" + os.urandom(12).hex()
+    teile = []
+    for name, wert in felder.items():
+        # Der Zeichensatz muss je Feld dabeistehen. Ohne ihn liest die
+        # Gegenseite die Bytes als ASCII, und aus "Zeitraffer Köln" im
+        # Bildtext wird "Zeitraffer KÃ¶ln".
+        teile.append(
+            f"--{grenze}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n"
+            f"Content-Type: text/plain; charset=utf-8\r\n"
+            f"\r\n{wert}\r\n".encode("utf-8"))
+    teile.append(
+        f"--{grenze}\r\nContent-Disposition: form-data; name=\"{feld}\"; "
+        f"filename=\"{os.path.basename(dateiname)}\"\r\n"
+        f"Content-Type: {typ}\r\n\r\n".encode("utf-8"))
+    teile.append(daten)
+    teile.append(f"\r\n--{grenze}--\r\n".encode("utf-8"))
+    rumpf = b"".join(teile)
+    return rumpf, {"Content-Type": f"multipart/form-data; boundary={grenze}",
+                   "Content-Length": str(len(rumpf))}
+
+
+def telegram_video_senden(token, chat, pfad, bildtext="", timeout=300,
+                          lang='de'):
+    """Schickt ein Video an den Chat. Rueckgabe wie telegram_anfrage()."""
+    en = (lang == 'en')
+    if not chat:
+        return False, ("No chat ID entered." if en else "Keine Chat-ID eingetragen.")
+    try:
+        groesse = os.path.getsize(pfad)
+    except OSError as e:
+        return False, str(e)
+    mb = groesse / (1024.0 * 1024.0)
+    if mb > TELEGRAM_MAX_MB:
+        return False, (
+            f"The video is {mb:.0f} MB; Telegram accepts at most "
+            f"{TELEGRAM_MAX_MB} MB from a bot." if en else
+            f"Das Video ist {mb:.0f} MB groß; Telegram nimmt von einem Bot "
+            f"höchstens {TELEGRAM_MAX_MB} MB an.")
+    try:
+        with open(pfad, "rb") as f:
+            daten = f.read()
+    except OSError as e:
+        return False, str(e)
+    rumpf, kopf = multipart_rumpf(
+        {'chat_id': str(chat), 'caption': bildtext[:1000],
+         'supports_streaming': 'true'},
+        'video', pfad, daten)
+    return telegram_anfrage(token, "sendVideo", timeout=timeout, lang=lang,
+                            rumpf=rumpf, kopf=kopf)
 
 
 def telegram_chat_finden(token, lang='de'):
@@ -12236,9 +14187,16 @@ class LogoBild(QtWidgets.QWidget):
 def info_html(lang='de', engine="", technik=""):
     """Inhalt des Info-Fensters (Rich Text)."""
     de = lang != 'en'
-    seite = "https://purelapse.org/" + ("" if de else "en.html")
-    anleitung = "https://purelapse.org/" + ("anleitung.html" if de else "guide.html")
-    versionen = "https://purelapse.org/" + ("versionen.html" if de else "versions.html")
+    # "?von=app" haengt nur daran, damit in der Besuchszaehlung zu sehen
+    # ist, wie oft die Anleitung aus dem Programm heraus geoeffnet wird.
+    # Es ist fuer jeden gleich: keine Kennung, nichts Wiedererkennbares.
+    # Die Seite selbst beachtet den Zusatz nicht.
+    aus_app = "?von=app"
+    seite = "https://purelapse.org/" + ("" if de else "en.html") + aus_app
+    anleitung = ("https://purelapse.org/"
+                 + ("anleitung.html" if de else "guide.html") + aus_app)
+    versionen = ("https://purelapse.org/"
+                 + ("versionen.html" if de else "versions.html") + aus_app)
     zeilen = [
         f"<div style='font-size:20px; font-weight:bold;'>Purelapse</div>",
         f"<div>Version {html.escape(VERSION)}</div>",
@@ -12427,6 +14385,16 @@ class MainWindow(QtWidgets.QWidget):
         self.custom_out_dir = ""
         self.roi_rel = None
         self.cam_keyframes = None  # Speichert den 16:9 Start/End-Crop
+        # Begradigung als [Start, Ende] - dazwischen wird ueberblendet,
+        # wie beim Ausschnitt auch.
+        self.horizont_grad = [0.0, 0.0]
+        # Hyperlapse: eingerahmtes Objekt (x, y, b, h in Anteilen) und
+        # wie stark der Hintergrund weichgezeichnet wird (0 bis 100).
+        self.hyper_anker = None
+        self.hyper_unschaerfe = 0
+        # Wie streng festgehalten wird: 100 = stillstehen,
+        # 0 = nur beruhigen.
+        self.hyper_fest = 100
         self._jpg_files = []
         self._nef_files = []
         self.luma_history = []
@@ -13130,10 +15098,19 @@ class MainWindow(QtWidgets.QWidget):
         # Zusaetzlich eine kleine Fassung fuers Telefon - dieselbe Laenge,
         # hoechstens 1080p und 30 Bilder je Sekunde.
         self.chk_telefon = QtWidgets.QCheckBox("Zusätzlich fürs Telefon (1080p, 30 fps)")
+        self.chk_telefon.toggled.connect(self._telegram_video_pruefen)
         gv.addWidget(self.chk_telefon, 8, 0, 1, 2)
+        # Eingerueckt darunter: dieselbe Fassung gleich aufs Telefon.
+        zeile_tgv = QtWidgets.QHBoxLayout()
+        zeile_tgv.addSpacing(22)
+        self.chk_telegram_video = QtWidgets.QCheckBox(
+            "… und direkt an Telegram schicken")
+        zeile_tgv.addWidget(self.chk_telegram_video)
+        zeile_tgv.addStretch()
+        gv.addLayout(zeile_tgv, 9, 0, 1, 2)
         self.lbl_size_est = QtWidgets.QLabel("Geschätzte Dateigröße: -- MB")
-        gv.addWidget(self.lbl_size_est, 9, 0, 1, 2)
-        gv.setRowStretch(10, 1)
+        gv.addWidget(self.lbl_size_est, 10, 0, 1, 2)
+        gv.setRowStretch(11, 1)
         # Beide Gruppen dieser Zeile im selben Raster: Beschriftung links
         # in fester Breite, das Bedienelement fuellt den Rest.
         for gitter in (gv,):
@@ -13167,9 +15144,20 @@ class MainWindow(QtWidgets.QWidget):
         self.lbl_cam_status.setFixedHeight(20)
         zeile_cam.addWidget(self.lbl_cam_status, 0, QtCore.Qt.AlignVCenter)
         ge.addLayout(zeile_cam, 1, 1)
+        ge.addWidget(QtWidgets.QLabel("Hyperlapse:"), 2, 0)
+        zeile_hyper = QtWidgets.QHBoxLayout()
+        zeile_hyper.setSpacing(10)
+        self.btn_hyper = QtWidgets.QPushButton(" Ankerpunkt festlegen \u2026")
+        self.btn_hyper.clicked.connect(self._open_hyperlapse_dialog)
+        zeile_hyper.addWidget(self.btn_hyper, 1)
+        self.lbl_hyper_status = QtWidgets.QLabel("Aus")
+        self.lbl_hyper_status.setObjectName("badge")
+        self.lbl_hyper_status.setFixedHeight(20)
+        zeile_hyper.addWidget(self.lbl_hyper_status, 0, QtCore.Qt.AlignVCenter)
+        ge.addLayout(zeile_hyper, 2, 1)
         trenner = QtWidgets.QFrame()
         trenner.setObjectName("trenner")
-        ge.addWidget(trenner, 2, 0, 1, 2)
+        ge.addWidget(trenner, 3, 0, 1, 2)
         # ... darunter die Schalter in zwei gleich breiten Spalten. Links,
         # was das Bild veraendert, rechts, was den Ablauf betrifft.
         # "Denoise" gibt es nur fuer JPG und steht deshalb zuletzt: ist es
@@ -13192,8 +15180,8 @@ class MainWindow(QtWidgets.QWidget):
         self.chk_denoise = QtWidgets.QCheckBox("Denoise")
         self.chk_denoise.setChecked(True)
         g_schalter.addWidget(self.chk_denoise, 2, 1)
-        ge.addLayout(g_schalter, 3, 0, 1, 2)
-        ge.setRowStretch(4, 1)
+        ge.addLayout(g_schalter, 4, 0, 1, 2)
+        ge.setRowStretch(5, 1)
         self.spalte_rechts = QtWidgets.QVBoxLayout()
         self.spalte_rechts.setSpacing(row_out.spacing() if row_out.spacing() >= 0 else 6)
         self.spalte_rechts.addWidget(self.box_effects, stretch=1)
@@ -14011,6 +15999,12 @@ class MainWindow(QtWidgets.QWidget):
             teile = [self.cmb_codec.currentText(), self.cmb_quality.currentText()]
             zeile2 = [self._t("Schnitt: eigene 16:9-Kamerafahrt", "Crop: custom 16:9 camera move")
                       if self.cam_keyframes else self._t("Schnitt: 16:9 Mitte", "Crop: 16:9 centre")]
+            if self._horizont_text():
+                zeile2.append(self._horizont_text())
+            if self.hyper_anker:
+                zeile2.append(self._t("Hyperlapse", "Hyperlapse")
+                              + (f" \u00b7 {self.hyper_unschaerfe} %"
+                                 if self.hyper_unschaerfe else ""))
             if self.cmb_blur.currentIndex() > 0:
                 zeile2.append(f"Motion Blur: {self.cmb_blur.currentText()}")
             for chk in (self.chk_stab, self.chk_hotpix, self.chk_reverse, self.chk_tel,
@@ -14169,8 +16163,13 @@ class MainWindow(QtWidgets.QWidget):
         """
         Auf welches Bild wirkt "Keyframe einstellen"?
 
-        Die gewaehlte Kachel, wenn sie ein Keyframe ist - sonst das erste
-        Keyframe der Sequenz.
+        Die gewaehlte Kachel - ob sie schon ein Keyframe ist oder nicht.
+        Ohne Auswahl das erste Keyframe der Sequenz.
+
+        Dass ein Bild erst einen Stern braucht, ehe man es einstellen
+        kann, war verwirrend: Der Knopf wirkte dann auf ein anderes Bild
+        als das angeklickte. Jetzt wirkt er immer auf das gewaehlte Bild
+        und setzt den Stern selbst, wenn er noch fehlt.
 
         Der Knopf haengt damit nicht mehr daran, ob die Auswahl in der
         Bildleiste zustande gekommen ist. Die Kacheln liegen als eigene
@@ -14179,14 +16178,15 @@ class MainWindow(QtWidgets.QWidget):
         Voraussetzung fuer eine Funktion sein, die auch ohne sie
         eindeutig ist.
         """
-        kfs = self._keyframe_zeilen()
-        if not kfs:
-            return None
         row = self.list_widget.currentRow()
-        return row if row in kfs else kfs[0]
+        if (0 <= row < len(self.tiles)
+                and self.tiles[row].get('chk') is not None):
+            return row
+        kfs = self._keyframe_zeilen()
+        return kfs[0] if kfs else None
 
     def _update_kf_buttons(self):
-        """Gibt den Einstellknopf frei, sobald es ein Keyframe gibt."""
+        """Gibt den Einstellknopf frei, sobald ein Bild gewaehlt ist."""
         ziel = self._ziel_keyframe() if self.tiles else None
         passende_engine = (eng('kind') in ('ini', 'darktable', 'lightroom', 'rapidraw'))
         moeglich = (ziel is not None and passende_engine
@@ -14200,23 +16200,34 @@ class MainWindow(QtWidgets.QWidget):
                 "and RapidRAW."))
         elif ziel is None:
             self.btn_kf_edit.setToolTip(self._t(
-                "Noch kein Keyframe markiert. Dafür in der Bildleiste "
-                "bei einem Bild den Stern ★ "
-                "setzen - von dort werden die Einstellungen auf die "
-                "Nachbarbilder weitergetragen.",
-                "No keyframe marked yet. Click the star ★ on "
-                "an image in the gallery - the settings are carried from "
-                "there to the neighbouring frames."))
+                "Noch kein Bild gewählt. In der Bildleiste ein Bild "
+                "anklicken - es wird dann zum Keyframe, von dem die "
+                "Einstellungen auf die Nachbarbilder weitergetragen "
+                "werden.",
+                "No image selected yet. Click an image in the gallery - "
+                "it then becomes the keyframe from which the settings are "
+                "carried to the neighbouring frames."))
         else:
-            name = self.tiles[ziel].get('name', '?')
+            kachel = self.tiles[ziel]
+            name = kachel.get('name', '?')
+            # Fehlt der Stern noch, dann sagt der Knopf das vorher - sonst
+            # wundert man sich, dass sich die Bildleiste mitaendert.
+            chk = kachel.get('chk')
+            schon = chk is not None and chk.isChecked()
             self.btn_kf_edit.setToolTip(self._t(
-                f"Stellt {name} ein: Weißabgleich, Helligkeit, Kontrast, "
+                ("" if schon else
+                 f"Macht {name} zum Keyframe ★ und stellt es ein: ")
+                + (f"Stellt {name} ein: " if schon else "")
+                + "Weißabgleich, Helligkeit, Kontrast, "
                 "Sättigung, Schärfe und Entrauschen - ohne die Engine zu "
-                "öffnen.\n\nEin anderes Keyframe: dessen Kachel "
+                "öffnen.\n\nEin anderes Bild: dessen Kachel "
                 "anklicken oder doppelklicken.",
-                f"Edits {name}: white balance, brightness, contrast, "
+                ("" if schon else
+                 f"Makes {name} a keyframe ★ and edits it: ")
+                + (f"Edits {name}: " if schon else "")
+                + "white balance, brightness, contrast, "
                 "saturation, sharpening and denoising - without opening "
-                "the engine.\n\nFor a different keyframe: click or "
+                "the engine.\n\nFor a different image: click or "
                 "double-click its tile."))
 
     def _open_quick_dialog(self):
@@ -14289,6 +16300,16 @@ class MainWindow(QtWidgets.QWidget):
                 zusammen.setdefault(sec, {}).update(par)
             profil = zusammen
 
+        # Jetzt steht fest, dass der Dialog aufgeht: Ist das Bild noch
+        # kein Keyframe, wird es hier eines. Der Haken geht den normalen
+        # Weg, schreibt also die Bewertung in die Begleitdatei und zeigt
+        # das entwickelte Bild - genau wie ein Klick auf den Stern.
+        if not t['chk'].isChecked():
+            t['chk'].setChecked(True)
+            self._on_log("> " + self._t(
+                f"Bild {ziel + 1} ({t['name']}) ist jetzt ein Keyframe \u2605",
+                f"Image {ziel + 1} ({t['name']}) is now a keyframe \u2605"))
+
         # Die uebrigen Keyframes, damit man deren Einstellungen
         # uebernehmen kann.
         andere = []
@@ -14300,7 +16321,8 @@ class MainWindow(QtWidgets.QWidget):
                 continue
             sc = sidecar(os.path.join(self.target_dir, nachbar))
             if os.path.exists(sc):
-                andere.append((nachbar, sc))
+                # Die Nummer ist die, die unter der Kachel steht.
+                andere.append((i + 1, nachbar, sc))
         dlg = QuickLookDialog(self, t['name'], profil, lang=self.lang,
                               bild_pfad=bild, andere=andere,
                               cli_pfad=self.txt_art_path.text().strip(),
@@ -14592,6 +16614,7 @@ class MainWindow(QtWidgets.QWidget):
         self._on_ev_changed(self.slider_ev.value())
         self._update_filesize_estimate()
         self._tiff16_hinweis()
+        self._telegram_video_pruefen()
         if self._jpg_files or self._nef_files:
             self._recount_keyframes()
         else:
@@ -14632,6 +16655,10 @@ class MainWindow(QtWidgets.QWidget):
             self._on_log(self._t(f"purelapse@engine:~$ RESET - {dlg.deleted} Dateien gelöscht",
                                  f"purelapse@engine:~$ RESET - {dlg.deleted} files deleted"))
             self.cam_keyframes = None
+            self.horizont_grad = [0.0, 0.0]
+            self.hyper_anker = None
+            self.hyper_unschaerfe = 0
+            self.hyper_fest = 100
             self.lbl_cam_status.setText("Standard (Mitte)" if self.lang == 'de'
                                         else "Default (centred)")
             zustand_setzen(self.lbl_cam_status, "", 'art')
@@ -14692,6 +16719,11 @@ class MainWindow(QtWidgets.QWidget):
             self._ablauf_zeigen()
         self.roi_rel = None
         self.cam_keyframes = None
+        self.horizont_grad = [0.0, 0.0]
+        self.hyper_anker = None
+        self.hyper_unschaerfe = 0
+        self.hyper_fest = 100
+        self._hyper_status_setzen()
         self.lbl_cam_status.setText("Standard (Mitte)")
         zustand_setzen(self.lbl_cam_status, "", 'art')
         self.btn_roi.setText(self._tab(" [+] Messbereich (ROI) festlegen"))
@@ -14870,6 +16902,82 @@ class MainWindow(QtWidgets.QWidget):
                     return f
         return files[0]
 
+    def _hyper_status_setzen(self):
+        """Schild am Knopf, und die Stabilisierung sperren.
+
+        Beide verschieben die Bilder gegeneinander. Zusammen wuerden sie
+        sich bekaempfen: Die Stabilisierung glaettet langsame Bewegungen
+        weg, der Hyperlapse will genau diese Bewegung ausgleichen.
+        """
+        an = bool(self.hyper_anker)
+        if an:
+            text = self._t("Ankerpunkt gesetzt", "anchor set")
+            if self.hyper_fest < 100:
+                text += f" \u00b7 {self.hyper_fest} %"
+            if self.hyper_unschaerfe > 0:
+                text += self._t(f" \u00b7 Unsch\u00e4rfe {self.hyper_unschaerfe} %",
+                                f" \u00b7 blur {self.hyper_unschaerfe} %")
+        else:
+            text = self._t("Aus", "Off")
+        self.lbl_hyper_status.setText(text)
+        zustand_setzen(self.lbl_hyper_status, "aktiv" if an else "", 'art')
+        if an and self.chk_stab.isChecked():
+            self.chk_stab.setChecked(False)
+        self.chk_stab.setEnabled(not an)
+        self.chk_stab.setToolTip(self._t(
+            "Beim Hyperlapse nicht möglich: Beide verschieben die Bilder, "
+            "und die Stabilisierung würde genau die Bewegung wieder "
+            "glaetten, die der Ankerpunkt ausgleichen soll."
+            if an else "",
+            "Not available with Hyperlapse: both shift the frames, and "
+            "stabilisation would smooth away the very movement the anchor "
+            "is meant to compensate." if an else ""))
+
+    def _open_hyperlapse_dialog(self):
+        dateien = self._arbeitsdateien()
+        if not dateien:
+            QtWidgets.QMessageBox.warning(
+                self, self._t("Fehler", "Error"),
+                self._t("Bitte w\u00e4hle zuerst einen Ordner mit Bildern aus.",
+                        "Please choose a folder with images first."))
+            return
+        try:
+            dlg = HyperlapseDialog(self._referenzbild() or dateien[0],
+                                   self.hyper_anker, self.hyper_unschaerfe,
+                                   self.hyper_fest, self._videodateien(),
+                                   self, self.lang)
+        except (ValueError, cv2.error) as e:
+            QtWidgets.QMessageBox.warning(
+                self, self._t("Fehler", "Error"),
+                self._t("Das Bild konnte nicht geladen werden.\n\n",
+                        "The image could not be loaded.\n\n") + str(e))
+            return
+        if dlg.exec_() == QtWidgets.QDialog.Accepted:
+            self.hyper_anker = dlg.anker
+            self.hyper_unschaerfe = dlg.unschaerfe if dlg.anker else 0
+            self.hyper_fest = dlg.fest if dlg.anker else 100
+            self._hyper_status_setzen()
+            self.zusammenfassung()
+
+    def _horizont_text(self):
+        """Die Begradigung in einer Zeile - oder "" wenn es keine gibt.
+
+        Sind Start und Ende gleich, steht nur eine Zahl da. Unterscheiden
+        sie sich, wird dazwischen ueberblendet, und das soll man sehen.
+        """
+        anfang, ende = horizont_paar(getattr(self, 'horizont_grad', None))
+        if abs(anfang) < 0.05 and abs(ende) < 0.05:
+            return ""
+        wort = "Horizont" if self.lang == 'de' else "Horizon"
+
+        def zahl(g):
+            s = f"{g:+.1f}\u00b0"
+            return s.replace(".", ",") if self.lang == 'de' else s
+
+        if abs(anfang - ende) < 0.05:
+            return f"{wort} {zahl(anfang)}"
+        return f"{wort} {zahl(anfang)} \u2192 {zahl(ende)}"
+
     def _open_camera_path_dialog(self):
         files = self._arbeitsdateien()
         if not files:
@@ -14879,7 +16987,8 @@ class MainWindow(QtWidgets.QWidget):
             return
         try:
             dlg = CameraPathDialog(self._referenzbild() or files[0], self.cam_keyframes,
-                                   self, self.lang)
+                                   self, self.lang, grad=self.horizont_grad,
+                                   endbild=files[-1] if len(files) > 1 else None)
         except (ValueError, cv2.error) as e:
             QtWidgets.QMessageBox.warning(
                 self, "Fehler" if self.lang == 'de' else "Error",
@@ -14888,15 +16997,17 @@ class MainWindow(QtWidgets.QWidget):
             return
         if dlg.exec_() == QtWidgets.QDialog.Accepted:
             self.cam_keyframes = dlg.kf
+            self.horizont_grad = dlg.grad
             def r(values):
                 return [round(x, 3) for x in values]
+            schief = f"  ·  {self._horizont_text()}" if self._horizont_text() else ""
             if r(self.cam_keyframes['start']) == r(self.cam_keyframes['end']):
                 self.lbl_cam_status.setText(self._t("Statisch (Festgelegter 16:9 Crop)",
-                                                    "Static (fixed 16:9 crop)"))
+                                                    "Static (fixed 16:9 crop)") + schief)
                 zustand_setzen(self.lbl_cam_status, "fest", 'art')
             else:
                 self.lbl_cam_status.setText(self._t("Dynamisch (Start \u2192 Ende)",
-                                                    "Dynamic (start \u2192 end)"))
+                                                    "Dynamic (start \u2192 end)") + schief)
                 zustand_setzen(self.lbl_cam_status, "aktiv", 'art')
 
     def _select_roi(self):
@@ -15128,9 +17239,17 @@ class MainWindow(QtWidgets.QWidget):
             self._gaps_warn = False
         else:
             fehlend = sum(g[2] for g in gaps)
-            teile = [self._t(f"vor Bild {i}: {k} fehlt" if k == 1 else
-                             f"vor Bild {i}: {k} fehlen",
-                             f"before frame {i}: {k} missing") + f" ({d:.0f}s)"
+            # find_sequence_gaps zaehlt von null und meint mit dem Index das
+            # spaetere der beiden Bilder. In der Bildleiste wird ab eins
+            # gezaehlt, also ist das spaetere Bild i+1 und das fruehere i.
+            # Frueher stand hier "vor Bild {i}" mit dem rohen Index: Bei
+            # einer Luecke zwischen dem ersten und zweiten Bild las man
+            # "vor Bild 1", und davor gibt es nichts. Beide Nachbarn zu
+            # nennen laesst die Frage gar nicht erst aufkommen.
+            teile = [self._t(f"zwischen Bild {i} und {i + 1}: "
+                             + (f"{k} fehlt" if k == 1 else f"{k} fehlen"),
+                             f"between frame {i} and {i + 1}: {k} missing")
+                     + f" ({d:.0f}s)"
                      for i, d, k in gaps[:25]]
             liste = "; ".join(teile)
             if len(gaps) > 25:
@@ -16843,6 +18962,37 @@ class MainWindow(QtWidgets.QWidget):
         self._tiff16_merker = (dateien[0], masse)
         return masse
 
+    def _telegram_video_pruefen(self, *_):
+        """Der zweite Haken gilt nur, wenn es etwas zu schicken gibt.
+
+        Ohne die Fassung fuers Telefon gaebe es kein Video dafuer, und
+        ohne Token und Chat-ID niemanden, an den es gehen koennte. Dann
+        ist der Haken aus und sagt im Hinweistext, woran es liegt.
+        """
+        zug = telegram_laden()
+        hinterlegt = bool(zug.get('token')) and bool(zug.get('chat'))
+        an = self.chk_telefon.isChecked() and hinterlegt
+        self.chk_telegram_video.setEnabled(an)
+        if not self.chk_telefon.isChecked():
+            self.chk_telegram_video.setChecked(False)
+        if not hinterlegt:
+            self.chk_telegram_video.setChecked(False)
+        self.chk_telegram_video.setToolTip(self._t(
+            "Schickt die fertige Fassung fürs Telefon gleich in deinen "
+            "Telegram-Chat.\n\nTelegram nimmt von einem Bot höchstens "
+            f"{TELEGRAM_MAX_MB} MB an; ist das Video größer, bleibt es "
+            "im Ordner und das Protokoll sagt es."
+            if hinterlegt else
+            "Dafür müssen unter „Benachrichtigung (Telegram)“ ein "
+            "Bot-Token und eine Chat-ID hinterlegt sein.",
+            "Sends the finished phone version straight to your Telegram "
+            f"chat.\n\nTelegram accepts at most {TELEGRAM_MAX_MB} MB from a "
+            "bot; if the video is larger it stays in the folder and the log "
+            "says so."
+            if hinterlegt else
+            "This needs a bot token and a chat ID under “Notification "
+            "(Telegram)”."))
+
     def _tiff16_hinweis(self, *_):
         """
         Hinweis unter dem Schalter. Aus: wofuer er gut ist (meist nicht
@@ -16924,6 +19074,10 @@ class MainWindow(QtWidgets.QWidget):
             'width': width, 'res_name': res_name, 'res_idx': self.cmb_res.currentIndex(),
             'max_blur': max_blur, 'min_blur': min_blur,
             'cam_keyframes': self.cam_keyframes,
+            'horizont_grad': self.horizont_grad,
+            'hyper_anker': self.hyper_anker,
+            'hyper_unschaerfe': self.hyper_unschaerfe,
+            'hyper_fest': self.hyper_fest,
             'reverse_play': self.chk_reverse.isChecked(),
             'stabilize': self.chk_stab.isChecked(),
             'denoise': self.chk_denoise.isChecked(),
@@ -16943,6 +19097,8 @@ class MainWindow(QtWidgets.QWidget):
             'diag': self.chk_diag.isChecked(),
             'tiff16': self.chk_tiff16.isChecked(),
             'telefon': self.chk_telefon.isChecked(),
+            'telegram_video': (self.chk_telegram_video.isChecked()
+                               and self.chk_telefon.isChecked()),
             'out_dir_mode': self.cmb_export_dir.currentIndex(),
             'custom_out_dir': self.custom_out_dir,
             'versioning': self.cmb_versioning.currentIndex() == 0,
@@ -17081,7 +19237,9 @@ class MainWindow(QtWidgets.QWidget):
             'custom_out_dir': self.custom_out_dir,
             'versioning': self.cmb_versioning.currentIndex() == 0,
             'name_suffix': '_Original',
-            'cam_keyframes': None, 'diag': False,
+            'cam_keyframes': None, 'horizont_grad': [0.0, 0.0],
+            'hyper_anker': None, 'hyper_unschaerfe': 0,
+            'hyper_fest': 100, 'diag': False,
             'nacht_auslassen': sorted(self._nacht_auslassen()
                                       & {datei_stamm(f) for f in files}),
         }
@@ -17317,6 +19475,9 @@ class MainWindow(QtWidgets.QWidget):
     def _telegram_merken(self):
         telegram_speichern(self.chk_telegram.isChecked(),
                            self.txt_tg_token.text(), self.txt_tg_chat.text())
+        # Erst jetzt sind Token und Chat-ID hinterlegt - der zweite Haken
+        # beim Telefon darf also jetzt freigegeben werden.
+        self._telegram_video_pruefen()
 
     def _telegram_chat_ermitteln(self):
         self._telegram_merken()
@@ -17399,8 +19560,49 @@ class MainWindow(QtWidgets.QWidget):
         if len(self._log_eintraege) > 5000:
             del self._log_eintraege[:1000]
         self._log_schreiben(wann, msg)
+        self._protokoll_sichern(wann, msg)
         sb = self.txt_log.verticalScrollBar()
         sb.setValue(sb.maximum())
+
+    def _protokoll_sichern(self, wann, msg):
+        """Haengt eine Zeile an das Protokoll im Bilderordner.
+
+        Im Fenster steht das Protokoll nur, solange Purelapse laeuft.
+        Nach einem Lauf von einer halben Stunde will man aber noch
+        wissen, was passiert ist - und bei einem Fehler soll man es
+        weiterreichen koennen. Darum liegt es als Textdatei neben dem
+        Video, zu dem es gehoert.
+
+        Ein Fehler beim Schreiben bleibt folgenlos: Das Protokoll ist
+        eine Beigabe und kein Grund, einen Lauf zu stoeren.
+        """
+        ordner = getattr(self, 'target_dir', '')
+        if not ordner or not os.path.isdir(ordner):
+            return
+        try:
+            pfad = pl_datei(ordner, LAUF_PROTOKOLL, anlegen=True)
+            if (os.path.exists(pfad)
+                    and os.path.getsize(pfad) > LAUF_PROTOKOLL_MAX):
+                self._protokoll_kuerzen(pfad)
+            with open(pfad, "a", encoding="utf-8") as f:
+                for zeile in (str(msg).splitlines() or [""]):
+                    f.write(f"{wann:%d.%m. %H:%M:%S}  {zeile}\n")
+        except OSError:
+            pass
+
+    @staticmethod
+    def _protokoll_kuerzen(pfad):
+        """Behaelt die juengere Haelfte und sagt im Text, dass gekuerzt wurde."""
+        try:
+            with open(pfad, "r", encoding="utf-8", errors="replace") as f:
+                zeilen = f.readlines()
+        except OSError:
+            return
+        rest = zeilen[len(zeilen) // 2:]
+        with open(pfad, "w", encoding="utf-8") as f:
+            f.write(f"--- gekürzt am {datetime.datetime.now():%d.%m.%Y %H:%M}, "
+                    f"{len(zeilen) - len(rest)} ältere Zeilen entfernt ---\n")
+            f.writelines(rest)
 
     def _log_schreiben(self, wann, msg):
         zeilen = log_html(msg, wann, self._farben())
@@ -17700,6 +19902,7 @@ class MainWindow(QtWidgets.QWidget):
             'telemetry': self.chk_tel, 'astro': self.chk_astro,
             'hotpix': self.chk_hotpix, 'diag': self.chk_diag, 'tiff16': self.chk_tiff16,
             'telefon': self.chk_telefon,
+            'telegram_video': self.chk_telegram_video,
             'curve_wb': self.curve_toggles['wb'],
             'curve_ev': self.curve_toggles['ev'],
             'curve_interval': self.curve_toggles['interval'],

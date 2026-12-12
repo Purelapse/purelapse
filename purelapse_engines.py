@@ -3165,7 +3165,7 @@ ENGINE_STARTFEHLER = (
      "close it again - then pass 2 will run."),
     ("can't acquire database lock",
      "Eine Sperrdatei von darktable ist liegen geblieben, etwa nach einem "
-     "Absturz oder einem Flatpak-Update. Purelapse raeumt sie beim "
+     "Absturz oder einem Flatpak-Update. Purelapse räumt sie beim "
      "nächsten Lauf weg - starte Pass 2 einfach noch einmal.",
      "A darktable lock file was left behind, for instance after a crash "
      "or a Flatpak update. Purelapse clears it on the next run - simply "
@@ -3222,6 +3222,112 @@ def engine_erste_fehler(pfad, zeilen=3):
             if len(raus) >= zeilen:
                 break
     return "\n".join(raus)
+
+
+# Horizont begradigen: Mehr als das braucht niemand, und ein enger
+# Bereich macht den Schieberegler feinfuehlig. Bei 15 Grad schrumpft die
+# nutzbare Breite schon um rund ein Sechstel.
+HORIZONT_MAX_GRAD = 15.0
+
+
+def horizont_paar(wert):
+    """Der Begradigungswinkel als (Start, Ende), was immer gespeichert war.
+
+    Frueher war es eine einzelne Zahl fuer die ganze Serie. Gespeicherte
+    Einstellungen aus der Zeit sollen weiter gelten, deshalb wird eine
+    einzelne Zahl als "Start wie Ende" gelesen.
+    """
+    if wert is None:
+        return (0.0, 0.0)
+    if isinstance(wert, (list, tuple)):
+        if len(wert) >= 2:
+            return (float(wert[0]), float(wert[1]))
+        if len(wert) == 1:
+            return (float(wert[0]), float(wert[0]))
+        return (0.0, 0.0)
+    try:
+        return (float(wert), float(wert))
+    except (TypeError, ValueError):
+        return (0.0, 0.0)
+
+
+def horizont_halbbreite(mx, my, verhaeltnis, grad, breite, hoehe):
+    """
+    Groesste halbe Breite eines um 'grad' gedrehten Rahmens um (mx, my).
+
+    Gedreht wird nicht das Bild, sondern die Abtastung: Das fertige
+    Videobild bleibt waagerecht, sein Urbild im Quellbild ist ein
+    gedrehtes Rechteck. Dieses Rechteck muss ganz im Quellbild liegen,
+    sonst stehen schwarze Zipfel in den Ecken.
+
+    Die vier Ecken liegen bei (mx, my) +/- (A*c + B*s, A*s + B*c) mit
+    c = |cos|, s = |sin| und B = A / Verhaeltnis. Daraus folgt die
+    Schranke unmittelbar - keine Suche noetig.
+    """
+    c = abs(math.cos(math.radians(grad)))
+    s = abs(math.sin(math.radians(grad)))
+    waagerecht = min(float(mx), float(breite) - float(mx))
+    senkrecht = min(float(my), float(hoehe) - float(my))
+    if waagerecht <= 0 or senkrecht <= 0 or verhaeltnis <= 0:
+        return 0.0
+    return max(0.0, min(waagerecht / (c + s / verhaeltnis),
+                        senkrecht / (s + c / verhaeltnis)))
+
+
+def horizont_verlust(grad, verhaeltnis, breite, hoehe):
+    """Wie viel schmaler der groesste Ausschnitt durch die Drehung wird.
+
+    0.0 heisst: kein Verlust. 0.17 heisst: 17 Prozent schmaler. Angegeben
+    wird die Breite, nicht die Flaeche - das ist das, was man im Bild
+    sieht. Die Flaeche schrumpft ungefaehr doppelt so stark.
+    """
+    ohne = horizont_halbbreite(breite / 2.0, hoehe / 2.0, verhaeltnis, 0.0,
+                               breite, hoehe)
+    mit = horizont_halbbreite(breite / 2.0, hoehe / 2.0, verhaeltnis, grad,
+                              breite, hoehe)
+    if ohne <= 0:
+        return 0.0
+    return max(0.0, min(1.0, 1.0 - mit / ohne))
+
+
+def horizont_rahmen_anpassen(rechteck, grad, breite, hoehe):
+    """
+    Rueckt und schrumpft einen Rahmen, bis er auch gedreht im Bild bleibt.
+
+    'rechteck' ist (x, y, b, h) in Anteilen von 0 bis 1, wie in den
+    Kamera-Keyframes. Zurueck kommt dasselbe in Anteilen.
+
+    Zuerst wird nur verschoben: Liegt der Rahmen nah am Rand, reicht es
+    meist, ihn ein Stueck nach innen zu ruecken - dann bleibt er so gross
+    wie er war. Erst wenn auch das nicht genuegt, wird er kleiner, und
+    zwar um seine eigene Mitte.
+    """
+    x, y, b, h = (float(v) for v in rechteck)
+    if b <= 0 or h <= 0:
+        return (x, y, b, h)
+    pb, ph = float(breite), float(hoehe)
+    # in Bildpunkte
+    bx, by, bb, bh = x * pb, y * ph, b * pb, h * ph
+    halb_b, halb_h = bb / 2.0, bh / 2.0
+    c = abs(math.cos(math.radians(grad)))
+    s = abs(math.sin(math.radians(grad)))
+    # Halbe Ausdehnung des gedrehten Rahmens in x und y
+    aus_x = halb_b * c + halb_h * s
+    aus_y = halb_b * s + halb_h * c
+    schrumpf = 1.0
+    if 2 * aus_x > pb:
+        schrumpf = min(schrumpf, pb / (2 * aus_x))
+    if 2 * aus_y > ph:
+        schrumpf = min(schrumpf, ph / (2 * aus_y))
+    if schrumpf < 1.0:
+        halb_b *= schrumpf
+        halb_h *= schrumpf
+        aus_x *= schrumpf
+        aus_y *= schrumpf
+    mx = min(max(bx + bb / 2.0, aus_x), pb - aus_x)
+    my = min(max(by + bh / 2.0, aus_y), ph - aus_y)
+    return ((mx - halb_b) / pb, (my - halb_h) / ph,
+            halb_b * 2 / pb, halb_h * 2 / ph)
 
 
 def dt_sperren_loesen(ordner):

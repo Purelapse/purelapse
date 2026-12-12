@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
-import os  # fuer die Pfade der Pruefumgebung
 """Schnellvorschau und einrastende Bildleiste."""
-import os, sys, glob, time
+import io, os, sys, glob, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pruefstand"))
 from stand import *
 import cv2
@@ -50,8 +49,14 @@ for art in ("raw", "jpg"):
         print(f"   {art}: {n} Bilder in {dauer:.1f} s, Flackern {fl:.4f} EV")
     neu = set(os.listdir(o)) - vorher
     im_pl = set(os.listdir(pl(o))) if os.path.isdir(pl(o)) else set()
-    pruef(neu <= {"Purelapse"} and im_pl == {os.path.basename(x) for x in v} and not glob.glob(o + "/*.pp3"),
-          f"{art}: Schnellvorschau hinterlaesst weitere Dateien: {neu} / Purelapse: {im_pl}")
+    erlaubt = {os.path.basename(x) for x in v} | {pm.LAUF_PROTOKOLL}
+    pruef(neu <= {"Purelapse"} and im_pl <= erlaubt and not glob.glob(o + "/*.pp3"),
+          f"{art}: Schnellvorschau hinterlaesst weitere Dateien: {neu} / Purelapse: {im_pl - erlaubt}")
+    # Das Laufprotokoll darf dabei sein, aber nicht leer: Auch die
+    # Schnellvorschau soll hinterher nachlesbar sein.
+    prot = pm.pl_datei(o, pm.LAUF_PROTOKOLL)
+    pruef(os.path.exists(prot) and "Schnellvorschau" in io.open(prot, encoding="utf-8").read(),
+          f"{art}: die Schnellvorschau steht nicht im Laufprotokoll")
     f._start_schnell()
     pruef(len([x for x in videos(o) if "Schnellvorschau" in x]) == 1, f"{art}: zweiter Lauf legt eine weitere Datei an")
     pruef(f.btn_schnell.isEnabled() and f.btn_start.isEnabled(), "Knoepfe bleiben gesperrt")

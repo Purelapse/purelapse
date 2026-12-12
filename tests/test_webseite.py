@@ -12,6 +12,7 @@ haelt fest, was auf keiner Seite fehlen darf:
    dasteht.
 3. Kein zweiter Zaehler und keine fremden Zaehldienste.
 """
+import io
 import os
 import re
 import sys
@@ -110,6 +111,48 @@ if m:
         # Die Download-Verweise muessen dieselbe Version meinen
         pruef(f"/v{voll}/" in t,
               f"{seite}: die Download-Verweise zeigen nicht auf v{voll}")
+        # Und der Technik-Teil sagt, welche Fassung er beschreibt. Diese
+        # Zahl stand lange auf 2.42, waehrend der Text laengst weiter war.
+        k2 = re.search(r"(?:von|of) Purelapse ([0-9.]+):", t)
+        pruef(k2 is not None, f"{seite}: der Technik-Teil nennt keine Version")
+        if k2:
+            pruef(k2.group(1) == kurz,
+                  f"{seite}: der Technik-Teil beschreibt {k2.group(1)}, "
+                  f"aktuell ist {kurz}")
+
+print("=== 5. Alle Engines stehen auf der Karte ===")
+# Die Weltkarte liess Lightroom und RapidRAW aus - wer damit entwickelt,
+# fand sich in der Auswahl nicht wieder.
+karte = open(os.path.join(DOCS, "assets", "karte.js"), encoding='utf-8').read()
+for kuerzel in ("art", "rt", "dt", "lr", "rr", "jpg", "andere"):
+    pruef(f"{kuerzel}:" in karte, f"karte.js kennt die Engine {kuerzel} nicht")
+for seite, worte in (("index.html", ("ART", "RawTherapee", "darktable",
+                                     "Lightroom", "RapidRAW", "JPG", "Andere")),
+                     ("en.html", ("ART", "RawTherapee", "darktable",
+                                  "Lightroom", "RapidRAW", "JPG", "Other"))):
+    t = open(os.path.join(DOCS, seite), encoding='utf-8').read()
+    for w in worte:
+        pruef(f">{w}</span>" in t, f"{seite}: {w} fehlt in der Karte")
+    for kuerzel in ("art", "rt", "dt", "lr", "rr", "jpg", "andere"):
+        pruef(f'value="{kuerzel}"' in t,
+              f"{seite}: die Engine {kuerzel} laesst sich nicht auswaehlen")
+
+print("\n=== Aufrufe aus dem Programm ===")
+# Die Links im Info-Fenster tragen "?von=app", damit in der
+# Besuchszaehlung zu sehen ist, wie oft die Anleitung aus Purelapse
+# heraus geoeffnet wird. Kein Erkennungsmerkmal, fuer jeden gleich.
+quelle = io.open(os.path.join(WURZEL, "purelapse_main.py"),
+                 encoding="utf-8").read()
+info = quelle.split("def info_html")[1].split("\ndef ")[0]
+pruef('aus_app = "?von=app"' in info,
+      "die Links aus dem Programm sind nicht gekennzeichnet")
+for name in ("seite", "anleitung", "versionen"):
+    pruef(f"{name} = " in info and info.split(f"{name} = ")[1].split("\n")[0:3],
+          f"Link {name} fehlt")
+pruef(info.count("+ aus_app") == 3,
+      "nicht alle drei Links tragen die Kennzeichnung")
+pruef("uuid" not in info.lower() and "random" not in info.lower(),
+      "an den Links darf nichts haengen, woran sich jemand wiedererkennen laesst")
 
 print(f"\n{OK} Pruefungen bestanden, {FEHL} fehlgeschlagen")
 sys.exit(1 if FEHL else 0)

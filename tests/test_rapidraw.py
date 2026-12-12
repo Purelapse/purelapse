@@ -2,7 +2,7 @@
 """RapidRAW als Engine: .rrdata lesen/schreiben, Keyframes ueberblenden,
 Sterne, Suche, Pass 1 und Pass 2 mit "RapidRAW export" (Nachbau),
 Rueckfall ohne Verknuepfungen, Abbruch, zu alte Fassung, echte Vorschau."""
-import os, sys, shutil, time, json, glob, threading
+import os, sys, shutil, time, json, glob, threading, io
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pruefstand"))
 from stand import *
 import numpy as np, cv2
@@ -510,6 +510,57 @@ pruef("vorlage is None and eng('kind') == 'rapidraw'" in src,
 import purelapse_texte as tx
 pruef(pm.RR_HINWEIS_KURZ['de'] in tx.TRANSLATIONS, "Hinweistext ohne Uebersetzung")
 pruef("RapidRAW" in tx.TRANSLATIONS_TT_EN["TT_ENGINE"], "Tooltip nennt RapidRAW")
+
+
+print("\n=== Stillstand: die Meldung muss die Faelle trennen ===")
+# RapidRAW kann aus zwei ganz verschiedenen Gruenden stehen bleiben, und
+# die Meldung entscheidet, ob der Nutzer in die richtige Richtung sucht.
+# Frueher stand immer "Fassung zu alt" da - auch wenn schon 310 von 423
+# Bildern angekommen waren, was genau das ausschliesst.
+
+
+class _FalscherArbeiter:
+    lang = 'de'
+
+    def _t(self, de, en):
+        return de if self.lang == 'de' else en
+
+    _stillstand_text = pm.Worker._stillstand_text
+
+
+arbeiter = _FalscherArbeiter()
+leer = pm.RrStillstand(0, 423, [f"IMG_{i:04d}" for i in range(423)])
+text_leer = arbeiter._stillstand_text(leer)
+pruef("Fassung zu alt" in text_leer,
+      "ohne ein einziges Bild muss der Hinweis auf die Fassung kommen")
+pruef("von 423" not in text_leer,
+      "ohne Bilder braucht niemand eine Zaehlung")
+
+mitten = pm.RrStillstand(310, 423, ["20220507_183012", "20220507_183016",
+                                    "20220507_183020", "20220507_183024"])
+text = arbeiter._stillstand_text(mitten)
+pruef("Fassung" in text and "liegt es damit nicht" in text,
+      "mittendrin muss die Meldung die Fassung ausdruecklich ausschliessen")
+pruef("310 von 423" in text, "die Meldung nennt nicht, wie weit es kam")
+pruef("20220507_183012" in text,
+      "die Meldung nennt nicht das Bild, an dem es haengen blieb")
+pruef("und 1 weitere" in text,
+      "bei mehr als drei offenen Bildern fehlt der Zusatz")
+pruef("20220507_183024" not in text,
+      "es sollen hoechstens drei Namen dastehen, nicht alle")
+pruef("nächste Lauf setzt dort auf" in text,
+      "der Hinweis auf das Fortsetzen fehlt")
+arbeiter.lang = 'en'
+pruef("is therefore not the cause" in arbeiter._stillstand_text(mitten),
+      "die englische Meldung trennt die Faelle nicht")
+pruef("version is too old" in arbeiter._stillstand_text(leer),
+      "die englische Meldung ohne Bilder stimmt nicht")
+
+# Und die Ausnahme selbst muss die Zahlen ueberhaupt mitbringen.
+quelle_rr = io.open(os.path.join(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))), "purelapse_main.py"), encoding='utf-8').read()
+pruef("raise RrStillstand(len(verschoben), len(gesucht)," in quelle_rr,
+      "der Stillstand wird ohne Zahlen geworfen")
 
 print(f"\n{OK} Pruefungen bestanden, {FEHL} fehlgeschlagen")
 sys.exit(1 if FEHL else 0)

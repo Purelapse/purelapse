@@ -42,7 +42,8 @@
     monat: function (m) { var d = new Date(m + "-01T12:00:00"); return isNaN(d) ? m : d.toLocaleDateString("de-DE", { month: "short", year: "numeric" }); },
     mehr: function (n) { return n + " Pins an dieser Stelle"; }
   };
-  var FARBE = { art: "#f2a24b", rt: "#a99df9", dt: "#35b8a8", jpg: "#5b9cf6", andere: "#a2aaba" };
+  var FARBE = { art: "#f2a24b", rt: "#a99df9", dt: "#35b8a8", lr: "#e4737f",
+              rr: "#9ad14a", jpg: "#5b9cf6", andere: "#a2aaba" };
 
   var svg = sek.querySelector("svg.map"), gPins = sek.querySelector(".pins"), gWahl = sek.querySelector(".pick");
   var rahmen = sek.querySelector(".map-frame"), tip = sek.querySelector(".map-tip"), hinweis = sek.querySelector(".map-hint");

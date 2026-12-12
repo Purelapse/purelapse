@@ -13,7 +13,7 @@ import os, sys, ast, re
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 sys.path.insert(0, os.path.dirname(HIER))
-from umlaute import ERSATZ, ersetze
+from umlaute import ERSATZ, ersetze, anzeigetexte
 
 OK = FEHL = 0
 def pruef(b, t):
@@ -27,42 +27,11 @@ DATEIEN = ("purelapse_main.py", "purelapse_texte.py", "purelapse_engines.py",
 WORT = re.compile(r"[A-Za-zÄÖÜäöüß]+")
 
 
-def docstring_zeilen(baum):
-    """Zeilen, die zu einem Docstring gehoeren - die zaehlen nicht mit."""
-    raus = set()
-    for k in ast.walk(baum):
-        if isinstance(k, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef,
-                          ast.ClassDef)):
-            if ast.get_docstring(k) is not None and k.body:
-                e = k.body[0].value
-                for z in range(e.lineno, getattr(e, 'end_lineno', e.lineno) + 1):
-                    raus.add(z)
-    return raus
-
-
-def anzeigetexte(pfad):
-    """Alle Zeichenketten, die in der Oberflaeche landen koennen.
-
-    Mitgenommen wird, was wie ein Satz aussieht: mindestens ein
-    Leerzeichen und zehn Zeichen. Namen im Quelltext ("_thema_laeuft"),
-    Schluessel und Dateinamen haben keine Leerzeichen und fallen damit
-    heraus - genau richtig, denn die duerfen sich nicht aendern.
-    """
-    quelle = open(pfad, encoding='utf-8').read()
-    baum = ast.parse(quelle, pfad)
-    raus = docstring_zeilen(baum)
-    for k in ast.walk(baum):
-        if not (isinstance(k, ast.Constant) and isinstance(k.value, str)):
-            continue
-        if k.lineno in raus:
-            continue
-        s = k.value
-        if len(s) < 10 or ' ' not in s:
-            continue
-        if 'CREATE TABLE' in s or s.strip().upper().startswith(
-                ('SELECT ', 'INSERT ', 'UPDATE ', 'DELETE ')):
-            continue
-        yield k.lineno, s
+# Welche Zeichenketten in der Oberflaeche landen, entscheidet
+# anzeigetexte() in umlaute.py - dieselbe Stelle, aus der auch das
+# Werkzeug liest. Zwei getrennte Regelwerke hatten wir schon: Der
+# Wandler fasste die einwortige Beschriftung "Zuruecksetzen" nicht an,
+# und diese Reihe sah sie ebenso wenig.
 
 
 # ---------------------------------------------------------------- 1. Die Liste
@@ -99,13 +68,13 @@ for name in DATEIEN:
     pfad = os.path.join(WURZEL, name)
     if not os.path.exists(pfad):
         continue
-    for zeile, s in anzeigetexte(pfad):
+    for zeile, s, _k in anzeigetexte(pfad):
         gesamt += 1
         for w in WORT.findall(s):
             if w.lower() in ERSATZ:
                 gefunden.append((name, zeile, w, s.replace('\n', ' ')[:70]))
 
-pruef(gesamt > 400, f"Zu wenige Anzeigetexte gefunden ({gesamt}) - "
+pruef(gesamt > 2000, f"Zu wenige Anzeigetexte gefunden ({gesamt}) - "
                     "pruefe den Filter, sonst prueft diese Reihe nichts")
 pruef(not gefunden,
       f"{len(gefunden)} deutsche Anzeigetexte ohne Umlaut, z. B.: "
@@ -123,7 +92,7 @@ for name in DATEIEN:
     pfad = os.path.join(WURZEL, name)
     if not os.path.exists(pfad):
         continue
-    for zeile, s in anzeigetexte(pfad):
+    for zeile, s, _k in anzeigetexte(pfad):
         if re.search(r'[äöüß]', s):
             mit += 1
 pruef(mit > 300, f"Nur {mit} Anzeigetexte tragen Umlaute - der Filter "

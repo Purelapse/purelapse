@@ -429,6 +429,13 @@ Für JPG-Serien wird keine Engine benötigt.
 
 ## Installation (Windows)
 
+Purelapse entsteht unter Linux und wird dort auch täglich benutzt — die
+Windows-Fassung läuft mit, wird bei jeder Änderung automatisch geprüft und
+gebaut, steht aber naturgemäß etwas im Schatten. Neues erscheint zuerst
+unter Linux, und wo etwas hakt, meist zuerst hier. Wenn dir unter Windows
+etwas auffällt, melde es gern — gerade dort sind Rückmeldungen wertvoll,
+weil ich selbst weniger darin unterwegs bin.
+
 1. Unter [Releases](https://github.com/purelapse/purelapse/releases) die Datei
    `Purelapse-…-windows-x64.exe` herunterladen (Windows 10/11, 64 Bit). Sie
    enthält Python, Qt, OpenCV, rawpy und FFmpeg; eine Installation ist nicht

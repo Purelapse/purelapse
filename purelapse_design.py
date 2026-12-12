@@ -750,7 +750,7 @@ def build_stylesheet(t):
     QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
     QScrollArea {{ background: transparent; border: none; }}
     QSplitter::handle {{ background: {t['border']}; }}
-    /* Der waagerechte Griff zwischen Arbeitsflaeche und unterem Block
+    /* Der waagerechte Griff zwischen Arbeitsfläche und unterem Block
        muss als Griff zu erkennen sein: eine Linie, die unter dem Zeiger
        die Akzentfarbe annimmt. */
     QSplitter#hochteiler::handle:vertical {{ background: {t['border2']};
@@ -758,7 +758,7 @@ def build_stylesheet(t):
                                              border-radius: 1px; }}
     QSplitter#hochteiler::handle:vertical:hover {{ background: {t['accent']}; }}
     /* Zweitrangig, aber wichtig: Rahmen und Schrift in der Akzentfarbe,
-       ohne Fuellung - der Hauptknopf bleibt der einzige volle Farbfleck. */
+       ohne Füllung - der Hauptknopf bleibt der einzige volle Farbfleck. */
     QPushButton#zweitrang {{ background: transparent; color: {t['accent']};
                              border: 1px solid {t['accent']}; }}
     QPushButton#zweitrang:hover {{ background: {t['hover']}; }}

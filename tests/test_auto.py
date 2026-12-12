@@ -269,6 +269,17 @@ pruef("self._vorschau_zeichnen()" in ue, "nach dem Uebernehmen fehlt das Bild")
 pruef("andere=andere" in src, "dem Dialog werden keine anderen Keyframes gegeben")
 pruef("if i == ziel" in src, "das eigene Bild steht mit in der Liste")
 pruef("os.path.exists(sc)" in src, "Keyframes ohne Profil landen in der Liste")
+# Die Dateinamen aus der Kamera unterscheiden sich oft erst in den
+# letzten Ziffern. Ohne die Bildnummer findet man den Keyframe in der
+# Bildleiste nicht wieder.
+pruef("andere.append((i + 1, nachbar, sc))" in src,
+      "die Bildnummer wird nicht mitgegeben")
+pruef("for nummer, name, _pfad in self._andere" in dlg,
+      "die Auswahlliste liest die Nummer nicht")
+pruef('addItem(f"{nummer} \u00b7 {name}")' in dlg,
+      "die Nummer steht nicht vor dem Dateinamen")
+pruef("nummer, name, pfad = self._andere[idx - 1]" in ue,
+      "beim Uebernehmen wird die Nummer nicht ausgepackt")
 
 print("=== 11. Keyframe-Marken im Diagramm ===")
 pruef("def _kf_linie" in src, "keine eigene Methode für die Marke")
