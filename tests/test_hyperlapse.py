@@ -325,23 +325,148 @@ pruef(abs(-mit_d[-1][0] - wahr_d) < abs(-ohne_d[-1][0] - wahr_d),
 print("\n4d) Die Teile der Driftkorrektur einzeln")
 # Ohne Marken bleibt alles, wie es war - das ist der aeusserste Rueckfall.
 roh = [[-float(i), -0.5 * i, 0.0] for i in range(50)]
-gleich, gr = pm.spur_abgleichen([list(z) for z in roh], [], 1.0)
-pruef(gleich == roh and gr == 0.0,
+gleich, gr, info = pm.spur_abgleichen([list(z) for z in roh], [], 1.0)
+pruef(gleich == roh and gr == 0.0 and info == {},
       "ohne Marken darf die Spur nicht angefasst werden")
 
-# Eine Marke bei 20: dort muss die Spur genau durchgehen.
-korr, gr = pm.spur_abgleichen([list(z) for z in roh], [(20, (24.0, 10.0))], 1.0)
-pruef(abs(-korr[20][0] - 24.0) < 1e-6,
+# Eine Marke bei 20, mit einer Berichtigung, die langsam genug ist
+# (0,3 px auf 20 Bilder = 0,015 je Bild, unter dem erlaubten Tempo):
+# dort muss die Spur genau durchgehen.
+korr, gr, _i = pm.spur_abgleichen([list(z) for z in roh],
+                                  [(20, (20.3, 10.0))], 1.0)
+pruef(abs(-korr[20][0] - 20.3) < 1e-6,
       f"an der Marke muss die Spur sitzen: {-korr[20][0]}")
 pruef(abs(-korr[0][0]) < 1e-6, "vor der ersten Marke darf nichts verschoben sein")
 # Dazwischen geradlinig, also auf halbem Weg die halbe Berichtigung.
-pruef(abs(-korr[10][0] - 12.0) < 1e-6,
+pruef(abs(-korr[10][0] - 10.15) < 1e-6,
       f"zwischen den Marken muss geradlinig verteilt werden: {-korr[10][0]}")
 # Nach der letzten Marke wird die Berichtigung gehalten, nicht
 # zurueckgenommen - sonst liefe die Spur wieder weg.
-pruef(abs((-korr[49][0]) - (49.0 + 4.0)) < 1e-6,
+pruef(abs((-korr[49][0]) - (49.0 + 0.3)) < 1e-6,
       f"nach der letzten Marke muss die Berichtigung bleiben: {-korr[49][0]}")
-pruef(abs(gr - 4.0) < 1e-6, f"groesste Berichtigung falsch gemeldet: {gr}")
+pruef(abs(gr - 0.3) < 1e-6, f"groesste Berichtigung falsch gemeldet: {gr}")
+# Eine Marke, die weiter weg liegt, als die Korrektur wandern darf,
+# wird nicht verweigert - sie wird nur langsam angefahren.
+weit, gr_w, i_w = pm.spur_abgleichen([list(z) for z in roh],
+                                     [(20, (40.0, 10.0))], 1.0)
+pruef(i_w['gebremst_bilder'] > 0, "eine zu schnelle Korrektur muss bremsen")
+pruef(gr_w < 20.0 and gr_w > 0.0,
+      f"gebremst heisst weder null noch voll: {gr_w:.2f}")
+# Die Spur selbst wandert um 1,0 je Bild; uebrig bleibt der Schritt
+# der Korrektur, und nur der wird gebremst.
+schritte = [abs(weit[i + 1][0] - weit[i][0] + 1.0) for i in range(49)]
+pruef(max(schritte) <= pm.HYPERLAPSE_KORR_TEMPO + 1e-9,
+      f"die Bremse haelt das Tempo nicht ein: {max(schritte):.4f}")
+
+print("\n4d2) Die Korrektur wird geglaettet, nicht durchgezwungen")
+# Frueher ging die Spur genau durch jede Messung. Das klingt richtig,
+# ist es aber nicht: Widersprachen sich zwei benachbarte Marken, wurde
+# die ganze Differenz in fuenfzehn Bilder gekippt. In einem echten
+# Video war das ein Rutschen von 4,6 Bildpunkten in einer halben
+# Sekunde - genau der Ruck, den die Korrektur vermeiden soll.
+leer, aus0 = pm.korrektur_glaetten([])
+pruef(leer == [] and aus0 == 0.0, "eine leere Liste muss leer bleiben")
+eins, aus1 = pm.korrektur_glaetten([(3.0, 4.0)])
+pruef(eins == [(3.0, 4.0)] and aus1 == 0.0,
+      f"eine einzelne Marke hat keine Nachbarn, die sie ueberstimmen: {eins}")
+
+# Eine Marke, die danebenliegt, wird von ihren Nachbarn ueberstimmt.
+reihe = [(0.0, 0.0)] * 20
+reihe[10] = (4.6, 0.0)
+glatt, ausreisser = pm.korrektur_glaetten(reihe)
+pruef(abs(ausreisser - 4.6) < 1e-6,
+      f"der Ausreisser muss gemeldet werden: {ausreisser}")
+pruef(max(abs(x) for x, _y in glatt) < 0.05,
+      f"der Ausreisser steht noch in der Korrektur: "
+      f"{max(abs(x) for x, _y in glatt):.3f}")
+
+# Eine echte Stufe ist kein Ausreisser - sie bleibt, wird aber weich.
+stufe = [(0.0, 0.0)] * 10 + [(4.6, 0.0)] * 10
+glatt2, aus2 = pm.korrektur_glaetten(stufe)
+pruef(aus2 < 0.01, f"eine Stufe ist kein Ausreisser: {aus2}")
+pruef(abs(glatt2[0][0]) < 0.1 and abs(glatt2[-1][0] - 4.6) < 0.1,
+      f"die Stufe muss erhalten bleiben: {glatt2[0][0]:.2f} .. {glatt2[-1][0]:.2f}")
+ecken = max(abs(glatt2[i + 1][0] - glatt2[i][0]) for i in range(19))
+pruef(ecken < 1.9,
+      f"die Stufe wurde nicht weich genug: groesster Schritt {ecken:.2f}")
+# Langsames Wandern bleibt unangetastet - das ist die echte Drift.
+drift = [(0.05 * i, 0.0) for i in range(40)]
+glatt3, aus3 = pm.korrektur_glaetten(drift)
+pruef(max(abs(a - b[0]) for (a, _), b in zip(glatt3[5:-5], drift[5:-5])) < 0.01,
+      "gleichmaessige Drift darf die Glaettung nicht verbiegen")
+
+print("\n4d3) Die Bremse")
+gerade = [(0.01 * i, 0.0) for i in range(100)]
+ohne, g0, n0 = pm.korrektur_bremsen(gerade)
+pruef(n0 == 0 and g0 == 0.0 and max(abs(a - b[0]) for (a, _), b
+                                    in zip(ohne, gerade)) < 1e-9,
+      "was langsam genug ist, darf die Bremse nicht anfassen")
+sprung = [(0.0, 0.0)] * 5 + [(5.0, 0.0)] * 95
+mit, g1, n1 = pm.korrektur_bremsen(sprung)
+pruef(n1 > 0 and g1 > pm.HYPERLAPSE_KORR_TEMPO,
+      f"der Sprung muss gebremst werden: {n1} Bilder, {g1:.2f} px")
+pruef(max(abs(mit[i + 1][0] - mit[i][0]) for i in range(99))
+      <= pm.HYPERLAPSE_KORR_TEMPO + 1e-9,
+      "nach dem Bremsen darf kein Schritt mehr ueber dem Tempo liegen")
+pruef(mit[-1][0] > 1.0, f"die Bremse darf nicht ganz abwuergen: {mit[-1][0]:.2f}")
+# Schraeg heisst schraeg: Gebremst wird die Laenge des Schrittes, nicht
+# jede Achse fuer sich - sonst bekaeme die Korrektur unterwegs eine
+# andere Richtung als am Ziel.
+schraeg = [(0.0, 0.0)] + [(3.0, 4.0)] * 99
+sm, _g, _n = pm.korrektur_bremsen(schraeg)
+pruef(abs(sm[1][0] * 4.0 - sm[1][1] * 3.0) < 1e-9,
+      f"die Richtung stimmt nach dem Bremsen nicht: {sm[1]}")
+pruef(abs(math.hypot(*sm[1]) - pm.HYPERLAPSE_KORR_TEMPO) < 1e-9,
+      f"die Schrittlaenge stimmt nicht: {math.hypot(*sm[1]):.4f}")
+# Mit ausgeschalteter Bremse bleibt alles, wie es war.
+roh_b, g2, n2 = pm.korrektur_bremsen(sprung, tempo=0)
+pruef(roh_b == sprung and g2 == 0.0 and n2 == 0,
+      "ohne Tempogrenze darf nichts gebremst werden")
+
+print("\n4d4) Zusammen: der Fall aus dem echten Video")
+# 1440 Bilder, echte Drift 0,013 px je Bild, und ab Bild 600 messen die
+# Marken ploetzlich 4,6 Bildpunkte mehr. Frueher rutschte das Bild
+# deshalb in einem Fuenfzehntel-Stueck um 4,6 px; jetzt nicht mehr.
+n_e = 1440
+roh_e = [[-0.013 * i, 0.0, 0.0] for i in range(n_e)]
+marken_e = [(i, (0.013 * i + (4.6 if i >= 600 else 0.0), 0.0))
+            for i in range(15, n_e, 15)]
+
+
+def korrtempo(spur):
+    k = [spur[i][0] - roh_e[i][0] for i in range(n_e)]
+    return max(abs(k[i + 1] - k[i]) for i in range(n_e - 1))
+
+
+echt_g, echt_b = pm.korrektur_glaetten, pm.korrektur_bremsen
+try:
+    pm.korrektur_glaetten = lambda w, **k: (list(w), 0.0)
+    pm.korrektur_bremsen = lambda f, **k: (list(f), 0.0, 0)
+    frueher, _g, _i = pm.spur_abgleichen([list(z) for z in roh_e], marken_e, 1.0)
+finally:
+    pm.korrektur_glaetten, pm.korrektur_bremsen = echt_g, echt_b
+jetzt, _g, info_e = pm.spur_abgleichen([list(z) for z in roh_e], marken_e, 1.0)
+t_frueher, t_jetzt = korrtempo(frueher), korrtempo(jetzt)
+print(f"   Tempo der Korrektur: frueher {t_frueher:.4f}, jetzt {t_jetzt:.4f} "
+      f"px/Bild ({t_frueher / max(t_jetzt, 1e-9):.0f}-mal langsamer)")
+pruef(t_jetzt <= pm.HYPERLAPSE_KORR_TEMPO + 1e-9,
+      f"die Korrektur wandert noch zu schnell: {t_jetzt:.4f} px/Bild")
+pruef(t_frueher > t_jetzt * 5,
+      f"es ist nicht besser geworden: {t_frueher:.4f} gegen {t_jetzt:.4f}")
+# Angekommen sein muss sie trotzdem.
+pruef(abs(-jetzt[-1][0] - (0.013 * (n_e - 1) + 4.6)) < 0.2,
+      f"die Korrektur kommt nicht mehr an: {-jetzt[-1][0]:.2f}")
+pruef(info_e['gebremst_bilder'] > 0 and info_e['gebremst_faktor'] > 1,
+      f"die Bremse haette hier greifen muessen: {info_e}")
+
+# Und eine einzelne Fehlmessung faellt jetzt ganz heraus.
+marken_a = [(i, (0.013 * i + (4.6 if i == 600 else 0.0), 0.0))
+            for i in range(15, n_e, 15)]
+aus_s, _g, info_a = pm.spur_abgleichen([list(z) for z in roh_e], marken_a, 1.0)
+pruef(korrtempo(aus_s) < 0.001,
+      f"die einzelne Fehlmessung wirkt noch: {korrtempo(aus_s):.4f} px/Bild")
+pruef(abs(info_a['ausreisser'] - 4.6) < 0.01,
+      f"der Ausreisser wird nicht gemeldet: {info_a}")
 
 # Streuen die Punkte, ist etwas anderes gefunden worden - dann nichts.
 bild_a = (np.random.RandomState(1).rand(200, 200) * 255).astype(np.uint8)
@@ -1021,6 +1146,26 @@ pruef("self.roi.sigRegionChanged.connect(self._oval_gezogen)" in quelle,
       "beim Ziehen des Ovals muss die Vorschau mitgehen")
 pruef("self.roi.setVisible(False)" in quelle and "self.roi.setVisible(True)" in quelle,
       "das Oval wird waehrend der Schleife nicht ausgeblendet")
+
+print("\n8a2) Was unter den Reglern steht")
+# Unter dem Festigkeitsregler stand ein erklaerender Satz, unter dem
+# Weichzeichner nur eine Zahl. Eine Zahl allein sagt nicht, was sie
+# bewirkt - und gerade bei diesem Regler ist das nicht zu erraten.
+quelle_r = io.open(os.path.join(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))), "purelapse_main.py"),
+    encoding="utf-8").read()
+kern_r = quelle_r.split("def _beschriften")[1].split("\n    def ")[0]
+for marke, was in (("lbl_fest", "Festigkeit"), ("lbl_weich", "Weichzeichner")):
+    stellen = kern_r.count(f"self.{marke}.setText(")
+    pruef(stellen >= 3,
+          f"der {was}-Regler erklaert sich nicht in allen Lagen: {stellen}")
+pruef('f"{self.unschaerfe} %")' not in kern_r,
+      "unter dem Weichzeichner steht noch die nackte Zahl")
+for stueck in ("außerhalb des Ovals", "je weiter vom Oval entfernt",
+               "outside the oval", "the further from the oval"):
+    pruef(stueck in kern_r, f"der Hinweis '{stueck}' fehlt")
+pruef("self.lbl_weich.setWordWrap(True)" in quelle_r,
+      "der laengere Hinweis braucht einen Umbruch, sonst sprengt er das Fenster")
 
 print("\n8b) Das Ziehen darf nicht haken")
 # Die volle Unschaerfe ueber das Vorschaubild dauert laenger, als bis zur

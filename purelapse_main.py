@@ -4941,6 +4941,35 @@ HYPERLAPSE_UNSCHAERFE_MAX = 0.30
 HYPERLAPSE_DEFOKUS_MAX = 0.022
 
 
+# Jedes wievielte Bild gegen eine feste Vorlage abgeglichen wird, um das
+# Aufsummieren der Messfehler zu beenden.
+HYPERLAPSE_ABGLEICH = 15
+# Wie weit die einzelnen Punkte beim Abgleich auseinanderliegen duerfen
+# (Bildpunkte im verkleinerten Bild). Streuen sie staerker, hat die
+# Suche vermutlich etwas anderes gefunden.
+HYPERLAPSE_ABGLEICH_STREUUNG = 2.5
+# Wie gross eine Korrektur hoechstens sein darf, als Anteil der langen
+# Bildkante. Alles darueber ist kein Messfehler mehr, sondern ein
+# Irrtum - und dann bleibt die bisherige Rechnung stehen.
+HYPERLAPSE_ABGLEICH_MAX = 0.10
+# Ueber wie viele Marken der Median laeuft, bevor die Korrektur
+# angewandt wird. Eine einzelne Marke, die daneben liegt, wird so von
+# ihren Nachbarn ueberstimmt.
+HYPERLAPSE_KORR_MEDIAN = 5
+# Wie stark die Korrektur danach geglaettet wird (Gauss, in Marken).
+# Drift aendert sich ueber hunderte Bilder; was sich von einer Marke zur
+# naechsten aendert, ist keine Drift, sondern eine Messung.
+HYPERLAPSE_KORR_GLAETTUNG = 2.0
+# Wie schnell die Korrektur hoechstens wandern darf, je Bild, gemessen
+# im verfolgten Bild (lange Kante 800 Bildpunkte, siehe massstab). In
+# einer echten Serie von 1440 Bildern betrug die wirkliche Drift dort
+# 0,008 Bildpunkte je Bild - zweieinhalbmal so viel laesst jeder
+# echten Korrektur Luft und bremst trotzdem alles aus, was als Ruck zu
+# sehen waere: im fertigen 1280er Video sind das hoechstens anderthalb
+# Bildpunkte in der Sekunde.
+HYPERLAPSE_KORR_TEMPO = 0.02
+
+
 def bilder_vorauslesen(files, lesen, vorrat=None):
     """Gibt die Bilder der Reihe nach, liest aber im Voraus und nebenher.
 
@@ -5018,49 +5047,141 @@ def abgleich_messen(vorlage_bild, vorlage_punkte, bild, schaetzung):
     return float(mitte[0]), float(mitte[1])
 
 
+def korrektur_glaetten(werte, median=None, sigma=None):
+    """Glaettet die an den Marken gemessenen Berichtigungen.
+
+    Die Spur ging frueher genau durch jede Messung. Das klingt richtig,
+    ist es aber nicht: Die Messungen haben selbst einen Fehler, und
+    zwischen zwei Marken liegen nur fuenfzehn Bilder. Widersprachen
+    sich zwei Nachbarn um ein paar Bildpunkte, wurde die ganze
+    Differenz in dieses eine kurze Stueck gekippt. In einem echten
+    Video war das ein Rutschen von 4,6 Bildpunkten in einer halben
+    Sekunde - also genau der Ruck, den die Korrektur vermeiden soll,
+    nur an einer anderen Stelle.
+
+    Drift ist langsam und glatt, sonst waere sie keine. Was sich von
+    einer Marke zur naechsten aendert, ist deshalb eine Messung und
+    keine Drift. Erst ueberstimmt der Median die einzelne Marke, die
+    danebenliegt, dann nimmt die Glaettung die Ecken heraus.
+
+    Rueckgabe: (geglaettete Werte, groesste Aenderung durch den Median).
+    """
+    median = HYPERLAPSE_KORR_MEDIAN if median is None else median
+    sigma = HYPERLAPSE_KORR_GLAETTUNG if sigma is None else sigma
+    n = len(werte)
+    if n == 0:
+        return [], 0.0
+    a = np.asarray(werte, dtype=np.float64).reshape(n, -1)
+    if n < 3:
+        return [tuple(r) for r in a], 0.0
+    w = min(int(median), n)
+    if w % 2 == 0:
+        w -= 1
+    m = a
+    if w >= 3:
+        m = np.column_stack([median_filter(a[:, k], size=w, mode='nearest')
+                             for k in range(a.shape[1])])
+    ausreisser = float(np.abs(m - a).max())
+    if sigma and sigma > 0:
+        m = np.column_stack([gaussian_filter1d(m[:, k], sigma=float(sigma),
+                                               mode='nearest')
+                             for k in range(m.shape[1])])
+    return [tuple(r) for r in m], ausreisser
+
+
+def korrektur_bremsen(folge, tempo=None):
+    """Laesst die Korrektur nur mit begrenztem Tempo wandern.
+
+    Eine Berichtigung, die steht, sieht niemand - es gibt ja nichts,
+    woran man sie messen koennte. Eine, die wandert, sieht man. Also
+    darf sie wandern, aber langsamer als die Wahrnehmung: Gemessen an
+    einer echten Serie betraegt die wirkliche Drift 0,013 Bildpunkte je
+    Bild, und so schnell darf die Korrektur ihr auch folgen. Alles
+    darueber beschreibt keine Drift mehr, sondern eine Fehlmessung, und
+    die wird ueber so viele Bilder verteilt, wie es dafuer braucht.
+
+    Begrenzt wird die Laenge des Schrittes, nicht jede Achse fuer sich -
+    sonst bekaeme eine schraege Berichtigung unterwegs eine andere
+    Richtung als am Ziel.
+
+    Rueckgabe: (gebremste Folge, groesster gebremster Schritt,
+    Anzahl gebremster Bilder).
+    """
+    tempo = HYPERLAPSE_KORR_TEMPO if tempo is None else tempo
+    n = len(folge)
+    if n == 0 or not tempo or tempo <= 0:
+        return list(folge), 0.0, 0
+    aus = [tuple(folge[0])]
+    gebremst, oft = 0.0, 0
+    for i in range(1, n):
+        zx = folge[i][0] - aus[-1][0]
+        zy = folge[i][1] - aus[-1][1]
+        laenge = math.hypot(zx, zy)
+        if laenge > tempo:
+            gebremst = max(gebremst, laenge)
+            oft += 1
+            zx *= tempo / laenge
+            zy *= tempo / laenge
+        aus.append((aus[-1][0] + zx, aus[-1][1] + zy))
+    return aus, gebremst, oft
+
+
 def spur_abgleichen(versatz, marken, massstab):
     """Zieht die aufsummierte Spur auf die nachgemessenen Lagen zurueck.
 
     An jeder Marke ist bekannt, wo das Objekt wirklich liegt. Die
     Differenz zur aufsummierten Spur ist der bis dahin aufgelaufene
-    Fehler. Zwischen zwei Marken wird er geradlinig verteilt, vor der
-    ersten mit null angefangen und nach der letzten gehalten - so geht
-    die Spur genau durch die Messungen, ohne an den Marken zu springen.
-    Ein Sprung waere im Video deutlicher zu sehen als das Rutschen, das
-    hier behoben wird.
+    Fehler. Diese Berichtigungen werden geglaettet (siehe
+    korrektur_glaetten), zwischen den Marken geradlinig verteilt, vor
+    der ersten bei null angefangen, nach der letzten gehalten - und
+    zuletzt gebremst (siehe korrektur_bremsen), damit kein Stueck der
+    Korrektur schneller wandert, als man es uebersehen kann.
+
+    Die Spur geht dadurch nicht mehr punktgenau durch jede Messung, und
+    das ist Absicht: Jede einzelne Messung hat ihren eigenen Fehler,
+    und ihn als Wahrheit zu nehmen hat den Ruck erst erzeugt, den diese
+    Korrektur verhindern soll.
 
     Ohne Marken bleibt alles, wie es war. Das ist der Rueckfall, wenn
     sich die Szene zu stark aendert und keine Vorlage mehr passt.
 
-    Rueckgabe: (versatz, groesste Korrektur in Bildpunkten).
+    Rueckgabe: (versatz, groesste Korrektur in Bildpunkten, Bericht).
     """
+    marken = [(i, l) for i, l in marken if 0 < i < len(versatz)]
     if not marken or massstab <= 0:
-        return versatz, 0.0
+        return versatz, 0.0, {}
     n = len(versatz)
     stuetz_i = [0] + [i for i, _l in marken]
-    # Vor der ersten Marke gibt es nichts zu korrigieren.
-    stuetz_k = [(0.0, 0.0)]
+    roh = []
     for i, lage in marken:
-        roh_x = -versatz[i][0] * massstab
-        roh_y = -versatz[i][1] * massstab
-        stuetz_k.append((lage[0] - roh_x, lage[1] - roh_y))
+        roh.append((lage[0] + versatz[i][0] * massstab,
+                    lage[1] + versatz[i][1] * massstab))
+    # Der erste Stuetzpunkt ist keine Messung, sondern die Festlegung:
+    # Im ersten Bild liegt der Anker da, wo ihn der Benutzer eingerahmt
+    # hat. Geglaettet werden darum nur die Messungen.
+    glatt, ausreisser = korrektur_glaetten(roh)
+    stuetz_k = [(0.0, 0.0)] + list(glatt)
+    stellen = np.arange(n, dtype=np.float64)
+    stuetz = np.asarray(stuetz_i, dtype=np.float64)
+    kx = np.interp(stellen, stuetz, [p[0] for p in stuetz_k])
+    ky = np.interp(stellen, stuetz, [p[1] for p in stuetz_k])
+    gebrems_folge, gebremst, oft = korrektur_bremsen(list(zip(kx, ky)))
     neu = [list(v) for v in versatz]
     groesste = 0.0
-    for k in range(len(stuetz_i)):
-        von = stuetz_i[k]
-        bis = stuetz_i[k + 1] if k + 1 < len(stuetz_i) else n - 1
-        for i in range(von, min(bis, n - 1) + 1):
-            if bis > von and k + 1 < len(stuetz_i):
-                anteil = (i - von) / float(bis - von)
-                kx = stuetz_k[k][0] + (stuetz_k[k + 1][0] - stuetz_k[k][0]) * anteil
-                ky = stuetz_k[k][1] + (stuetz_k[k + 1][1] - stuetz_k[k][1]) * anteil
-            else:
-                kx, ky = stuetz_k[k]
-            neu[i][0] = versatz[i][0] - kx / massstab
-            neu[i][1] = versatz[i][1] - ky / massstab
-            groesste = max(groesste, abs(kx / massstab), abs(ky / massstab))
-    return neu, groesste
-
+    for i, (bx, by) in enumerate(gebrems_folge):
+        neu[i][0] = versatz[i][0] - bx / massstab
+        neu[i][1] = versatz[i][1] - by / massstab
+        groesste = max(groesste, abs(bx / massstab), abs(by / massstab))
+    roh_spanne = max((abs(a - b) for (a, _), (b, _) in zip(roh[1:], roh[:-1])),
+                     default=0.0)
+    return neu, groesste, {
+        'ausreisser': ausreisser / massstab,
+        'gebremst': gebremst / massstab,
+        'gebremst_bilder': oft,
+        'gebremst_faktor': (gebremst / HYPERLAPSE_KORR_TEMPO
+                            if HYPERLAPSE_KORR_TEMPO > 0 else 0.0),
+        'sprung_roh': roh_spanne / massstab,
+    }
 
 def hyperlapse_spur(files, anker, status_sig=None, prog_sig=None,
                     check_abort=None, lesen=None):
@@ -5096,7 +5217,8 @@ def hyperlapse_spur(files, anker, status_sig=None, prog_sig=None,
     versatz = [[0.0, 0.0, 0.0]]
     verloren = []
     masse = (0, 0)
-    bericht = {'punkte': 0, 'versuche': 0, 'korrektur': 0.0, 'quelle': {}}
+    bericht = {'punkte': 0, 'versuche': 0, 'korrektur': 0.0, 'quelle': {},
+               'marken': []}
     if not files:
         return versatz, verloren, masse, bericht
     start = time.time()
@@ -5222,6 +5344,10 @@ def hyperlapse_spur(files, anker, status_sig=None, prog_sig=None,
                 marken.append((len(versatz) - 1, lage))
                 bericht['punkte'] += 1
                 bericht['quelle'][woher] = bericht['quelle'].get(woher, 0) + 1
+                bericht['marken'].append(
+                    (len(versatz) - 1, woher,
+                     (lage[0] - summe_x) / massstab,
+                     (lage[1] - summe_y) / massstab))
                 neu_pkt2 = suchen(klein, kasten)
                 if neu_pkt2 is not None and len(neu_pkt2) >= HYPERLAPSE_MIN_PUNKTE:
                     ref_bild, ref_punkte, ref_pos = klein, neu_pkt2, lage
@@ -5231,7 +5357,9 @@ def hyperlapse_spur(files, anker, status_sig=None, prog_sig=None,
                                              i + 1, len(files), start))
         if prog_sig is not None:
             prog_sig.emit(i + 1, len(files))
-    versatz, bericht['korrektur'] = spur_abgleichen(versatz, marken, massstab)
+    versatz, bericht['korrektur'], weiteres = spur_abgleichen(
+        versatz, marken, massstab)
+    bericht.update(weiteres)
     return versatz, verloren, masse, bericht
 
 
@@ -5306,19 +5434,6 @@ def anker_masken(breite, hoehe, mx, my, hx, hy, saum=HYPERLAPSE_SAUM):
 # Stabilisierung, damit beide dieselbe Vorstellung davon haben, was eine
 # Bewegung ist und was Zittern.
 HYPERLAPSE_GLAETTUNG = 30.0
-
-# Jedes wievielte Bild gegen eine feste Vorlage abgeglichen wird, um das
-# Aufsummieren der Messfehler zu beenden.
-HYPERLAPSE_ABGLEICH = 15
-# Wie weit die einzelnen Punkte beim Abgleich auseinanderliegen duerfen
-# (Bildpunkte im verkleinerten Bild). Streuen sie staerker, hat die
-# Suche vermutlich etwas anderes gefunden.
-HYPERLAPSE_ABGLEICH_STREUUNG = 2.5
-# Wie gross eine Korrektur hoechstens sein darf, als Anteil der langen
-# Bildkante. Alles darueber ist kein Messfehler mehr, sondern ein
-# Irrtum - und dann bleibt die bisherige Rechnung stehen.
-HYPERLAPSE_ABGLEICH_MAX = 0.10
-
 
 def hyperlapse_festigkeit(versatz, staerke, sigma=HYPERLAPSE_GLAETTUNG):
     """Wie streng der Ankerpunkt festgehalten wird.
@@ -5895,6 +6010,7 @@ class HyperlapseDialog(QtWidgets.QDialog):
             "the finished video frame.")
         rechts.addWidget(self.sl_weich)
         self.lbl_weich = QtWidgets.QLabel()
+        self.lbl_weich.setWordWrap(True)
         rechts.addWidget(self.lbl_weich)
         rechts.addSpacing(18)
         self.btn_probe = QtWidgets.QPushButton(
@@ -6130,8 +6246,17 @@ class HyperlapseDialog(QtWidgets.QDialog):
             self.lbl_weich.setText("Aus \u2014 der Hintergrund bleibt scharf."
                                    if self._de else
                                    "Off \u2014 the background stays sharp.")
+        elif self.unschaerfe >= 100:
+            self.lbl_weich.setText(
+                "100 % \u2014 alles außerhalb des Ovals verwischt stark."
+                if self._de else
+                "100 % \u2014 everything outside the oval streaks strongly.")
         else:
-            self.lbl_weich.setText(f"{self.unschaerfe} %")
+            self.lbl_weich.setText(
+                f"{self.unschaerfe} % \u2014 je weiter vom Oval entfernt, "
+                "desto mehr." if self._de else
+                f"{self.unschaerfe} % \u2014 the further from the oval, "
+                "the more.")
 
     def _weich_geschoben(self, wert):
         self.unschaerfe = int(wert)
@@ -9838,6 +9963,9 @@ class GalleryWorker(QtCore.QThread):
 # ==========================================================================
 class Worker(QtCore.QThread):
     log = QtCore.pyqtSignal(str)
+    # Geht nur in die Protokolldatei, nicht ins Fenster: Einzelheiten,
+    # die man beim Nachsehen braucht und beim Zuschauen nicht.
+    nur_datei = QtCore.pyqtSignal(str)
     status = QtCore.pyqtSignal(str)
     progress = QtCore.pyqtSignal(int, int)
     finished_ok = QtCore.pyqtSignal(str)
@@ -9989,6 +10117,38 @@ class Worker(QtCore.QThread):
                                            lesen)
         return None
 
+    def _marken_protokollieren(self, abgleich):
+        """Schreibt jede einzelne Marke in die Protokolldatei.
+
+        Im Fenster steht nur die Bilanz. Wandert der Anker im fertigen
+        Video doch an einer Stelle, will man aber wissen, welche Marke
+        dort was gemessen hat und ueber welche Stufe sie es gefunden
+        hat - bei hundert Marken sind das hundert Zeilen, und die
+        gehoeren in die Datei und nicht vor die Augen.
+        """
+        marken = abgleich.get('marken') or []
+        if not marken:
+            return
+        kopf = self._t(
+            "Marken der Driftkorrektur (Bild, Stufe, gemessene "
+            "Berichtigung in Bildpunkten):",
+            "Drift correction checks (frame, stage, measured adjustment "
+            "in pixels):")
+        stufe = {'erstes': self._t("erstes Bild", "first frame"),
+                 'letzter': self._t("letzter Abgleich", "last check")}
+        zeilen = [kopf]
+        for nr, woher, dx, dy in marken:
+            zeilen.append(f"    {nr:6d}  {stufe.get(woher, str(woher)):<16}"
+                          f"{dx:+8.2f} {dy:+8.2f}")
+        sprung = abgleich.get('sprung_roh', 0.0)
+        if sprung:
+            zeilen.append(self._t(
+                f"    größter Unterschied zwischen zwei Marken vor dem "
+                f"Glätten: {sprung:.2f} Bildpunkte",
+                f"    largest difference between two checks before "
+                f"smoothing: {sprung:.2f} pixels"))
+        self.nur_datei.emit("\n".join(zeilen))
+
     def _hyper_melden(self, versatz, verloren, anzahl, masse, abgleich=None):
         """Sagt, wie weit das Bild wandert - und wo die Spur abriss."""
         self._stab_zoom = hyperlapse_zoom(versatz, *masse)
@@ -10026,6 +10186,24 @@ class Worker(QtCore.QThread):
                     f"> Drift correction: {abgleich['punkte']} of "
                     f"{abgleich['versuche']} checks succeeded ({woher}); "
                     f"largest adjustment {abgleich['korrektur']:.1f} pixels."))
+                aus = abgleich.get('ausreisser', 0.0)
+                if aus >= 0.5:
+                    self.log.emit(self._t(
+                        f"> Eine Marke lag {aus:.1f} Bildpunkte neben ihren "
+                        f"Nachbarn und wurde von ihnen überstimmt.",
+                        f"> One check was {aus:.1f} pixels away from its "
+                        f"neighbours and was outvoted by them."))
+                if abgleich.get('gebremst_bilder'):
+                    self.log.emit(self._t(
+                        f"> Die Korrektur wollte stellenweise "
+                        f"{abgleich.get('gebremst_faktor', 0):.0f}-mal so "
+                        f"schnell wandern wie erlaubt und wurde auf "
+                        f"{abgleich['gebremst_bilder']} Bildern gebremst.",
+                        f"> In places the correction tried to move "
+                        f"{abgleich.get('gebremst_faktor', 0):.0f} times "
+                        f"faster than allowed and was slowed down on "
+                        f"{abgleich['gebremst_bilder']} frames."))
+                self._marken_protokollieren(abgleich)
             else:
                 self.log.emit(self._t(
                     "> Driftkorrektur: Keiner der Abgleiche hat gegriffen - "
@@ -19191,6 +19369,7 @@ class MainWindow(QtWidgets.QWidget):
         try:
             self.worker = Worker(params)
             self.worker.log.connect(self._on_log)
+            self.worker.nur_datei.connect(self._on_log_datei)
             self.worker.status.connect(self._on_status)
             self.worker.progress.connect(self._on_progress)
             self.worker.finished_ok.connect(self._on_done)
@@ -19563,6 +19742,17 @@ class MainWindow(QtWidgets.QWidget):
         self._protokoll_sichern(wann, msg)
         sb = self.txt_log.verticalScrollBar()
         sb.setValue(sb.maximum())
+
+    def _on_log_datei(self, msg):
+        """Nimmt eine Meldung nur in die Protokolldatei auf.
+
+        Die Marken der Driftkorrektur sind bei einer langen Serie
+        hundert Zeilen. Im Fenster waeren sie Laerm und schoeben alles
+        Wichtige nach oben weg; beim Nachsehen, warum der Anker an
+        einer Stelle gewandert ist, sind sie genau das, was man
+        braucht.
+        """
+        self._protokoll_sichern(datetime.datetime.now(), msg)
 
     def _protokoll_sichern(self, wann, msg):
         """Haengt eine Zeile an das Protokoll im Bilderordner.

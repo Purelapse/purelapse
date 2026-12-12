@@ -311,6 +311,31 @@ for knoten in baum.body:
         io.open(f"{BASIS}/purelapse_main.py", encoding="utf-8").read(), knoten),
         "Worker liest die Sprache nirgends aus dem Auftrag - stimmt die Annahme noch?")
 
+print("=== 2d. Jedes Signal des Arbeiters ist auch angeschlossen ===")
+# Ein Signal anzulegen kostet nichts und faellt nicht auf, wenn es
+# niemand entgegennimmt: Der Lauf laeuft durch, die Meldungen kommen
+# nur nirgends an. Also wird hier nachgesehen, dass zu jedem Signal
+# am Arbeiter auch ein .connect( im Programm steht.
+quelle_g = io.open(f"{BASIS}/purelapse_main.py", encoding="utf-8").read()
+baum_g = ast.parse(quelle_g)
+for knoten in baum_g.body:
+    if not (isinstance(knoten, ast.ClassDef) and knoten.name == "Worker"):
+        continue
+    signale = []
+    for k in knoten.body:
+        if not (isinstance(k, ast.Assign) and isinstance(k.value, ast.Call)):
+            continue
+        ruf = k.value.func
+        name = ruf.attr if isinstance(ruf, ast.Attribute) else getattr(
+            ruf, 'id', '')
+        if name == "pyqtSignal":
+            signale += [z.id for z in k.targets if isinstance(z, ast.Name)]
+    pruef(len(signale) >= 7,
+          f"so wenige Signale? Die Suche greift wohl nicht: {signale}")
+    for s in signale:
+        pruef(f".{s}.connect(" in quelle_g,
+              f"das Signal '{s}' wird nirgends entgegengenommen")
+
 print("=== 3. Kachel-Klicks ===")
 ef = schnitt(src[src.index("class MainWindow"):], "    def eventFilter", "    def _toggle_keyframe_status")
 pruef("MouseButtonPress" in ef, "Mausklicks werden nicht ausgewertet")
