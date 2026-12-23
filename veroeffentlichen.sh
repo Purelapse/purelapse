@@ -45,7 +45,15 @@ TAG="v$VERSION"
 APPIMAGE="dist/Purelapse-$VERSION-x86_64.AppImage"
 NOTIZEN="dist/Release-$VERSION.md"
 ZWEIG="$(git rev-parse --abbrev-ref HEAD)"
-echo "  Version:      $VERSION  (Tag $TAG)"
+# Eine Nummer mit Anhaengsel (-beta, -rc.1) ist eine Vorabfassung, eine
+# ohne ist die fertige Fassung. Frueher stand "--prerelease" fest im
+# Aufruf - damit waere auch die erste fertige Version auf GitHub als
+# Vorabfassung erschienen, und genau die laesst "/releases/latest" aus.
+case "$VERSION" in
+    *-*) VORAB="--prerelease"; ART="Vorabfassung" ;;
+    *)   VORAB="";             ART="fertige Fassung" ;;
+esac
+echo "  Version:      $VERSION  (Tag $TAG, $ART)"
 echo "  Zweig:        $ZWEIG"
 echo "  Release-Text: $NOTIZEN"
 
@@ -79,7 +87,7 @@ echo "  Alles bereit."
 if [ "$TROCKEN" = "1" ]; then
     schritt "Trockenlauf - es wurde nichts geaendert"
     echo "  Es wuerde: pruefen, hochladen, auf die Pruefung warten,"
-    echo "  $APPIMAGE bauen und Release $TAG anlegen."
+    echo "  $APPIMAGE bauen und Release $TAG als $ART anlegen."
     [ -n "$(git status --porcelain)" ] && echo "  Zu committen: $(git status --porcelain | wc -l) Datei(en)"
     [ -z "$NACHRICHT" ] && [ -n "$(git status --porcelain)" ] && echo "  ACHTUNG: Es fehlt die Commit-Nachricht."
     exit 0
@@ -157,11 +165,14 @@ echo "  $APPIMAGE  ($((GROESSE / 1024 / 1024)) MB)"
 
 # ---------------------------------------------------------------- 5. Release
 schritt "5. Release $TAG anlegen"
-gh release create "$TAG" "$APPIMAGE" --target "$SHA" --prerelease \
+# $VORAB ist entweder "--prerelease" oder leer - deshalb ohne
+# Anfuehrungszeichen, sonst stuende dort ein leeres Argument.
+# shellcheck disable=SC2086
+gh release create "$TAG" "$APPIMAGE" --target "$SHA" $VORAB \
     --title "Purelapse $VERSION" --notes-file "$NOTIZEN" \
     || abbruch "Das Release konnte nicht angelegt werden (Begruendung oben).
   Das AppImage liegt fertig in $APPIMAGE - im Browser ginge es so:
-  $REPO/releases/new?tag=$TAG&title=Purelapse%20$VERSION&prerelease=1"
+  $REPO/releases/new?tag=$TAG&title=Purelapse%20$VERSION${VORAB:+&prerelease=1}"
 echo "  $REPO/releases/tag/$TAG"
 
 # ---------------------------------------------------------------- 6. Windows

@@ -69,8 +69,22 @@ import purelapse_design as design
 # === VERSIONSNUMMER ===
 # "-beta": oeffentliche Testversion. Fuer die erste stabile Ausgabe das
 # Anhaengsel entfernen (siehe CHANGELOG.md).
-VERSION = "2.51.0-rc.1"
+VERSION = "2.52.0"
 # ======================
+
+# Wo nachgesehen wird, ob es etwas Neueres gibt. Die GitHub-API gibt die
+# Veroeffentlichungen als JSON zurueck; ohne Anmeldung sind sechzig
+# Abfragen in der Stunde je Anschluss erlaubt, und Purelapse sieht
+# hoechstens einmal am Tag nach.
+#
+# Nicht ".../releases/latest": Das laesst Vorabfassungen aus und
+# antwortet mit 404, solange es ueberhaupt nur Vorabfassungen gibt -
+# derzeit ist das bei Purelapse so. Also die Liste holen und selbst
+# entscheiden, welche die neueste ist.
+GITHUB_RELEASES = ("https://api.github.com/repos/purelapse/purelapse"
+                   "/releases?per_page=12")
+UPDATE_ABSTAND = 24 * 3600      # Sekunden zwischen zwei Nachfragen
+UPDATE_TIMEOUT = 8              # so lange wird auf GitHub gewartet
 
 # Startbild und Endbild je Ordner: was davor und danach liegt, bleibt im
 # ganzen Arbeitsgang aussen vor. Steht in der Konfiguration ('bereiche').
@@ -13550,6 +13564,209 @@ class AblaufLeiste(QtWidgets.QFrame):
 #  Bibliothek). Bot-Token und Chat-ID liegen in einer eigenen Datei, die
 #  nur der Benutzer lesen darf.
 # ==========================================================================
+def version_schluessel(text):
+    """Macht aus einer Versionsnummer etwas Vergleichbares.
+
+    Nach den Regeln von Semantic Versioning, also so, dass
+    2.52.0 > 2.51.0 > 2.51.0-rc.2 > 2.51.0-rc.1 > 2.51.0-beta
+    herauskommt. Die fertige Fassung steht dabei ueber jeder
+    Vorabfassung derselben Nummer - "2.51.0" ist mehr als
+    "2.51.0-rc.1", obwohl es kuerzer ist.
+
+    Ein fuehrendes "v" darf dabeistehen, wie es die Marken bei GitHub
+    tun ("v2.51.0-rc.1").
+    """
+    kern, _strich, vorab = str(text or "").strip().lstrip("vV").partition("-")
+    zahlen = []
+    for stueck in kern.split("."):
+        ziffern = "".join(c for c in stueck if c.isdigit())
+        zahlen.append(int(ziffern) if ziffern else 0)
+    while len(zahlen) < 3:
+        zahlen.append(0)
+    if not vorab:
+        return (tuple(zahlen), 1, ())
+    teile = []
+    for stueck in vorab.split("."):
+        # Zahlen zaehlen als Zahlen und stehen unter den Woertern:
+        # "rc.2" ist mehr als "rc.1", und "rc" mehr als "beta".
+        if stueck.isdigit():
+            teile.append((0, int(stueck), ""))
+        else:
+            teile.append((1, 0, stueck.lower()))
+    return (tuple(zahlen), 0, tuple(teile))
+
+
+def version_neuer(a, b):
+    """Ist a neuer als b?"""
+    return version_schluessel(a) > version_schluessel(b)
+
+
+def version_gueltig(text):
+    """Sieht das ueberhaupt wie eine Versionsnummer aus?
+
+    Eine Marke bei GitHub kann alles sein: ein Name, ein Datum, ein
+    Tippfehler. Was nicht wie 1.2.3 aussieht, wird beim Suchen nach der
+    neuesten Fassung uebergangen - sonst koennte eine Marke, die beim
+    Vergleichen nur zufaellig gross herauskommt, ein Update
+    vortaeuschen, das es gar nicht gibt.
+    """
+    kern = str(text or "").strip().lstrip("vV").partition("-")[0]
+    stuecke = kern.split(".")
+    return len(stuecke) >= 2 and all(s.isdigit() for s in stuecke)
+
+
+def version_anker(text):
+    """Der Sprungpunkt auf der Versionsseite: 2.51.0-rc.1 -> v2-51-0.
+
+    Die Seite fuehrt je Nummer einen Abschnitt, und das Anhaengsel
+    gehoert nicht dazu: Es gab noch nie zwei Abschnitte fuer dieselbe
+    Nummer.
+    """
+    zahlen = version_schluessel(text)[0][:3]
+    return "v" + "-".join(str(z) for z in zahlen)
+
+
+def update_abfragen(url=None, timeout=None):
+    """Holt die Liste der Veroeffentlichungen bei GitHub.
+
+    Rueckgabe: die Liste, oder None, wenn nichts zu holen war. Kein
+    Netz, eine Firewall, eine Stoerung bei GitHub: Das alles ist hier
+    kein Fehler, ueber den jemand etwas lesen muesste. Purelapse sagt
+    dann einfach nichts.
+    """
+    import urllib.request
+    try:
+        with urllib.request.urlopen(urllib.request.Request(
+                url or GITHUB_RELEASES,
+                headers={"Accept": "application/vnd.github+json",
+                         "User-Agent": "Purelapse/" + VERSION}),
+                timeout=timeout or UPDATE_TIMEOUT) as antwort:
+            daten = json.loads(antwort.read().decode("utf-8", "ignore"))
+    except Exception:
+        return None
+    return daten if isinstance(daten, list) else None
+
+
+def update_auswerten(liste, jetzt=None):
+    """Sucht aus den Veroeffentlichungen die neueste heraus.
+
+    Rueckgabe: Angaben zur neueren Fassung, oder ein leeres Dict, wenn
+    die eigene schon die neueste ist. Entwuerfe ('draft') bleiben
+    aussen vor; Vorabfassungen nicht, denn von Purelapse gab es bisher
+    ueberhaupt nur solche.
+    """
+    jetzt = jetzt or VERSION
+    beste = None
+    for release in liste or []:
+        if not isinstance(release, dict) or release.get('draft'):
+            continue
+        marke = str(release.get('tag_name') or "").strip()
+        if not version_gueltig(marke):
+            continue
+        if beste is None or version_neuer(marke, beste.get('tag_name') or ""):
+            beste = release
+    if beste is None:
+        return {}
+    marke = str(beste.get('tag_name') or "")
+    if not version_neuer(marke, jetzt):
+        return {}
+    # Mehr als die Nummer wird nicht uebernommen: Heruntergeladen wird
+    # auf purelapse.org, GitHub wird nur gefragt, was es Neues gibt.
+    return {
+        'version': marke.lstrip("vV"),
+        'marke': marke,
+        'vorab': bool(beste.get('prerelease')),
+        'datum': str(beste.get('published_at') or "")[:10],
+    }
+
+
+def update_suchen(jetzt=None, url=None, timeout=None):
+    """Sieht bei GitHub nach, ob es etwas Neueres gibt.
+
+    Rueckgabe: None, wenn GitHub nicht erreichbar war; ein leeres Dict,
+    wenn die eigene Fassung die neueste ist; sonst die Angaben zur
+    neueren.
+    """
+    liste = update_abfragen(url, timeout)
+    if liste is None:
+        return None
+    return update_auswerten(liste, jetzt)
+
+
+def update_gemerkt():
+    """Was beim letzten Nachsehen herauskam."""
+    stand = konfig_lesen('update', standard={})
+    return stand if isinstance(stand, dict) else {}
+
+
+def update_faellig(stand=None, jetzt_zeit=None):
+    """Ist seit dem letzten Nachsehen ein Tag vergangen?
+
+    Gezaehlt wird der Versuch, nicht der Erfolg: Ohne Netz soll
+    Purelapse nicht bei jedem Start aufs Neue in eine Zeitsperre
+    laufen.
+    """
+    if not konfig_lesen('update_pruefen', standard=True):
+        return False
+    stand = update_gemerkt() if stand is None else stand
+    try:
+        zuletzt = float(stand.get('geprueft') or 0)
+    except (TypeError, ValueError):
+        zuletzt = 0.0
+    jetzt_zeit = time.time() if jetzt_zeit is None else jetzt_zeit
+    # Auch eine Uhr, die zurueckgestellt wurde, soll wieder fuehren:
+    # liegt der Vermerk in der Zukunft, wird neu nachgesehen.
+    return not (0 < jetzt_zeit - zuletzt < UPDATE_ABSTAND)
+
+
+def update_merken(befund, jetzt_zeit=None):
+    """Haelt fest, was herauskam - mitsamt dem Zeitpunkt.
+
+    Drei Faelle, und sie sind nicht dasselbe:
+    None heisst "GitHub war nicht zu erreichen" - dann bleibt stehen,
+    was zuletzt bekannt war, und nur der Zeitpunkt wird neu gesetzt.
+    Ein leeres Dict heisst "nachgesehen, es gibt nichts Neueres" -
+    dann faellt ein frueherer Befund weg. Sonst wird er eingetragen.
+    """
+    alt = update_gemerkt()
+    jetzt_zeit = float(time.time() if jetzt_zeit is None else jetzt_zeit)
+    if befund is None:
+        alt['geprueft'] = jetzt_zeit
+        return konfig_setzen('update', alt)
+    stand = {'geprueft': jetzt_zeit}
+    weg = alt.get('weggeklickt')
+    if befund:
+        stand.update(befund)
+    # Der Balken war fuer eine bestimmte Fassung weggeklickt. Kommt eine
+    # neuere, meldet sich das Logo wieder; die alte Merkung verfaellt.
+    if weg and (not befund or not version_neuer(befund.get('version') or "", weg)):
+        stand['weggeklickt'] = weg
+    return konfig_setzen('update', stand)
+
+
+def update_wegklicken(version):
+    """Merkt, dass der Balken fuer diese Fassung geschlossen wurde."""
+    stand = update_gemerkt()
+    stand['weggeklickt'] = str(version or "")
+    return konfig_setzen('update', stand)
+
+
+def update_zu_melden(stand=None):
+    """Gibt es etwas, das dem Benutzer gezeigt werden sollte?
+
+    Nur, wenn eine neuere Fassung bekannt ist und sie nicht schon
+    weggeklickt wurde.
+    """
+    stand = update_gemerkt() if stand is None else stand
+    version = str(stand.get('version') or "")
+    if not version or not version_neuer(version, VERSION):
+        return {}
+    weg = str(stand.get('weggeklickt') or "")
+    if weg and not version_neuer(version, weg):
+        return {}
+    return stand
+
+
 TELEGRAM_API = "https://api.telegram.org/bot{token}/{methode}"
 
 
@@ -14306,6 +14523,11 @@ class LogoKnopf(QtWidgets.QWidget):
     clicked = QtCore.pyqtSignal()
     GROESSE = 30            # Flaeche wie die Symbolknoepfe daneben
     LOGO = 24
+    BLITZ_DAUER = 0.6       # Sekunden, die ein Blitz braucht
+    BLITZ_PAUSE = 2.4       # Sekunden Ruhe bis zum naechsten
+    # Wie hell es auf dem Hoehepunkt wird. Ueber 1.0 wird das Logo
+    # mehrfach daraufaddiert - einmal ganz, der Rest anteilig.
+    BLITZ_STAERKE = 1.8
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -14319,6 +14541,51 @@ class LogoKnopf(QtWidgets.QWidget):
         self._takt.setInterval(16)
         self._takt.timeout.connect(self._weiter)
         self._winkel = 0.0
+        # Blitzen, wenn es etwas Neueres gibt. Gerechnet wird nur
+        # waehrend eines Blitzes; dazwischen laeuft ein einzelner
+        # Zeitgeber, damit ein wartender Hinweis keine Rechenzeit kostet.
+        self._hinweis = False
+        self._blitz = 0.0
+        self._blitz_start = 0.0
+        self._blitz_takt = QtCore.QTimer(self)
+        self._blitz_takt.setInterval(33)
+        self._blitz_takt.timeout.connect(self._blitz_weiter)
+        self._blitz_pause = QtCore.QTimer(self)
+        self._blitz_pause.setSingleShot(True)
+        self._blitz_pause.timeout.connect(self._blitz_beginnen)
+
+    def hinweis_an(self):
+        """Blitzen: Es liegt eine neuere Fassung bereit."""
+        if self._hinweis:
+            return
+        self._hinweis = True
+        self._blitz_beginnen()
+
+    def hinweis_aus(self):
+        """Wieder ruhig werden - der Balken ist gesehen."""
+        self._hinweis = False
+        self._blitz_pause.stop()
+        self._blitz_takt.stop()
+        if self._blitz:
+            self._blitz = 0.0
+            self.update()
+
+    def _blitz_beginnen(self):
+        self._blitz_start = time.perf_counter()
+        if not self._blitz_takt.isActive():
+            self._blitz_takt.start()
+
+    def _blitz_weiter(self):
+        anteil = (time.perf_counter() - self._blitz_start) / self.BLITZ_DAUER
+        if anteil >= 1.0:
+            self._blitz = 0.0
+            self._blitz_takt.stop()
+            if self._hinweis:
+                self._blitz_pause.start(int(self.BLITZ_PAUSE * 1000))
+        else:
+            # Auf und wieder ab, ohne Kante an beiden Enden.
+            self._blitz = math.sin(math.pi * anteil) ** 2
+        self.update()
 
     def starten(self):
         self.drehung.starten(time.perf_counter())
@@ -14342,6 +14609,19 @@ class LogoKnopf(QtWidgets.QWidget):
     def paintEvent(self, ereignis):
         p = QtGui.QPainter(self)
         logo_malen(p, self.width() / 2.0, self.height() / 2.0, self.LOGO, self._winkel)
+        if self._blitz > 0.0:
+            # Dasselbe Logo noch einmal daraufaddiert: Es hellt genau
+            # seine eigenen Punkte auf und bleibt in seiner Form - ein
+            # Schleier ueber dem ganzen Feld waere ein heller Kasten.
+            p.setCompositionMode(QtGui.QPainter.CompositionMode_Plus)
+            uebrig = self._blitz * self.BLITZ_STAERKE
+            while uebrig > 0.001:
+                p.setOpacity(min(1.0, uebrig))
+                logo_malen(p, self.width() / 2.0, self.height() / 2.0,
+                           self.LOGO, self._winkel)
+                uebrig -= 1.0
+            p.setOpacity(1.0)
+            p.setCompositionMode(QtGui.QPainter.CompositionMode_SourceOver)
         p.end()
 
     def mouseReleaseEvent(self, ereignis):
@@ -14362,9 +14642,108 @@ class LogoBild(QtWidgets.QWidget):
         p.end()
 
 
-def info_html(lang='de', engine="", technik=""):
-    """Inhalt des Info-Fensters (Rich Text)."""
+class UpdatePruefer(QtCore.QThread):
+    """Fragt im Hintergrund bei GitHub nach.
+
+    Als eigener Faden, damit der Start nicht auf das Netz wartet:
+    Steht die Leitung, dauert es Millisekunden; steht sie nicht, laeuft
+    die Anfrage in ihre Zeitgrenze, und davon darf im Fenster nichts zu
+    merken sein. Was herauskam, steht danach in der Konfiguration -
+    beim naechsten Start weiss Purelapse es also schon, ohne noch
+    einmal zu fragen.
+    """
+    fertig = QtCore.pyqtSignal(dict)
+
+    def run(self):
+        try:
+            update_merken(update_suchen())
+            zu_melden = update_zu_melden()
+        except Exception:
+            # Hier darf nichts hochkommen: Ein Fehler beim Nachsehen,
+            # ob es etwas Neues gibt, ist kein Grund, jemandem den Lauf
+            # zu verderben.
+            zu_melden = {}
+        self.fertig.emit(zu_melden or {})
+
+
+class UpdateBalken(QtWidgets.QFrame):
+    """Der Balken unter der Ordnerzeile: Es gibt etwas Neueres.
+
+    Er erscheint nicht von selbst. Das Logo blitzt, und erst ein Klick
+    darauf holt ihn hervor - ein Hinweis, der sich ueber die Arbeit
+    legt, ohne dass jemand danach gefragt hat, waere eine Zumutung.
+    """
+    herunterladen = QtCore.pyqtSignal()
+    versionen = QtCore.pyqtSignal()
+    geschlossen = QtCore.pyqtSignal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("updatebalken")
+        self.setVisible(False)
+        reihe = QtWidgets.QHBoxLayout(self)
+        reihe.setContentsMargins(10, 6, 6, 6)
+        reihe.setSpacing(10)
+        self.lbl = QtWidgets.QLabel()
+        self.lbl.setObjectName("updatetext")
+        self.lbl.setTextFormat(QtCore.Qt.RichText)
+        # Nicht setOpenExternalLinks: Der Klick soll durch dieselbe
+        # Stelle laufen wie alle anderen Verweise im Programm.
+        self.lbl.linkActivated.connect(lambda _u: self.versionen.emit())
+        reihe.addWidget(self.lbl, stretch=1)
+        self.btn_laden = QtWidgets.QPushButton()
+        # Eigener Name statt "primary": Der Hauptknopf traegt die Farbe
+        # des Themas, und die passt auf dem gelben Zettel nicht.
+        self.btn_laden.setObjectName("updateladen")
+        self.btn_laden.setCursor(QtCore.Qt.PointingHandCursor)
+        self.btn_laden.clicked.connect(self.herunterladen.emit)
+        reihe.addWidget(self.btn_laden)
+        self.btn_zu = QtWidgets.QPushButton("\u00d7")
+        self.btn_zu.setObjectName("updatezu")
+        self.btn_zu.setCursor(QtCore.Qt.PointingHandCursor)
+        self.btn_zu.setFixedWidth(26)
+        self.btn_zu.clicked.connect(self._schliessen)
+        reihe.addWidget(self.btn_zu)
+
+    def _schliessen(self):
+        self.setVisible(False)
+        self.geschlossen.emit()
+
+    def setzen(self, neu, lang='de'):
+        """Traegt die Angaben aus update_gemerkt() ein."""
+        de = lang != 'en'
+        version = html.escape(str(neu.get('version') or ""))
+        eigen = html.escape(VERSION)
+        vorab = (" " + ("(Testversion)" if de else "(pre-release)")
+                 if neu.get('vorab') else "")
+        self.lbl.setText(
+            ("Purelapse {v} ist da{t}." if de else "Purelapse {v} is out{t}.")
+            .format(v=version, t=vorab)
+            + " <a href='versionen'>" + eigen + " \u2192 " + version + "</a>")
+        self.lbl.setToolTip(
+            "Zeigt die Liste aller Versionen auf purelapse.org." if de else
+            "Opens the list of all versions on purelapse.org.")
+        self.btn_laden.setText("Herunterladen" if de else "Download")
+        self.btn_laden.setToolTip(
+            "Öffnet die Downloadseite auf purelapse.org." if de else
+            "Opens the download page on purelapse.org.")
+        self.btn_zu.setToolTip(
+            "Nicht mehr an diese Fassung erinnern." if de else
+            "Stop reminding me about this version.")
+
+
+def info_html(lang='de', engine="", technik="", farbe=None):
+    """Inhalt des Info-Fensters (Rich Text).
+
+    Die Verweise bekommen ihre Farbe mitgegeben. Ohne das nimmt Qt
+    seine eigene - ein dunkles Blau, das auf dunklem Grund kaum zu
+    lesen ist. Ein Stilblatt hilft hier nicht: In Rich Text greift es
+    nicht bis zu den Verweisen durch.
+    """
     de = lang != 'en'
+    thema = THEMES.get(get_theme(), THEMES['dark'])
+    farbe = farbe or lesbar(thema['accent'], thema['bg'])
+    stil = f" style='color:{farbe}; text-decoration:none;'"
     # "?von=app" haengt nur daran, damit in der Besuchszaehlung zu sehen
     # ist, wie oft die Anleitung aus dem Programm heraus geoeffnet wird.
     # Es ist fuer jeden gleich: keine Kennung, nichts Wiedererkennbares.
@@ -14389,10 +14768,11 @@ def info_html(lang='de', engine="", technik=""):
         zeilen.append("<p>" + ("Eingestellte Engine: " if de else "Selected engine: ")
                       + html.escape(engine) + "</p>")
     zeilen.append(
-        f"<p><a href='{seite}'>purelapse.org</a> &nbsp;·&nbsp; "
-        f"<a href='{anleitung}'>{'Anleitung' if de else 'Guide'}</a> &nbsp;·&nbsp; "
-        f"<a href='{versionen}'>{'Versionen' if de else 'Versions'}</a> &nbsp;·&nbsp; "
-        f"<a href='https://github.com/purelapse/purelapse'>{'Quelltext' if de else 'Source code'}</a></p>")
+        f"<p><a href='{seite}'{stil}>purelapse.org</a> &nbsp;·&nbsp; "
+        f"<a href='{anleitung}'{stil}>{'Anleitung' if de else 'Guide'}</a> &nbsp;·&nbsp; "
+        f"<a href='{versionen}'{stil}>{'Versionen' if de else 'Versions'}</a> &nbsp;·&nbsp; "
+        f"<a href='https://github.com/purelapse/purelapse'{stil}>"
+        f"{'Quelltext' if de else 'Source code'}</a></p>")
     zeilen.append("<p>" + ("Freie Software unter der GNU General Public License, Version 3 "
                            "oder später. Kostenlos, ohne Gewähr." if de else
                            "Free software under the GNU General Public License, version 3 "
@@ -14418,7 +14798,7 @@ def technik_text():
 class InfoDialog(QtWidgets.QDialog):
     """Ueber Purelapse: Logo, Version, Links, Lizenz."""
 
-    def __init__(self, parent=None, lang='de', engine=""):
+    def __init__(self, parent=None, lang='de', engine="", neu=None):
         super().__init__(parent)
         de = lang != 'en'
         self.setWindowTitle("Über Purelapse" if de else "About Purelapse")
@@ -14436,14 +14816,49 @@ class InfoDialog(QtWidgets.QDialog):
         self.lbl_text.setOpenExternalLinks(True)
         self.lbl_text.setWordWrap(True)
         self.lbl_text.setTextInteractionFlags(QtCore.Qt.TextBrowserInteraction)
-        self.lbl_text.setMinimumWidth(360)
+        self.lbl_text.setMinimumWidth(380)
         rechts.addWidget(self.lbl_text)
+        # Liegt etwas Neues bereit, steht es hier - unter allem, was
+        # ueber Purelapse zu sagen ist, und ueber dem Schliessen-Knopf.
+        self.balken = UpdateBalken()
+        self.balken.versionen.connect(self._versionen)
+        self.balken.herunterladen.connect(self._laden)
+        self.balken.geschlossen.connect(self._wegklicken)
+        rechts.addWidget(self.balken)
+        self._neu = dict(neu or {})
+        self._lang = lang
+        if self._neu:
+            self.balken.setzen(self._neu, lang)
+            self.balken.setVisible(True)
         rechts.addStretch()
         knoepfe = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Close)
         knoepfe.button(QtWidgets.QDialogButtonBox.Close).setText("Schließen" if de else "Close")
         knoepfe.rejected.connect(self.reject)
         rechts.addWidget(knoepfe)
         aussen.addLayout(rechts)
+
+    def _laden(self):
+        """Fuehrt auf die Downloadseite von purelapse.org.
+
+        Nicht auf GitHub: Dort wird nur nachgesehen, welche Fassung die
+        neueste ist. Heruntergeladen wird da, wo es auch sonst jeder
+        tut - mit der Anleitung daneben, die zum Ausfuehrbarmachen und
+        Starten dazugehoert.
+        """
+        seite = "" if self._lang != 'en' else "en.html"
+        QtGui.QDesktopServices.openUrl(QtCore.QUrl(
+            "https://purelapse.org/" + seite + "?von=app#download"))
+
+    def _versionen(self):
+        """Fuehrt auf die Versionsseite, zum Abschnitt der neuen Fassung."""
+        seite = "versionen.html" if self._lang != 'en' else "versions.html"
+        QtGui.QDesktopServices.openUrl(QtCore.QUrl(
+            "https://purelapse.org/" + seite + "?von=app#"
+            + version_anker(self._neu.get('version') or VERSION)))
+
+    def _wegklicken(self):
+        """Der Balken wurde geschlossen: fuer diese Fassung ist Ruhe."""
+        update_wegklicken(self._neu.get('version') or "")
 
 
 class Abdunkler(QtCore.QObject):
@@ -14608,6 +15023,7 @@ class MainWindow(QtWidgets.QWidget):
         self.logo.setToolTip(self._t("Über Purelapse", "About Purelapse"))
         self.logo.clicked.connect(self._zeige_info)
         self._logo_stapel = None
+        self._update_faden = None
         self._logo_takt = QtCore.QTimer(self)
         self._logo_takt.setInterval(200)
         self._logo_takt.timeout.connect(self._logo_pruefen)
@@ -14687,7 +15103,49 @@ class MainWindow(QtWidgets.QWidget):
                         w.raise_()
 
     def _zeige_info(self):
-        InfoDialog(self, self.lang, eng('label')).exec_()
+        """Das Info-Fenster - mit dem Hinweis darin, wenn es einen gibt.
+
+        Es aufzuschlagen heisst, den Hinweis gesehen zu haben: Das Logo
+        hoert danach auf zu blitzen. Dauerhaft still wird es erst, wenn
+        jemand den Balken darin zumacht.
+        """
+        neu = update_zu_melden()
+        if neu and getattr(self, 'logo', None) is not None:
+            self.logo.hinweis_aus()
+        InfoDialog(self, self.lang, eng('label'), neu).exec_()
+
+    def _on_update_pruefen_changed(self, an):
+        """Der Schalter in den Einstellungen.
+
+        Ausgeschaltet verschwindet auch ein schon gefundener Hinweis:
+        Wer nicht erinnert werden will, soll nicht erinnert werden.
+        """
+        konfig_setzen('update_pruefen', bool(an))
+        if not an and getattr(self, 'logo', None) is not None:
+            self.logo.hinweis_aus()
+
+    def _update_pruefen_starten(self):
+        """Sieht nach, ob es etwas Neueres gibt - oder weiss es schon.
+
+        Was beim letzten Mal herauskam, steht in der Konfiguration und
+        wird sofort gezeigt. Nachgefragt wird hoechstens einmal am Tag,
+        und zwar in einem eigenen Faden.
+        """
+        bekannt = update_zu_melden()
+        if bekannt and getattr(self, 'logo', None) is not None:
+            self.logo.hinweis_an()
+        if not update_faellig():
+            return
+        faden = UpdatePruefer(self)
+        faden.fertig.connect(self._update_befund)
+        self._update_faden = faden
+        faden.start()
+
+    def _update_befund(self, neu):
+        """Was der Faden gefunden hat: blitzen oder nichts tun."""
+        self._update_faden = None
+        if neu and getattr(self, 'logo', None) is not None:
+            self.logo.hinweis_an()
 
     # Workflow-Schritte der Schrittleiste. 'load' und 'keys' sind reine
     # Hinweis-Seiten; 'smooth' und 'render' entsprechen bei RAW Pass 1 bzw.
@@ -15439,6 +15897,17 @@ class MainWindow(QtWidgets.QWidget):
         self.cmb_lang.addItems(["Deutsch", "English"])
         self.cmb_lang.currentIndexChanged.connect(self._on_lang_changed)
         gl.addWidget(self.cmb_lang, 0, 3)
+        # Nach einer neueren Fassung sehen. Das geht uebers Netz, und
+        # deshalb steht hier ein Schalter: Wer nicht will, dass
+        # Purelapse von sich aus irgendwo anfragt, schaltet es ab.
+        # Gefragt wird ohnehin nur bei GitHub, hoechstens einmal am Tag
+        # und ohne irgendetwas mitzuteilen.
+        self.chk_update = QtWidgets.QCheckBox(
+            "Beim Start nach einer neueren Version sehen")
+        self.chk_update.setChecked(bool(konfig_lesen('update_pruefen',
+                                                     standard=True)))
+        self.chk_update.toggled.connect(self._on_update_pruefen_changed)
+        gl.addWidget(self.chk_update, 1, 0, 1, 4)
         gl.setColumnStretch(1, 1)
         gl.setColumnStretch(3, 1)
         vset.addWidget(self.box_look)
@@ -20251,6 +20720,11 @@ class MainWindow(QtWidgets.QWidget):
             # (freundlich, nach 5 s hart) - sonst endete Purelapse vorher,
             # und die Engines rechneten ohne Ende weiter.
             self.worker.wait(12000)
+        # Die Nachfrage bei GitHub haengt hoechstens an ihrer Zeitgrenze;
+        # ohne dieses Warten koennte Qt den Faden unter sich wegraeumen.
+        faden = getattr(self, '_update_faden', None)
+        if faden is not None and faden.isRunning():
+            faden.wait(UPDATE_TIMEOUT * 1000 + 2000)
         event.accept()
 def main():
     multiprocessing.freeze_support()
@@ -20269,6 +20743,9 @@ def main():
     # Der Startdialog erst, wenn das Hauptfenster seinen Platz hat - sonst
     # weiss niemand, auf welchem Bildschirm er erscheinen soll.
     QtCore.QTimer.singleShot(150, win._startauswahl)
+    # Erst deutlich spaeter nach einer neueren Fassung sehen: Der Start
+    # gehoert dem Fenster und dem Ordner, nicht dem Netz.
+    QtCore.QTimer.singleShot(2500, win._update_pruefen_starten)
     sys.exit(app_instance.exec_())
 
 

@@ -26,6 +26,16 @@ class QPixmap:
         return Null()
 
 
+class QDesktopServices:
+    """Im Pruefstand wird nichts geoeffnet, sondern aufgeschrieben."""
+    geoeffnet = []
+
+    @staticmethod
+    def openUrl(ziel):
+        QDesktopServices.geoeffnet.append(str(ziel))
+        return True
+
+
 def __getattr__(name):
     if name.startswith('__'):
         raise AttributeError(name)

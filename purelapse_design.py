@@ -119,6 +119,28 @@ def kontrast(a, b):
     return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
 
 
+def lesbar(farbe, grund, mindest=4.5, schritte=24):
+    """Zieht eine Farbe so weit zu Schwarz oder Weiss, bis sie lesbar ist.
+
+    Die Akzentfarbe ist fuer Raender und Knoepfe gewaehlt, nicht fuer
+    Schrift. Als Schrift auf hellem Grund reicht sie knapp nicht an die
+    4,5:1, die man zum Lesen braucht - also wird sie nachgedunkelt,
+    gerade so weit wie noetig, damit sie noch dieselbe Farbe bleibt.
+
+    Mindestens 4,5:1 ist der Wert, den die WCAG fuer gewoehnliche
+    Schriftgroessen nennt.
+    """
+    if kontrast(farbe, grund) >= mindest:
+        return farbe
+    ziel = "#000000" if leuchtdichte(grund) > 0.5 else "#ffffff"
+    kandidat = farbe
+    for i in range(1, int(schritte) + 1):
+        kandidat = farbe_mischen(farbe, ziel, i / float(schritte))
+        if kontrast(kandidat, grund) >= mindest:
+            break
+    return kandidat
+
+
 def kontrast_text(hintergrund):
     """Dunkle oder helle Schrift - je nachdem, was besser lesbar ist."""
     dunkel, hell = "#0d1117", "#ffffff"
@@ -709,6 +731,24 @@ def build_stylesheet(t):
     QProgressBar::chunk {{ background: {t['accent']}; border-radius: 2px; }}
     QFrame#statuscard {{ background: {t['panel']}; border: 1px solid {t['border']};
                          border-radius: 4px; }}
+    /* Der Hinweis auf eine neuere Fassung: hellgelb, in beiden Themen
+       gleich. Ein Zettel, der auf der Flaeche liegt - deshalb trägt er
+       seine Farben selbst und nicht die des Themas, und deshalb ist
+       seine Schrift dunkel statt hell. */
+    QFrame#updatebalken {{ background: #fdf2c0; border: 1px solid #e0c252;
+                           border-radius: 4px; }}
+    QLabel#updatetext {{ color: #33290a; }}
+    QLabel#updatetext a {{ color: #6b4e00; text-decoration: none;
+                           font-weight: bold; }}
+    QPushButton#updateladen {{ background: #5a4300; color: #fff8dd;
+                               border: none; border-radius: 3px;
+                               padding: 4px 12px; font-weight: bold; }}
+    QPushButton#updateladen:hover {{ background: #70540a; }}
+    QPushButton#updateladen:pressed {{ background: #463400; }}
+    QPushButton#updatezu {{ background: transparent; border: none;
+                            color: #7b6a2d; font-size: 15px;
+                            padding: 0px; min-width: 26px; }}
+    QPushButton#updatezu:hover {{ color: #33290a; }}
     QWidget#ladeschirm {{ background: rgba(0, 0, 0, 150); }}
     QLabel#ergebnis {{ font-size: 16px; color: {t['text']}; }}
     QLabel#ergebnisneben {{ font-size: 13px; color: {t['dim']}; }}

@@ -221,8 +221,12 @@ pruef(f.logo.drehung.modus == 'halt',
 # bis Python 3.12 in Stufen von rund 16 ms - Start und Halt in derselben
 # Stufe waeren derselbe Zeitpunkt, und das Logo bliebe ohne Bremsweg stehen.
 quelle = open(pm.__file__, encoding='utf-8').read().split("class LogoKnopf")[1].split("\nclass ")[0]
-pruef(quelle.count("time.perf_counter()") == 3 and "time.monotonic()" not in quelle,
-      "das Logo nimmt perf_counter als Uhr")
+# Gezaehlt wird nicht auf eine feste Zahl: Das Blitzen braucht dieselbe
+# Uhr aus demselben Grund, und spaetere Bewegungen werden es auch.
+pruef(quelle.count("time.perf_counter()") >= 3 and "time.monotonic()" not in quelle,
+      f"das Logo nimmt perf_counter als Uhr "
+      f"({quelle.count('time.perf_counter()')}x perf_counter, "
+      f"{quelle.count('time.monotonic()')}x monotonic)")
 d = pm.LogoDrehung()
 d.starten(100.0)
 d.anhalten(100.0 + 1e-6)

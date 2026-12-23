@@ -27,6 +27,8 @@ TRANSLATIONS = {
     "Aktionen": "Actions",
     "Keyframes": "Keyframes",
     "Darstellung": "Appearance",
+    "Beim Start nach einer neueren Version sehen":
+        "Check for a newer version at startup",
     "Aufnahmeort für die Sonnenstand-Kurve (optional)": "Location for the sun elevation curve (optional)",
     " Einstellungen…": " Settings…",
     " Schließen": " Close",

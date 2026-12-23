@@ -41,6 +41,19 @@ class QThread(QObject):
 PRUEFSTAND = True
 
 
+class QUrl:
+    """Haelt ihre Adresse fest - sonst waere nicht zu pruefen, wohin
+    ein Knopf fuehrt."""
+    def __init__(self, text=""):
+        self._text = str(text)
+    def toString(self): return self._text
+    def url(self): return self._text
+    def isValid(self): return bool(self._text)
+    def __str__(self): return self._text
+    def __eq__(self, anderes): return str(self) == str(anderes)
+    def __repr__(self): return f"QUrl({self._text!r})"
+
+
 class QTimer(QObject):
     def __init__(self, *a, **k):
         self.timeout = Sig()

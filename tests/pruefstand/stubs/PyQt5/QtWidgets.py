@@ -156,6 +156,10 @@ class QRadioButton(QWidget):
 class QPushButton(QWidget): pass
 class QToolButton(QWidget): pass
 class QLabel(QWidget):
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        # Verweis im Text angeklickt. Qt gibt das Ziel mit.
+        self.linkActivated = Sig()
     def setPixmap(self, p): self._pixmap = p
 class QGroupBox(QWidget): pass
 class QTextEdit(QWidget):
