@@ -13,6 +13,11 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release-Marke, an die die .exe gehaengt wird (leer: nur als Artifact)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -45,9 +50,14 @@ jobs:
         with:
           name: Purelapse-windows
           path: ${{ env.DATEI }}
+      # Beim Release laeuft das von selbst. Die Marke von Hand mitzugeben
+      # ist fuer den Fall da, dass der Bau beim Release scheiterte und die
+      # .exe nachgereicht werden muss - sonst muesste man das Artifact
+      # herunterladen und einzeln hochladen.
       - name: An den Release haengen
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || inputs.tag != ''
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" "$DATEI" --clobber
+          MARKE: ${{ github.event.release.tag_name || inputs.tag }}
+        run: gh release upload "$MARKE" "$DATEI" --clobber

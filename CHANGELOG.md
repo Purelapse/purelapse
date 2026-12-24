@@ -3,6 +3,12 @@
 Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
 Das Anhaengsel `-beta` kennzeichnet oeffentliche Testversionen.
 
+## [Unveröffentlicht]
+
+### Intern
+- **Die Qt-Anbindung ist festgenagelt.** Der Windows-Bau zu 2.52.0 scheiterte: Die fertige `.exe` stürzte beim Start mit einem Segmentation fault ab, ohne jede Python-Meldung. Die Startprobe im Workflow hat das abgefangen, bevor die Datei an den Release ging — ohne sie wäre eine Windows-Fassung erschienen, die bei jedem Start abstürzt. Die Ursache lag nicht im Programm: Am 22.12. erschien **PyQt5 5.15.12**, die erste Fassung seit zweieinhalb Jahren, dazu am 18.12. **PyQt5-sip 12.20.2**. Die Qt-Bibliotheken selbst (`PyQt5-Qt5` 5.15.19) haben sich nicht geändert — nur die Anbindung, und die Startprobe lief mit `--version`, wobei Purelapse nichts weiter tut als alle Module zu laden. `requirements.txt` nagelt jetzt `PyQt5==5.15.11` und `PyQt5-sip==12.20.1` fest, also die Paarung, mit der seit Monaten gebaut wird. Ohne feste Nummer ist jeder Release-Bau ein Glücksspiel mit dem, was an diesem Tag neu auf PyPI liegt.
+- **Der Windows-Workflow kann die `.exe` nachreichen.** Bisher hängte er sie nur an, wenn ihn ein Release angestoßen hatte; scheiterte dieser eine Lauf, musste man das Artifact von Hand herunterladen und hochladen. Beim Start von Hand lässt sich jetzt eine Marke mitgeben: `gh workflow run windows.yml --ref main -f tag=v2.52.0`.
+
 ## [2.52.0] – 2026-12-23
 
 ### Neu

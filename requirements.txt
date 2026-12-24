@@ -1,4 +1,13 @@
-PyQt5
+# PyQt5 5.15.12 erschien am 22.12.2026 - die erste Fassung seit
+# zweieinhalb Jahren - und einen Tag spaeter stuerzte die frisch gebaute
+# Windows-.exe beim Start ab: Segmentation fault, ohne jede Python-
+# Meldung. Die Qt-Bibliotheken selbst (PyQt5-Qt5 5.15.19) haben sich
+# dabei nicht geaendert, nur die Anbindung und ihr sip-Unterbau. Bis
+# geklaert ist, woran es liegt, bleibt es bei der Paarung, mit der seit
+# Monaten gebaut wird. Ohne feste Nummer ist jeder Release-Bau ein
+# Glueckspiel mit dem, was an diesem Tag neu auf PyPI liegt.
+PyQt5==5.15.11
+PyQt5-sip==12.20.1
 pyqtgraph
 numpy
 opencv-python-headless
