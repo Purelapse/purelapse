@@ -6,6 +6,15 @@ VERSION="${VERSION:-unbekannt}"
 rm -rf /tmp/build /tmp/dist /tmp/AppDir
 /opt/venv/bin/python -m PyInstaller --noconfirm --clean \
     --workpath /tmp/build --distpath /tmp/dist appimage/purelapse_appimage.spec
+# Startprobe, wie sie der Windows-Workflow schon lange macht: die
+# fertige Datei einmal ohne Fenster starten. Bei --version laedt
+# Purelapse nur alle Module und gibt die Nummer aus - faellt eines beim
+# Einpacken unter den Tisch oder stuerzt eine frisch aktualisierte
+# Bibliothek ab, scheitert es hier und nicht beim Benutzer. Genau das
+# fehlte, als 2.52.0 mit einem abstuerzenden PyQt5 ausgeliefert wurde.
+echo "Startprobe ..."
+QT_QPA_PLATFORM=offscreen /tmp/dist/Purelapse/Purelapse --version
+
 mkdir -p /tmp/AppDir/usr/lib
 cp -a /tmp/dist/Purelapse /tmp/AppDir/usr/lib/purelapse
 install -m 755 appimage/AppRun /tmp/AppDir/AppRun
