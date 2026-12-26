@@ -2901,7 +2901,13 @@ def get_last_path():
 def save_last_path(path):
     konfig_setzen('letzter_ordner', path)
 
-def get_brightness_jpg(filepath, roi_rel=None):
+def get_brightness_jpg(filepath, roi_rel=None, mit_feldern=False):
+    """
+    Die Helligkeit eines JPGs fuer das Entflackern: (Luma, B, G, R).
+
+    Mit mit_feldern=True kommt als fuenfter Wert das Feldraster dazu,
+    aus dem hintergrund_verlauf() das Flackern bestimmt.
+    """
     img = bild_datei_lesen(filepath, cv2.IMREAD_COLOR)
     if img is None:
         return None
@@ -2912,12 +2918,386 @@ def get_brightness_jpg(filepath, roi_rel=None):
         y1 = min(max(0, int(ry * h)), h - 1)
         w1 = max(1, min(int(rw * w), w - x1))
         h1 = max(1, min(int(rh * h), h - y1))
-        roi_img = img[y1:y1 + h1, x1:x1 + w1]
-        b_mean, g_mean, r_mean = cv2.mean(roi_img, jpg_lichtermaske(roi_img))[:3]
-    else:
-        b_mean, g_mean, r_mean = cv2.mean(img, jpg_lichtermaske(img))[:3]
+        img = np.ascontiguousarray(img[y1:y1 + h1, x1:x1 + w1])
+    b_mean, g_mean, r_mean = cv2.mean(img, jpg_lichtermaske(img))[:3]
     luma = 0.2989 * r_mean + 0.5870 * g_mean + 0.1140 * b_mean
-    return (luma, b_mean, g_mean, r_mean)
+    if not mit_feldern:
+        return (luma, b_mean, g_mean, r_mean)
+    return (luma, b_mean, g_mean, r_mean, helligkeits_felder(img))
+
+
+# --------------------------------------------------------------------------
+#  Flackern am unbewegten Hintergrund messen
+#
+#  Ein Mittelwert ueber das ganze Bild kann nicht unterscheiden, ob das Licht
+#  schwaecher wurde oder ob jemand in dunkler Jacke davorsteht. Mit einer
+#  Belichtungsautomatik wird daraus ein echter Fehler: Die Kamera hellt
+#  auf, WEIL die dunkle Jacke im Bild ist, haelt den Mittelwert also gerade
+#  konstant - und der Sprung im Hintergrund faellt der Messung nicht auf.
+#
+#  Darum wird jedes Bild in Felder zerlegt und feldweise mit dem verglichen,
+#  was seine Nachbarbilder an derselben Stelle zeigen. Der Median ueber alle
+#  Felder ist die Belichtungsaenderung: Was durchs Bild laeuft, verdeckt
+#  nur einen Teil der Felder und kann ihn nicht verschieben.
+# --------------------------------------------------------------------------
+FELDER = (48, 32)            # Raster, Breite mal Hoehe
+FELD_SCHWARZ = 6.0           # dunklere Felder zaehlen nicht: Kameras schreiben
+                             # Schwarz als Stufe 2 bis 4, dort folgt nichts dem Licht
+FELD_FENSTER = 15            # so viele Nachbarn je Seite bilden den Hintergrund
+FELD_MIN_ANTEIL = 0.10       # so viele Felder muessen vergleichbar sein
+FELD_LANGSAM = 60.0          # ab hier (Sigma, Bilder) zaehlt wieder der Mittelwert
+
+
+def _auf_raster(x, raster):
+    """Flaechenmittel je Feld, als Gleitkomma."""
+    # Erst in 8 Bit auf das Achtfache des Rasters, das geht schnell;
+    # die Rundung dabei mittelt sich im zweiten Schritt heraus.
+    grob = (raster[0] * 8, raster[1] * 8)
+    if x.shape[1] > grob[0] and x.shape[0] > grob[1]:
+        x = cv2.resize(x, grob, interpolation=cv2.INTER_AREA)
+    return cv2.resize(x.astype(np.float32), raster, interpolation=cv2.INTER_AREA)
+
+
+def helligkeits_felder(img):
+    """
+    Das Bild als grobes Raster, je Feld B, G, R und der ausgefressene Anteil.
+
+    Festkomma mit 1/256 Stufe in 16 Bit: rund 12 KB je Bild, damit auch
+    Serien mit Zehntausenden Bildern in den Speicher passen.
+    """
+    h, w = img.shape[:2]
+    raster = (max(1, min(FELDER[0], w)), max(1, min(FELDER[1], h)))
+
+    mittel = _auf_raster(img, raster)
+    b, g, r = cv2.split(img)
+    voll = _auf_raster(cv2.compare(cv2.max(cv2.max(b, g), r), 250, cv2.CMP_GE), raster)
+    alles = np.dstack([mittel, voll])
+    return np.round(alles * 256.0).astype(np.uint16).reshape(-1, 4)
+
+
+def _felder_log(f, reaktion=None):
+    """
+    log2 der Felder; NaN, wo sie dem Licht nicht folgen (weiss oder schwarz).
+    Mit Kennlinie nicht der Tonwert, sondern die Belichtung dahinter.
+    """
+    x = f[:, :3].astype(np.float32) / 256.0
+    x[(f[:, 3] > 0.01 * 255 * 256) | (x.min(axis=1) < FELD_SCHWARZ)] = np.nan
+    x = np.log2(x)
+    return x if reaktion is None else belichtung_aus_stufe(x, reaktion).astype(np.float32)
+
+
+def _median_ohne_luecken(x):
+    """Median ueber Achse 0; NaN zaehlt nicht mit. Viel schneller als nanmedian."""
+    s = np.sort(x, axis=0)                       # NaN landet am Ende
+    n = np.sum(~np.isnan(x), axis=0)
+    u = np.maximum((n - 1) // 2, 0)[None]
+    o = np.minimum(n // 2, len(x) - 1)[None]
+    return 0.5 * (np.take_along_axis(s, u, 0)[0] + np.take_along_axis(s, o, 0)[0])
+
+
+def _feld_vergleich(x, grund, mindest):
+    """Unterschied je Kanal zum Hintergrund; None, wenn zu wenig vergleichbar ist."""
+    d = x - grund
+    d = d[~np.isnan(d).any(axis=1)]
+    if len(d) < mindest:
+        return None
+    # Verdeckte Felder liegen alle auf derselben Seite und zoegen den
+    # Median ein kleines Stueck mit. Darum scheiden sie nach dem
+    # ersten Schaetzen aus, und zwar in allen drei Kanaelen zugleich.
+    mitte = np.median(d, axis=0)
+    for _ in range(2):
+        weg = np.abs(d - mitte).max(axis=1)
+        nah = d[weg <= max(0.05, 4.5 * float(np.median(weg)))]
+        if len(nah) < mindest:
+            break
+        mitte = np.median(nah, axis=0)
+    return mitte
+
+
+def hintergrund_verlauf(felder, ersatz, check_abort=None, reaktion=None):
+    """
+    Belichtungsverlauf (log2) je Farbkanal, gemessen am Hintergrund.
+
+    felder   Liste der Raster aus helligkeits_felder()
+    ersatz   (n, 3) log2 der Mittelwerte - fuer Bilder, in denen zu wenige
+             Felder vergleichbar sind, und fuer den langsamen Lichtverlauf
+    reaktion Kennlinie der Kamera; dann kommt der Verlauf in Licht statt in
+             Tonwerten zurueck (ersatz muss ebenso umgerechnet sein)
+    """
+    ersatz = np.asarray(ersatz, dtype=np.float64)
+    n = len(felder)
+    if n < 3 or any(f.shape != felder[0].shape for f in felder):
+        return ersatz.copy()                     # verschieden grosse Bilder
+    mindest = max(8, int(FELD_MIN_ANTEIL * felder[0].shape[0]))
+
+    kurve = np.zeros((n, 3))
+    fen = FELD_FENSTER
+    # 1. Vorwaerts: gegen die schon bereinigten Vorgaenger. So bleiben auch
+    #    dauerhafte Spruenge erhalten, etwa eine von Hand verstellte Blende.
+    puffer = [_felder_log(felder[0], reaktion)]
+    for i in range(1, n):
+        if check_abort is not None:
+            check_abort()
+        x = _felder_log(felder[i], reaktion)
+        w = _feld_vergleich(x, _median_ohne_luecken(np.stack(puffer)), mindest)
+        kurve[i] = w if w is not None else kurve[i - 1] + ersatz[i] - ersatz[i - 1]
+        puffer.append((x - kurve[i]).astype(np.float32))
+        if len(puffer) > fen:
+            puffer.pop(0)
+    # 2. Noch einmal gegen Vorgaenger UND Nachfolger, das ist genauer.
+    for _ in range(2):
+        alt, puffer = kurve.copy(), {}
+        for i in range(n):
+            if check_abort is not None:
+                check_abort()
+            von, bis = max(0, i - fen), min(n, i + fen + 1)
+            for j in range(von, bis):
+                if j not in puffer:
+                    puffer[j] = (_felder_log(felder[j], reaktion) - alt[j]).astype(np.float32)
+            puffer.pop(von - 1, None)
+            w = _feld_vergleich(_felder_log(felder[i], reaktion), _median_ohne_luecken(
+                np.stack([puffer[j] for j in range(von, bis)])), mindest)
+            if w is not None:
+                kurve[i] = w
+    # 3. Ueber viele Bilder hinweg koennen sich winzige Fehler aufsummieren.
+    #    Den ganz langsamen Verlauf gibt darum weiter der Mittelwert vor.
+    abstand = ersatz - kurve
+    breite = int(min(FELD_LANGSAM, n // 2)) | 1
+    sigma = min(FELD_LANGSAM, n / 4.0)
+    for c in range(3):
+        kurve[:, c] += gaussian_filter1d(
+            median_filter(abstand[:, c], size=breite, mode='reflect'),
+            sigma=sigma, mode='reflect')
+    return kurve
+
+# --------------------------------------------------------------------------
+#  Kennlinie der Kamera
+#
+#  Eine Drittelstufe mehr Licht hebt im fertigen JPG die Schatten stark, die
+#  Mitten mittel und die Lichter kaum; Weiss bleibt Weiss. Wer das ganze Bild
+#  mit EINEM Faktor zurueckrechnet, laesst die Schatten zu hell und macht aus
+#  einem weissen Himmel einen grauen. Darum wird aus den Belichtungsspruengen
+#  der Serie selbst gemessen, wie stark jede Helligkeitsstufe reagiert.
+#
+#  Eine Kennlinie fuer die ganze Serie, nicht eine je Bild: Sie gehoert zur
+#  Kamera. Je Bild geschaetzt, haette eine schwarze Hose im Vordergrund die
+#  Schatten verbogen.
+# --------------------------------------------------------------------------
+KENN_STUFEN = np.array([4., 20., 45., 80., 120., 160., 200., 235., 255.])
+KENN_SPRUNG = 0.08           # ab so viel Unterschied (EV) taugt ein Bildpaar
+KENN_PAARE = 300             # mehr Bildpaare machen es nicht genauer
+KENN_GRENZEN = (0.05, 2.5)
+_KENN_GITTER = np.linspace(0.0, np.log2(255.0), 600)      # log2 der Stufe
+
+
+def _kenn_summe(reaktion):
+    """Weg auf der Kennlinie: noetige Belichtung bis zu jeder Stufe des Gitters."""
+    phi = np.interp(2.0 ** _KENN_GITTER, KENN_STUFEN, reaktion)
+    schritt = np.diff(_KENN_GITTER) * 0.5 * (1.0 / phi[1:] + 1.0 / phi[:-1])
+    return np.concatenate([[0.0], np.cumsum(schritt)])
+
+
+def belichtung_aus_stufe(stufe_log, reaktion):
+    """Welche Belichtung (EV) hinter einem Tonwert (log2 der Stufe) steckt."""
+    aus = np.interp(stufe_log, _KENN_GITTER, _kenn_summe(reaktion))
+    return np.where(np.isnan(stufe_log), np.nan, aus)
+
+
+def kennlinie_anwenden(stufe_log, belichtung, reaktion):
+    """log2 der Stufe nach einer Aenderung um 'belichtung' EV."""
+    weg = _kenn_summe(reaktion)
+    return np.interp(np.interp(stufe_log, _KENN_GITTER, weg) + belichtung,
+                     weg, _KENN_GITTER)
+
+
+def _kenn_paare(felder, kurve):
+    """Vergleichspunkte (vorher, nachher, Belichtung) aus Spruengen der Serie."""
+    n = len(felder)
+    hell = kurve.mean(axis=1)
+    paare = [(i, j) for i in range(n) for j in range(max(0, i - 4), min(n, i + 5))
+             if i != j and abs(hell[j] - hell[i]) >= KENN_SPRUNG]
+    if len(paare) > KENN_PAARE:
+        paare = [paare[int(k)] for k in np.linspace(0, len(paare) - 1, KENN_PAARE)]
+    aus = []
+    # Eine Belichtung fuer alle drei Kanaele, sonst steckte der Unterschied,
+    # den die Kennlinie beschreiben soll, schon in der Vorgabe.
+    kurve = np.repeat(hell[:, None], 3, axis=1)
+    for i, j in paare:
+        a, b = felder[i].astype(np.float32) / 256.0, felder[j].astype(np.float32) / 256.0
+        # Halb ausgefressene Felder sind Kanten, die sagen nichts - ausser
+        # sie sind rundum hell, dann ist es Himmel knapp an der Grenze.
+        klar = np.ones(len(a), bool)
+        for f in (a, b):
+            klar &= (f[:, 3] < 2.5) | (f[:, 3] > 250.0) | (f[:, :3].min(axis=1) > 200.0)
+        klar &= (a[:, :3].min(axis=1) > 1.0) & (b[:, :3].min(axis=1) > 1.0)
+        x, y = np.log2(a[klar, :3]), np.log2(b[klar, :3])
+        s = np.broadcast_to((kurve[j] - kurve[i])[None], x.shape)
+        # Was sich ganz anders aendert als die Belichtung, hat sich bewegt.
+        d = y - x
+        fest = (np.abs(d - s) < 0.05) | ((d / np.where(np.abs(s) < 1e-3, 1e-3, s) > -0.3)
+                                         & (d / np.where(np.abs(s) < 1e-3, 1e-3, s) < 2.5))
+        fest = fest.all(axis=1)
+        aus.append(np.stack([x[fest], y[fest], s[fest]], axis=-1).reshape(-1, 3))
+    return aus
+
+
+def _kenn_buendeln(punkte):
+    """Median je Stufe und Belichtung, damit Ausreisser nicht zaehlen."""
+    grenzen = np.array([1, 8, 14, 22, 32, 45, 60, 78, 98, 120, 145, 170, 195, 215, 235, 252, 256.])
+    e = np.digitize(2.0 ** punkte[:, 0], grenzen) * 1000 \
+        + np.round(np.clip(punkte[:, 2], -2, 2) / 0.05).astype(int) + 500
+    ordnung = np.argsort(e, kind='stable')
+    e, punkte = e[ordnung], punkte[ordnung]
+    anfang = np.flatnonzero(np.r_[True, e[1:] != e[:-1]])
+    aus = [np.r_[np.median(g, axis=0), len(g)] for g in np.split(punkte, anfang[1:])
+           if len(g) >= 40]
+    return np.array(aus).reshape(-1, 4)
+
+
+def _kenn_rest(q, g, gewicht):
+    """Abweichung der Kennlinie q von den gebuendelten Punkten g."""
+    # Wo Messwerte fehlen, zieht eine schwache Feder zurueck auf 1.
+    return np.concatenate([
+        gewicht * (kennlinie_anwenden(g[:, 0], g[:, 2], q) - g[:, 1]),
+        0.15 * (q - 1.0), 0.5 * np.diff(q)])
+
+
+def _kenn_anpassen(teile):
+    """Kennlinie aus Vergleichspunkten (gedaempfte kleinste Quadrate)."""
+    g = _kenn_buendeln(np.concatenate(teile))
+    if len(g) < 6 or len(np.unique(np.round(g[:, 0] * 2))) < 4:
+        return None
+    gewicht = np.sqrt(np.minimum(g[:, 3], 2000.0))
+    phi = np.ones(len(KENN_STUFEN))
+    r0, daempfung = _kenn_rest(phi, g, gewicht), 1e-2
+    for _ in range(40):
+        jac = np.empty((len(r0), len(phi)))
+        for k in range(len(phi)):
+            versuch = phi.copy()
+            versuch[k] += 1e-3
+            jac[:, k] = (_kenn_rest(versuch, g, gewicht) - r0) / 1e-3
+        a = jac.T @ jac
+        neu = np.clip(phi - np.linalg.solve(a + daempfung * np.diag(np.diag(a) + 1e-9),
+                                            jac.T @ r0), *KENN_GRENZEN)
+        r1 = _kenn_rest(neu, g, gewicht)
+        if r1 @ r1 < r0 @ r0:
+            fertig = np.abs(neu - phi).max() < 1e-4
+            phi, r0, daempfung = neu, r1, daempfung * 0.3
+            if fertig:
+                break
+        else:
+            daempfung *= 5.0
+            if daempfung > 1e6:
+                break
+    return phi
+
+
+def kennlinie_messen(felder, kurve):
+    """
+    Wie stark jede Stufe aus KENN_STUFEN auf Licht reagiert (1 = wie das Bild).
+
+    None, wenn die Serie keine brauchbaren Spruenge hat oder die Kennlinie
+    an Bildpaaren, die sie nicht kennt, nichts verbessert. Dann bleibt es
+    beim einfachen Faktor.
+    """
+    if len(felder) < 3 or any(f.shape != felder[0].shape for f in felder):
+        return None
+    paare = _kenn_paare(felder, np.asarray(kurve, dtype=np.float64))
+    if len(paare) < 6:
+        return None
+
+    # Gegenprobe: an der einen Haelfte messen, an der anderen pruefen.
+    probe = _kenn_anpassen(paare[0::2])
+    if probe is None:
+        return None
+    g = _kenn_buendeln(np.concatenate(paare[1::2]))
+    if not len(g):
+        return None
+    gewicht = np.sqrt(np.minimum(g[:, 3], 2000.0))
+    einfach = np.minimum(g[:, 0] + g[:, 2], _KENN_GITTER[-1])
+    vorher = np.average(np.abs(einfach - g[:, 1]), weights=gewicht)
+    nachher = np.average(np.abs(kennlinie_anwenden(g[:, 0], g[:, 2], probe) - g[:, 1]),
+                         weights=gewicht)
+    if nachher > 0.85 * vorher:
+        return None
+    return _kenn_anpassen(paare)
+
+
+def licht_messen(felder, mittel_log, check_abort=None):
+    """
+    Belichtungsverlauf und Kennlinie einer Serie: (verlauf, reaktion).
+
+    Beides haengt aneinander: Die Kennlinie braucht die Spruenge, und wie gross
+    ein Sprung in Licht war, sagt erst die Kennlinie. Rot liegt oft heller als
+    Blau und reagiert darum schwaecher - in Tonwerten gemessen, gaebe das einen
+    Farbstich. Also erst grob in Tonwerten, dann auf der Kennlinie. Ohne
+    brauchbare Kennlinie bleibt es beim Verlauf in Tonwerten.
+    """
+    mittel_log = np.asarray(mittel_log, dtype=np.float64)
+    verlauf = grob = hintergrund_verlauf(felder, mittel_log, check_abort)
+    reaktion = None
+    for _ in range(2):
+        neu = kennlinie_messen(felder, verlauf)
+        if neu is None:
+            return grob, None
+        reaktion = neu
+        verlauf = hintergrund_verlauf(
+            felder, belichtung_aus_stufe(mittel_log, reaktion), check_abort, reaktion)
+    return verlauf, reaktion
+
+
+def einstellungen_text(p, lang='de'):
+    """
+    Die Entflacker-Einstellungen eines Auftrags als eine Protokollzeile.
+
+    Ohne sie laesst sich einem Protokoll nicht ansehen, womit ein Video
+    entstanden ist - bei der Fehlersuche ist das die erste Frage.
+    """
+    de = lang != 'en'
+    szene = {1: ("Sonnenaufgang", "Sunrise"), 2: ("Sonnenuntergang", "Sunset")}.get(
+        p.get('scene_int'), ("Gleichbleibend", "Constant"))[0 if de else 1]
+    staerke = int(p.get('smooth_val', 50))
+    gerade = (" (reine Gerade)" if de else " (straight line)") if staerke >= 100 else ""
+    roi = p.get('roi_rel')
+    if roi:
+        x, y, b, h = (round(100 * float(v)) for v in roi)
+        bereich = (f"{b} × {h} % des Bildes, ab {x} % von links und {y} % von oben" if de
+                   else f"{b} × {h} % of the frame, from {x} % left and {y} % top")
+    else:
+        bereich = "ganzes Bild" if de else "whole frame"
+    teile = [(f"Lichtverlauf {szene}", f"light {szene}"),
+             (f"Deflicker-Stärke {staerke} %{gerade}", f"deflicker strength {staerke} %{gerade}"),
+             (f"Belichtung {float(p.get('ev_val', 0.0)):+.1f} EV",
+              f"exposure {float(p.get('ev_val', 0.0)):+.1f} EV"),
+             (f"Messbereich: {bereich}", f"measuring area: {bereich}")]
+    if p.get('format') == 'raw' and p.get('raw_mode') == 'pass2' and p.get('engine') != 'lr':
+        runden = max(0, int(p.get('calib_rounds', 2)))
+        teile.append((f"Nachkalibrierung: höchstens {runden}-mal" if runden else "ohne Nachkalibrierung",
+                      f"recalibration: up to {runden} times" if runden else "no recalibration"))
+    return ("> Einstellungen: " if de else "> Settings: ") + ", ".join(
+        z[0 if de else 1] for z in teile)
+
+
+def helligkeits_tabelle(faktoren, reaktion=None, ev=0.0):
+    """
+    Umrechnung aller 256 Stufen fuer B, G, R als (1, 256, 3) fuer cv2.LUT.
+
+    faktoren sind die Verstaerkungen je Kanal, die Belichtungskorrektur ev
+    schon eingerechnet. Ohne Kennlinie ist es genau diese Malnahme. Der
+    Wunsch des Nutzers (ev) laeuft nie ueber die Kennlinie, nur das Flackern.
+    """
+    stufen = np.arange(256, dtype=np.float64)
+    tab = np.empty((1, 256, 3), np.uint8)
+    for c in range(3):
+        if reaktion is None:
+            aus = stufen * float(faktoren[c])
+        else:
+            aus = np.zeros(256)
+            aus[1:] = 2.0 ** (kennlinie_anwenden(
+                np.log2(stufen[1:]), np.log2(float(faktoren[c])) - ev, reaktion) + ev)
+        tab[0, :, c] = np.clip(aus + 0.5, 0, 255).astype(np.uint8)
+    return tab
+
 
 def _srgb_tabelle():
     x = np.arange(256, dtype=np.float64) / 255.0
@@ -5728,9 +6108,14 @@ class ROIDialog(QtWidgets.QDialog):
         self.roi_rel = None
         layout = QtWidgets.QVBoxLayout(self)
         info = QtWidgets.QLabel(
-            "Ziehe mit gedrückter linker Maustaste einen Rahmen. (Abbrechen = kein Rahmen)"
+            "Ziehe mit gedrückter linker Maustaste einen Rahmen. Ohne Rahmen wird "
+            "über die ganze Fläche gemessen – dafür „Ohne Messbereich“. "
+            "Abbrechen lässt alles, wie es ist."
             if de else
-            "Drag a frame with the left mouse button held down. (Cancel = no frame)")
+            "Drag a frame with the left mouse button held down. Without a frame the "
+            "whole area is measured – use “No measuring area” for that. "
+            "Cancel leaves everything as it is.")
+        info.setWordWrap(True)
         info.setStyleSheet("color: #ffaa00; font-weight: bold;")
         layout.addWidget(info)
         self.lbl = QtWidgets.QLabel()
@@ -5745,7 +6130,20 @@ class ROIDialog(QtWidgets.QDialog):
         btn_box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
         btn_box.accepted.connect(self.accept)
         btn_box.rejected.connect(self.reject)
+        # Einen gesetzten Messbereich wieder loszuwerden ging bisher nur auf
+        # einem Weg, den niemand findet: Fenster oeffnen, nichts ziehen, OK.
+        # "Abbrechen" half nicht, obwohl der Hinweis es behauptete - der
+        # Aufrufer schaut nur auf OK, der alte Rahmen blieb also stehen.
+        self.btn_ohne = btn_box.addButton(
+            "Ohne Messbereich" if de else "No measuring area",
+            QtWidgets.QDialogButtonBox.DestructiveRole)
+        self.btn_ohne.clicked.connect(self._ohne_messbereich)
         layout.addWidget(btn_box)
+
+    def _ohne_messbereich(self):
+        """Hebt den Messbereich auf: gemessen wird wieder ueber das ganze Bild."""
+        self.roi_rel = None
+        self.accept()
 
     def mousePressEvent(self, event):
         self.origin = event.pos()
@@ -10776,6 +11174,9 @@ class Worker(QtCore.QThread):
                         f"> Moved {len(verschoben)} files from an older version into the "
                         f"{PL_ORDNER} folder."))
             mode = self.p.get('mode', 'normal')
+            if mode in ('normal', 'schnell') and self.p.get('entflackern', True):
+                self.log.emit(self._t(einstellungen_text(self.p),
+                                      einstellungen_text(self.p, 'en')))
             if mode == 'plain':
                 self._run_plain()
                 return
@@ -11301,12 +11702,14 @@ class Worker(QtCore.QThread):
                                   f"> JPG timelapse WITHOUT deflickering ({len(files)} images): "
                                   "the brightness stays as it is."))
         luma_vals, b_vals, g_vals, r_vals, valid_files = [], [], [], [], []
+        felder = []
         unlesbar = []
         start_time = time.time()
         for i, f in enumerate(files if entflackern else ()):
             self._check_abort()
-            res = get_brightness_jpg(f, roi)
+            res = get_brightness_jpg(f, roi, mit_feldern=True)
             if res:
+                felder.append(res[4])
                 luma_vals.append(res[0])
                 b_vals.append(res[1])
                 g_vals.append(res[2])
@@ -11330,11 +11733,26 @@ class Worker(QtCore.QThread):
         if not entflackern:
             valid_files = list(files)
             fac_b = fac_g = fac_r = np.ones(len(valid_files))
+            kennlinie = None
         else:
             if len(valid_files) < 3:
                 raise RuntimeError(self._t("Zu wenige lesbare JPG-Dateien für die Analyse.",
                                            "Too few readable JPG files for the analysis."))
-            a_luma = np.maximum(np.asarray(luma_vals, dtype=np.float64), 1e-3)
+            self.status.emit(self._t("Vergleiche mit dem Hintergrund...",
+                                     "Comparing with the background..."))
+            mittel = np.maximum(np.array([b_vals, g_vals, r_vals],
+                                         dtype=np.float64).T, 1e-3)
+            verlauf, kennlinie = licht_messen(felder, np.log2(mittel), self._check_abort)
+            b_vals, g_vals, r_vals = 2.0 ** verlauf.T
+            felder = None
+            if kennlinie is not None:
+                self.log.emit(self._t(
+                    "> Kennlinie der Kamera gemessen: Schatten, Mitten und Lichter "
+                    "werden getrennt ausgeglichen.",
+                    "> Camera response measured: shadows, midtones and highlights "
+                    "are balanced separately."))
+            a_luma = np.maximum(0.1140 * b_vals + 0.5870 * g_vals
+                                + 0.2989 * r_vals, 1e-3)
             t_luma = two_pass_smooth(a_luma, p['scene_int'], p['smooth_val'])
             t_luma = t_luma * (2 ** p['ev_val'])
 
@@ -11384,9 +11802,8 @@ class Worker(QtCore.QThread):
             roh = bild_datei_lesen(f, cv2.IMREAD_COLOR)
             if roh is None:
                 return None
-            fb, fg, fr = verstaerkung[f]
-            gain = np.array([fb, fg, fr], dtype=np.float32)
-            img = np.clip(roh.astype(np.float32) * gain + 0.5, 0, 255).astype(np.uint8)
+            img = cv2.LUT(roh, helligkeits_tabelle(
+                verstaerkung[f], kennlinie, p['ev_val'] if entflackern else 0.0))
             if hot_idx is not None:
                 img = apply_hotpixel_fix(img, hot_idx)
             return img
@@ -17678,7 +18095,7 @@ class MainWindow(QtWidgets.QWidget):
         if dlg.exec_() == QtWidgets.QDialog.Accepted:
             if dlg.roi_rel and dlg.roi_rel[2] > 0.05 and dlg.roi_rel[3] > 0.05:
                 self.roi_rel = dlg.roi_rel
-                self.btn_roi.setText(self._tab(" [✔] Messbereich (ROI) ist AKTIV! (Klick = neu)"))
+                self.btn_roi.setText(self._tab(" [✔] Messbereich (ROI) ist AKTIV! (Klick = ändern oder aufheben)"))
                 t_roi = self._farben()
                 self.btn_roi.setStyleSheet(
                     f"border: 1px solid {t_roi['accent']}; color: {t_roi['accent']};")
@@ -18408,9 +18825,12 @@ class MainWindow(QtWidgets.QWidget):
         if float(daten.get('clip', 0.0)) > CLIP_SCHWELLE_VORSCHAU:
             m = QtWidgets.QLabel("\u25b2")
             m.setStyleSheet(f"color: {t_k['warn']}; font-size: 11px;")
-            m.setToolTip(self._t("Ausgefressene Lichter (vorläufig, aus dem "
-                                 "Vorschaubild)", "Blown highlights "
-                                 "(preliminary, from the preview)"))
+            if self.rb_raw.isChecked():
+                m.setToolTip(self._t("Ausgefressene Lichter (vorläufig, aus dem "
+                                     "Vorschaubild)", "Blown highlights "
+                                     "(preliminary, from the preview)"))
+            else:
+                m.setToolTip(self._t("Ausgefressene Lichter", "Blown highlights"))
             fuss.addWidget(m)
         if float(daten.get('hl_bunt', 0.0)) > 0.15:
             m = QtWidgets.QLabel("\u25cf")
@@ -19155,14 +19575,19 @@ class MainWindow(QtWidgets.QWidget):
             return
         anteil = 100.0 * anzahl / gesamt
         genau = (quelle == 'raw')
+        # Eine reine JPG-Serie hat weder Sensordaten noch einen Pass 1: Was
+        # hier gemessen wird, ist schon das Endgueltige.
+        nur_jpg = not genau and not self.rb_raw.isChecked()
         if anzahl == 0:
             kurz = self._t("·  Lichter in Ordnung", "·  highlights fine")
             tip = self._t(
                 "Kein Bild hat nennenswert ausgefressene Lichter."
                 + ("\nGemessen an den Sensordaten in 16 Bit." if genau else
+                   "\nGemessen an den JPGs selbst." if nur_jpg else
                    "\nGemessen an den Vorschaubildern der Kamera."),
                 "No frame has noticeably blown highlights."
                 + ("\nMeasured on the 16-bit sensor data." if genau else
+                   "\nMeasured on the JPGs themselves." if nur_jpg else
                    "\nMeasured on the camera preview images."))
             self._clip_warn = False
         else:
@@ -19171,7 +19596,7 @@ class MainWindow(QtWidgets.QWidget):
                  else f"⚠ {anzahl} Bilder mit ausgefressenen Lichtern"),
                 (f"⚠ {anzahl} frame with blown highlights" if anzahl == 1
                  else f"⚠ {anzahl} frames with blown highlights"))
-            if not genau:
+            if not genau and not nur_jpg:
                 kurz += self._t(" (vorläufig)", " (provisional)")
             liste = "\n".join(
                 self._t(f"Bild {i}: {100.0 * v:.1f} % der Pixel geklippt",
@@ -19196,6 +19621,20 @@ class MainWindow(QtWidgets.QWidget):
                     "For the deflicker this is harmless: the measurement leaves "
                     "clipped areas out, together with a narrow seam, as long as "
                     "at least a fifth of the frame remains.")
+            elif nur_jpg:
+                erklaerung = self._t(
+                    f"{anzahl} von {gesamt} Bildern ({anteil:.0f} %) haben mehr als "
+                    f"{100 * CLIP_SCHWELLE_VORSCHAU:.0f} % geklippte Pixel.\n"
+                    "Gemessen an den JPGs selbst - was dort weiß ist, hat keine "
+                    "Zeichnung mehr und lässt sich nicht zurückholen.\n"
+                    "Für den Deflicker ist das unschädlich: Die Messung lässt "
+                    "ausgebrannte Stellen aus.",
+                    f"{anzahl} of {gesamt} frames ({anteil:.0f} %) have more than "
+                    f"{100 * CLIP_SCHWELLE_VORSCHAU:.0f} % clipped pixels.\n"
+                    "Measured on the JPGs themselves - what is white there has no "
+                    "detail left and cannot be brought back.\n"
+                    "For the deflicker this is harmless: the measurement leaves "
+                    "clipped areas out.")
             else:
                 erklaerung = self._t(
                     f"{anzahl} von {gesamt} Bildern ({anteil:.0f} %) haben mehr als "

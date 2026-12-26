@@ -190,5 +190,46 @@ a8._marken_protokollieren(bericht)
 pruef(len(a8.zeilen) == 1 and "15" in a8.zeilen[0],
       "der Bericht aus hyperlapse_spur laesst sich nicht ausgeben")
 
+print("=== Einstellungen im Protokoll ===")
+# Ohne diese Zeile laesst sich einem Protokoll nicht ansehen, womit ein
+# Video entstanden ist.
+z = pm.einstellungen_text({'scene_int': 3, 'smooth_val': 50, 'ev_val': 0.1, 'format': 'jpg'})
+pruef(z == "> Einstellungen: Lichtverlauf Gleichbleibend, Deflicker-Stärke 50 %, "
+           "Belichtung +0.1 EV, Messbereich: ganzes Bild", f"JPG-Lauf: {z}")
+z = pm.einstellungen_text({'scene_int': 1, 'smooth_val': 100, 'ev_val': -0.5, 'format': 'jpg',
+                           'roi_rel': (0.1, 0.25, 0.5, 0.4)})
+pruef("Sonnenaufgang" in z and "100 % (reine Gerade)" in z and "-0.5 EV" in z
+      and "50 × 40 % des Bildes, ab 10 % von links und 25 % von oben" in z, f"mit Messbereich: {z}")
+raw = {'scene_int': 2, 'smooth_val': 30, 'ev_val': 0.0, 'format': 'raw', 'raw_mode': 'pass2',
+       'calib_rounds': 2, 'engine': 'rt'}
+pruef("höchstens 2-mal" in pm.einstellungen_text(raw), "RAW nennt die Nachkalibrierung")
+pruef("Nachkalibrierung" not in pm.einstellungen_text(dict(raw, engine='lr')),
+      "Lightroom hat keine Nachkalibrierung")
+pruef("Nachkalibrierung" not in pm.einstellungen_text(dict(raw, raw_mode='pass1')),
+      "Pass 1 auch nicht")
+z = pm.einstellungen_text(raw, 'en')
+pruef(z.startswith("> Settings: light Sunset, deflicker strength 30 %") and "whole frame" in z,
+      f"englisch: {z}")
+o9 = os.path.join(ARBEIT, "protokoll_lauf")
+shutil.rmtree(o9, ignore_errors=True)
+d9, _ = szene(o9, n=50, art="jpg")
+e9 = lauf(parameter(o9, d9, make_video=False, smooth_val=42))
+pruef(e9.ok() and sum("Deflicker-Stärke 42 %" in x for x in e9.log) == 1, "steht genau einmal im Lauf")
+e9 = lauf(parameter(o9, d9, make_video=False, entflackern=False))
+pruef(e9.ok() and not any("Einstellungen:" in x for x in e9.log), "ohne Entflackern steht sie nicht da")
+
+print("=== Ausgefressene Lichter: JPG ist nicht RAW ===")
+g = pm.MainWindow()
+zeilen = []
+g._on_log = zeilen.append
+g.rb_jpg.setChecked(True); g.rb_raw.setChecked(False)
+g._zeige_lichter(15, 236, [(3, 0.02)], quelle='vorschau')
+pruef("vorläufig" not in g.lbl_clip.text(), f"bei JPG ist nichts vorlaeufig: {g.lbl_clip.text()}")
+pruef(zeilen and "an den JPGs selbst" in zeilen[-1] and "RAW" not in zeilen[-1]
+      and "Pass 1" not in zeilen[-1], f"kein Wort von RAW oder Pass 1: {zeilen[-1:]}")
+g.rb_jpg.setChecked(False); g.rb_raw.setChecked(True)
+g._zeige_lichter(15, 236, [(3, 0.02)], quelle='vorschau')
+pruef("vorläufig" in g.lbl_clip.text() and "Pass 1" in zeilen[-1], "bei RAW bleibt der Hinweis")
+
 print(f"\n{OK} Pruefungen bestanden, {FEHL} fehlgeschlagen")
 sys.exit(1 if FEHL else 0)

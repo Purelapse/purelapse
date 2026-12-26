@@ -149,7 +149,7 @@ TRANSLATIONS = {
     " Durchsuchen…": " Browse…",
     " Aktualisieren": " Refresh",
     " [+] Messbereich (ROI) festlegen": " [+] Set measuring area (ROI)",
-    " [✔] Messbereich (ROI) ist AKTIV! (Klick = neu)": " [✔] Measuring area (ROI) ACTIVE! (click to redo)",
+    " [✔] Messbereich (ROI) ist AKTIV! (Klick = ändern oder aufheben)": " [✔] Measuring area (ROI) ACTIVE! (click to change or clear)",
     " [✥] 16:9 Kamerafahrt / Crop": " [✥] 16:9 camera move / crop",
     " Zurücksetzen…": " Reset…",
     " Rohfassung": " Untouched",
