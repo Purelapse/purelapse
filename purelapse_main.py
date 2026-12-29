@@ -416,9 +416,10 @@ def dateien_fuer_messung(files, auslassen, saum=NACHT_SAUM, behalten=None):
         if saum:
             noetig[a:min(b + 1, a + saum)] = True
             noetig[max(a, b - saum + 1):b + 1] = True
-    for stamm in (behalten or ()):
+    behalten = set(behalten or ())
+    if behalten:
         for i, f in enumerate(files):
-            if datei_stamm(f) == stamm:
+            if datei_stamm(f) in behalten:
                 noetig[i] = True
     return [f for f, k in zip(files, noetig) if k]
 
@@ -470,17 +471,28 @@ def bilder_suchen(ordner, endungen, tief=False):
     Bilder eines Unterordners bleiben in ihrer Reihenfolge beieinander.
     """
     endungen = tuple(e.lower() for e in endungen)
+
+    def passt(n):
+        # "._DSC_0001.NEF" legt macOS auf fremden Laufwerken neben jedes
+        # Bild: ein paar Kilobyte Verwaltungsdaten, kein Bild.
+        return (not n.startswith("._")
+                and os.path.splitext(n)[1].lower() in endungen)
+
     if not tief:
-        out = []
-        for ext in endungen:
-            out += glob.glob(os.path.join(ordner, "*" + ext))
-            out += glob.glob(os.path.join(ordner, "*" + ext.upper()))
-        return ohne_doppelte(out)
+        # Die Namen des Ordners lesen statt mit Mustern zu suchen: Ein
+        # Muster nimmt eckige Klammern im Ordnernamen als Zeichenauswahl
+        # ("Urlaub [2026]" fand kein einziges Bild) und kennt nur ganz
+        # klein und ganz gross geschriebene Endungen ("DSC_1.Jpg" fehlte).
+        try:
+            namen = os.listdir(ordner)
+        except OSError:
+            return []
+        return ohne_doppelte(os.path.join(ordner, n) for n in namen if passt(n))
     out = []
     for wurzel, unter, dateien in os.walk(ordner):
         unter[:] = sorted(u for u in unter if not eigener_ordner(u))
         for n in dateien:
-            if os.path.splitext(n)[1].lower() in endungen:
+            if passt(n):
                 out.append(os.path.join(wurzel, n))
     return ohne_doppelte(out)
 
@@ -543,7 +555,7 @@ TELEFON_CRF = 24
 TELEFON_FPS = 30
 
 
-def find_original_raw(target_dir, stem):
+def find_original_raw(target_dir, stem, inhalt=None):
     """
     Sucht zu einer Kennung (Dateiname ohne Endung, mit Unterordnern
     "100/DSC_0001") die zugehoerige RAW-Datei.
@@ -553,14 +565,22 @@ def find_original_raw(target_dir, stem):
     dann, wenn die Datei "DSC_0001.NEF" heisst. Purelapse gaebe sonst
     einen Pfad zurueck, den es so nicht gibt - und Begleitdatei,
     Zwischenbild und Kennung lauteten anders als die Datei daneben.
+
+    'inhalt' (ein dict) merkt sich, was in den Ordnern steht - fuer
+    Schleifen ueber eine ganze Serie, die sonst je Bild den ganzen Ordner
+    neu auflisten.
     """
     teile = str(stem).split("/")
     ordner = os.path.join(target_dir, *teile[:-1])
     name = teile[-1]
-    try:
-        da = set(os.listdir(ordner))
-    except OSError:
-        da = set()
+    da = None if inhalt is None else inhalt.get(ordner)
+    if da is None:
+        try:
+            da = set(os.listdir(ordner))
+        except OSError:
+            da = set()
+        if inhalt is not None:
+            inhalt[ordner] = da
     for ext in RAW_EXTS:
         for e in (ext, ext.upper()):
             if name + e in da:
@@ -2260,11 +2280,14 @@ def parallel_messen(funktion, argumente, threads, pruefe_abbruch=None, melde=Non
                 while True:
                     if pruefe_abbruch:
                         pruefe_abbruch()
-                    try:
-                        ergebnisse[i] = auftrag.result(timeout=0.25)
+                    # Warten und Abholen getrennt: Seit Python 3.11 ist
+                    # der Zeitablauf des Wartens derselbe Fehler wie eine
+                    # Zeitueberschreitung IN der Messung (Netzlaufwerk) -
+                    # die wurde hier fuer "noch nicht fertig" gehalten,
+                    # und die Schleife lief ohne Ende.
+                    if concurrent.futures.wait([auftrag], timeout=0.25)[0]:
+                        ergebnisse[i] = auftrag.result()
                         break
-                    except concurrent.futures.TimeoutError:
-                        continue
                 if melde:
                     melde(i + 1, n)
         except BaseException:
@@ -3396,6 +3419,28 @@ def measure_jpg_linear(filepath, roi_rel=None):
         img = img[y1:y1 + h1, x1:x1 + w1]
     return jpg_belichtung(img, jpg_lichtermaske(img))
 
+def sensor_lage(maske, flip):
+    """
+    Bringt eine Maske aus der Lage des Sensors in die des entwickelten Bildes.
+
+    Das Bild dreht die Entwicklung so, wie die Kamera gehalten wurde
+    (flip: 3 kopfueber, 5 und 6 hochkant), die Sensordaten liegen immer wie
+    der Sensor. Ohne das Drehen laege die Maske der ausgebrannten Stellen
+    bei einer kopfueber haengenden Kamera am falschen Ende des Bildes.
+    """
+    try:
+        flip = int(flip or 0)
+    except (TypeError, ValueError):
+        return maske
+    if flip & 2:
+        maske = maske[::-1, :]
+    if flip & 1:
+        maske = maske[:, ::-1]
+    if flip & 4:
+        maske = maske.T
+    return maske
+
+
 def measure_nef(filepath, roi_rel=None):
     """
     Misst Helligkeit eines RAWs in linearem Licht.
@@ -3422,6 +3467,8 @@ def measure_nef(filepath, roi_rel=None):
                     zellen = roh[:h2, :w2].reshape(h2 // 2, 2, w2 // 2, 2).max(axis=(1, 3))
                     zellen_voll = zellen >= 0.98 * weiss
                     sensor_clip = float(zellen_voll.mean())
+                    zellen_voll = sensor_lage(zellen_voll,
+                                              getattr(raw.sizes, 'flip', 0))
             except Exception:
                 sensor_clip = None
             rgb = raw.postprocess(use_camera_wb=True, half_size=True,
@@ -3639,21 +3686,32 @@ def _verhaeltnis_messung(bloecke, form, kern, fenster=12):
     out = [None] * len(bloecke)
     if len(idx) < 2:
         return out
-    s = np.stack([bloecke[i][0].ravel() for i in idx]).astype(np.float64)
-    v = np.stack([(cv2.dilate(bloecke[i][1].astype(np.uint8), kern) > 0).ravel() for i in idx])
-    s_frei = np.where(v, np.nan, s)
+    # Gebraucht werden je Bild nur die Nachbarn im Fenster. Alle Bilder auf
+    # einmal in doppelter Genauigkeit waeren bei 5.000 Bildern einige
+    # Gigabyte - darum wandert das Fenster mit.
     n = len(idx)
+    zeilen = {}
+
+    def zeile(k):
+        if k not in zeilen:
+            werte = bloecke[idx[k]][0].ravel().astype(np.float64)
+            belegt = (cv2.dilate(bloecke[idx[k]][1].astype(np.uint8), kern) > 0).ravel()
+            zeilen[k] = (werte, belegt, np.where(belegt, np.nan, werte))
+        return zeilen[k]
+
     for j, i in enumerate(idx):
         von, bis = max(0, j - fenster), min(n, j + fenster + 1)
-        bezug = _nan_median_spalten(s_frei[von:bis])
-        frei = np.isfinite(bezug) & ~v[j]
+        zeilen.pop(von - 1, None)
+        bezug = _nan_median_spalten(np.stack([zeile(k)[2] for k in range(von, bis)]))
+        s_j, v_j = zeile(j)[:2]
+        frei = np.isfinite(bezug) & ~v_j
         if not frei.any():
             continue
         # Sehr dunkle Bloecke rauschen - sie bestimmen das Verhaeltnis nicht mit
         frei &= bezug > np.nanmax(bezug) * 0.01
         if frei.sum() < max(4, int(0.05 * frei.size)):
             continue
-        q = s[j][frei] / bezug[frei]
+        q = s_j[frei] / bezug[frei]
         skala = float(np.nanmean(bezug[np.isfinite(bezug)])) / bloecke[i][2]
         out[i] = float(np.median(q)) * skala
     return out
@@ -3817,6 +3875,7 @@ def video_eckdaten(pfad):
     """
     try:
         r = subprocess.run([FFMPEG_BIN, "-hide_banner", "-i", pfad],
+                           stdin=subprocess.DEVNULL,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                            timeout=30, **OHNE_FENSTER)
     except (OSError, subprocess.SubprocessError):
@@ -4058,11 +4117,17 @@ def kachel_bauen(img, roi_rel=None):
         pts = np.column_stack((np.arange(hist_w), hist_h - np.int32(np.round(hist.flatten()))))
         cv2.polylines(hist_bgr, [pts], False, colors[i], 1, cv2.LINE_AA)
     hist_bgr[0, :] = [60, 60, 60]
-    if roi_rel:
-        cv2.rectangle(img_small, (x1, y1), (x1 + w1, y1 + h1), (0, 255, 255), 1)
     rgb_img = cv2.cvtColor(img_small, cv2.COLOR_BGR2RGB)
+    gezeigt = rgb_img
+    if roi_rel:
+        # Der gelbe Rahmen gehoert nur in die Anzeige. Er wurde frueher in
+        # das Bild selbst gezeichnet - und das ging danach in die Messung
+        # der Lichter (reines Gelb zaehlt als ausgefressen: mit Messbereich
+        # galt jedes Bild als ueberbelichtet) und in den Zwischenspeicher.
+        gezeigt = rgb_img.copy()
+        cv2.rectangle(gezeigt, (x1, y1), (x1 + w1, y1 + h1), (255, 255, 0), 1)
     hist_rgb = cv2.cvtColor(hist_bgr, cv2.COLOR_BGR2RGB)
-    combined_img = np.vstack((rgb_img, hist_rgb))
+    combined_img = np.vstack((gezeigt, hist_rgb))
     return combined_img, rgb_img, img_small, (b_mean, g_mean, r_mean)
 
 def get_exif_data(filepath):
@@ -4070,18 +4135,36 @@ def get_exif_data(filepath):
     try:
         with open(filepath, 'rb') as f:
             tags = exifread.process_file(f, details=False)
-            if 'EXIF ExposureTime' in tags:
-                val = tags['EXIF ExposureTime'].values[0]
-                data['shutter'] = float(val.num) / float(val.den)
-            if 'EXIF ISOSpeedRatings' in tags:
-                data['iso'] = int(tags['EXIF ISOSpeedRatings'].values[0])
-            if 'EXIF FNumber' in tags:
-                val = tags['EXIF FNumber'].values[0]
-                data['aperture'] = float(val.num) / float(val.den)
-            if 'Image DateTime' in tags:
-                data['time'] = str(tags['Image DateTime'])
+    except Exception:
+        return data
+    # Jedes Feld fuer sich: Ein manuelles Objektiv meldet die Blende als
+    # 0/0, und dieser eine Bruch riss frueher alles Folgende mit - das Bild
+    # hatte dann auch keine Aufnahmezeit mehr.
+    try:
+        val = tags['EXIF ExposureTime'].values[0]
+        data['shutter'] = float(val.num) / float(val.den)
     except Exception:
         pass
+    try:
+        data['iso'] = int(tags['EXIF ISOSpeedRatings'].values[0])
+    except Exception:
+        pass
+    try:
+        val = tags['EXIF FNumber'].values[0]
+        data['aperture'] = float(val.num) / float(val.den)
+    except Exception:
+        pass
+    # Die Aufnahmezeit zuerst. "Image DateTime" ist die Zeit der letzten
+    # Aenderung - bei exportierten JPGs die des Exports, und nach der
+    # wurden die Bilder dann sortiert.
+    for feld in ('EXIF DateTimeOriginal', 'EXIF DateTimeDigitized', 'Image DateTime'):
+        try:
+            text = str(tags[feld]).strip()
+        except Exception:
+            continue
+        if text and not text.startswith("0000"):
+            data['time'] = text
+            break
     return data
 
 def exif_series(files):
@@ -4880,6 +4963,64 @@ def bild_lesen(pfad):
 def bild_hoechstwert(img):
     return 65535 if img.dtype == np.uint16 else 255
 
+# --------------------------------------------------------------------------
+#  Bilderliste eines Auftrags der Warteschlange
+#
+#  Ein Auftrag merkte sich frueher nur den Ordner und nahm beim Start ALLE
+#  Bilder darin, nach Namen sortiert. Startbild und Endbild galten damit
+#  nicht mehr, und Bilder, die das Fenster nach Aufnahmezeit geordnet
+#  hatte, liefen wieder in der Reihenfolge ihrer Namen. Die Liste liegt in
+#  einer eigenen Datei: In der Konfiguration waere sie bei zehntausenden
+#  Bildern zu gross - die wird bei jeder Einstellung neu geschrieben.
+# --------------------------------------------------------------------------
+def auftrag_listen_ordner():
+    return os.path.join(daten_ordner(), "warteschlange")
+
+
+def auftrag_liste_merken(ordner, dateien):
+    """Legt die Bilderliste eines Auftrags ab. Rueckgabe: Kennung oder ""."""
+    namen = []
+    for f in dateien:
+        try:
+            namen.append(os.path.relpath(f, ordner).replace(os.sep, "/"))
+        except ValueError:
+            return ""
+    kennung = hashlib.sha1(("%r|%s|%d" % (time.time(), ordner, len(namen)))
+                           .encode("utf-8")).hexdigest()[:16]
+    try:
+        os.makedirs(auftrag_listen_ordner(), exist_ok=True)
+        datei_atomar(os.path.join(auftrag_listen_ordner(), kennung + ".json"),
+                     json.dumps(namen, ensure_ascii=False))
+    except OSError:
+        return ""
+    return kennung
+
+
+def auftrag_liste_lesen(ordner, kennung):
+    """Die gemerkten Bilder, soweit es sie noch gibt - oder None."""
+    if not kennung:
+        return None
+    try:
+        with open(os.path.join(auftrag_listen_ordner(), str(kennung) + ".json"),
+                  "r", encoding="utf-8") as f:
+            namen = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(namen, list):
+        return None
+    dateien = [os.path.join(ordner, *str(n).split("/")) for n in namen]
+    return [f for f in dateien if os.path.isfile(f)] or None
+
+
+def auftrag_liste_loeschen(kennung):
+    if not kennung:
+        return
+    try:
+        os.remove(os.path.join(auftrag_listen_ordner(), str(kennung) + ".json"))
+    except OSError:
+        pass
+
+
 def load_queue():
     data = konfig_lesen('warteschlange', standard=[])
     return data if isinstance(data, list) else []
@@ -5044,6 +5185,10 @@ def build_hotpixel_map(files, status_sig, check_abort, samples=15, threshold=24)
         med = cv2.medianBlur(img, 3)
         dev = cv2.absdiff(img, med)
         hit = (dev > threshold).astype(np.uint16)
+        if counter is not None and hit.shape != counter.shape:
+            # Ein Bild anderer Groesse (Hochformat zwischen Querformat)
+            # hat andere Sensorpunkte an anderer Stelle - es zaehlt nicht mit.
+            continue
         counter = hit if counter is None else counter + hit
         used += 1
         status_sig.emit(f"Suche defekte Pixel: {i+1}/{len(picks)}")
@@ -5309,12 +5454,32 @@ def telemetrie_zeichnen(bild, text, hoehe, hoechst):
     return bild
 
 
+_HOT_DY = np.repeat(np.arange(-1, 2), 3)
+_HOT_DX = np.tile(np.arange(-1, 2), 3)
+
+
 def apply_hotpixel_fix(img, idx):
     """Ersetzt die als defekt erkannten Punkte durch den lokalen Median."""
     if idx is None:
         return img
-    med = cv2.medianBlur(img, 3)
-    img[idx] = med[idx]
+    if (idx[0].size and (int(idx[0].max()) >= img.shape[0]
+                         or int(idx[1].max()) >= img.shape[1])):
+        return img      # Bild anderer Groesse: die Karte gilt hier nicht
+    if len(idx) != 2 or img.ndim not in (2, 3) or idx[0].size * 50 > img.shape[0] * img.shape[1]:
+        med = cv2.medianBlur(img, 3)
+        img[idx] = med[idx]
+        return img
+    if not idx[0].size:
+        return img
+    # Der Median wird nur an den defekten Punkten gebraucht - das ganze
+    # Bild zu filtern kostet bei 24 Megapixeln je Bild einige zehn
+    # Millisekunden. Am Rand zaehlt der Randpunkt doppelt, wie bei
+    # cv2.medianBlur.
+    ys = idx[0].astype(np.intp)[:, None]
+    xs = idx[1].astype(np.intp)[:, None]
+    yy = np.clip(ys + _HOT_DY[None], 0, img.shape[0] - 1)
+    xx = np.clip(xs + _HOT_DX[None], 0, img.shape[1] - 1)
+    img[idx] = np.sort(img[yy, xx], axis=1)[:, 4]
     return img
 
 # Hyperlapse: So wenige verfolgbare Punkte duerfen im Ankerkasten
@@ -5661,7 +5826,7 @@ def hyperlapse_spur(files, anker, status_sig=None, prog_sig=None,
         if grau is None:
             if i:
                 versatz.append(list(versatz[-1]))
-                verloren.append(i)
+            verloren.append(i)
             continue
         if vorher is None:
             masse = (grau.shape[1], grau.shape[0])
@@ -5683,6 +5848,11 @@ def hyperlapse_spur(files, anker, status_sig=None, prog_sig=None,
             null_bild, null_punkte = klein, punkte
             ref_bild, ref_punkte = klein, punkte
             vorher = klein
+            if i:
+                # Die Bilder davor waren unlesbar. Auch dieses braucht
+                # seinen Eintrag, sonst gilt jede Verschiebung fuer das
+                # Bild davor.
+                versatz.append([0.0, 0.0, 0.0])
             continue
         klein = (grau if grau.shape[1::-1] == ziel_groesse
                  else cv2.resize(grau, ziel_groesse,
@@ -6018,16 +6188,23 @@ def calculate_stabilization(files, status_sig, prog_sig, check_abort,
     prev_gray = None
     prev_pts = None
     start_time = time.time()
-    for i, f in enumerate(files):
+    # Gelesen wird im Voraus und nebenher (bilder_vorauslesen); verfolgt
+    # wird weiter streng der Reihe nach.
+    for i, img in enumerate(bilder_vorauslesen(files, lesen or grau_lesen)):
         check_abort()
-        img = (lesen or grau_lesen)(f)
         if img is None:
+            # Je Bild ein Eintrag, auch fuer ein unlesbares - sonst gilt
+            # von hier an jede Verschiebung fuer das Bild davor.
+            if i:
+                transforms.append([0.0, 0.0, 0.0])
             continue
         scale = 800.0 / max(img.shape[0], img.shape[1])
         img_small = cv2.resize(img, (0, 0), fx=scale, fy=scale)
         if prev_gray is None:
             prev_gray = img_small
             prev_pts = cv2.goodFeaturesToTrack(prev_gray, maxCorners=200, qualityLevel=0.01, minDistance=30)
+            if i:
+                transforms.append([0.0, 0.0, 0.0])
             continue
         if prev_pts is None or len(prev_pts) < 10:
             prev_pts = cv2.goodFeaturesToTrack(prev_gray, maxCorners=200, qualityLevel=0.01, minDistance=30)
@@ -6120,6 +6297,11 @@ class ROIDialog(QtWidgets.QDialog):
         layout.addWidget(info)
         self.lbl = QtWidgets.QLabel()
         self.lbl.setPixmap(QtGui.QPixmap.fromImage(qimg))
+        # Das Feld ist genau so gross wie das Bild: Gerechnet wird unten
+        # mit seiner Groesse, und in einem groesser gezogenen Fenster
+        # wuchs es ueber das Bild hinaus - der Messbereich sass dann
+        # woanders, als er gezeichnet war.
+        self.lbl.setFixedSize(qimg.width(), qimg.height())
         self.lbl.setCursor(QtCore.Qt.CrossCursor)
         layout.addWidget(self.lbl)
         self.rubberBand = QtWidgets.QRubberBand(QtWidgets.QRubberBand.Rectangle, self.lbl)
@@ -6155,8 +6337,12 @@ class ROIDialog(QtWidgets.QDialog):
 
     def mouseReleaseEvent(self, event):
         rect = self.rubberBand.geometry()
-        w, h = self.lbl.width(), self.lbl.height()
-        self.roi_rel = (rect.x() / w, rect.y() / h, rect.width() / w, rect.height() / h)
+        w, h = max(1, self.lbl.width()), max(1, self.lbl.height())
+        # Ueber den Bildrand hinaus gezogen: auf das Bild beschneiden.
+        x0, y0 = max(0, rect.x()), max(0, rect.y())
+        x1 = min(w, rect.x() + rect.width())
+        y1 = min(h, rect.y() + rect.height())
+        self.roi_rel = (x0 / w, y0 / h, max(0, x1 - x0) / w, max(0, y1 - y0) / h)
 
 
 class HyperlapseProbe(QtCore.QThread):
@@ -6502,7 +6688,11 @@ class HyperlapseDialog(QtWidgets.QDialog):
                 pass
         if probe.isRunning():
             probe.abbrechen()
-            probe.wait(3000)
+            if not probe.wait(3000):
+                # Haengt er noch (langsame Platte, Netzlaufwerk), darf die
+                # letzte Referenz nicht wegfallen: Qt zerstoerte sonst
+                # einen laufenden Faden, und das Programm stuerzte ab.
+                faden_nachlaufen(probe)
         self.btn_probe.setEnabled(True)
 
     def _film_anhalten(self):
@@ -7111,9 +7301,11 @@ class CameraPathDialog(QtWidgets.QDialog):
 
 class ResetDialog(QtWidgets.QDialog):
     """Arbeitsdateien im Bilderordner loeschen."""
-    def __init__(self, target_dir, lang, parent=None):
+    def __init__(self, target_dir, lang, parent=None, tief=False):
         super().__init__(parent)
         self.target_dir = target_dir
+        # Mit Unterordnern: auch deren Begleitdateien gehoeren dazu
+        self.tief = bool(tief)
         de = (lang == 'de')
         self.setWindowTitle("Zurücksetzen" if de else "Reset")
         self.setMinimumWidth(560)
@@ -7179,19 +7371,40 @@ class ResetDialog(QtWidgets.QDialog):
             p = pl_datei(d, name)
             if os.path.exists(p):
                 g['logs'].append(p)
-        for name in (DEFLICKER_DB, CALIB_DB):
+        # Auch das gemessene Restflackern und der Modus von Pass 1 sind
+        # Betriebsdaten - blieben sie liegen, bliebe der Ordner Purelapse
+        # stehen und das Diagramm zeigte Werte eines geloeschten Laufs.
+        for name in (DEFLICKER_DB, CALIB_DB, RESULT_DB, MODUS_DB):
             p = pl_datei(d, name)
             if os.path.exists(p):
                 g['state'].append(p)
+        # Was mit einer Gruppe verschwindet, ohne mitgezaehlt zu werden:
+        # das Verzeichnis der entwickelten Bilder.
+        self._dazu = {'output': []}
         out = zwischen_ordner(d)
         if os.path.isdir(out):
-            g['output'] = sorted({p for ext in ZW_JPG + ZW_TIF
-                                  for p in glob.glob(os.path.join(out, "*" + ext))})
+            # Bilder aus Unterordnern liegen auch hier in Unterordnern. Der
+            # Ordner gehoert Purelapse, darum immer bis ganz nach unten.
+            endungen = tuple(e.lower() for e in ZW_JPG + ZW_TIF)
+            bilder = set()
+            for wurzel, _ordner, namen in os.walk(out):
+                for name in namen:
+                    if name.lower().endswith(endungen):
+                        bilder.add(os.path.join(wurzel, name))
+                    elif name == DEV_INDEX:
+                        self._dazu['output'].append(os.path.join(wurzel, name))
+            g['output'] = sorted(bilder)
         # Ueber ein Set gesammelt, damit .xmp (Darktable-Endung) nicht doppelt
         # gezaehlt wird, wenn eng('ext') bereits '.xmp' ist.
+        ordner = {d}
+        if getattr(self, 'tief', False):
+            # dieselben Unterordner, aus denen die Bildleiste ihre Bilder holt
+            ordner.update(os.path.dirname(f) for f in
+                          find_raw_files(d, True) + find_jpg_files(d, True))
         sidecar_paths = set()
-        for ext in ('*' + eng('ext'), '*' + eng('ext').upper(), "*.xmp", "*.XMP"):
-            sidecar_paths.update(glob.glob(os.path.join(d, ext)))
+        for wo in ordner:
+            for ext in ('*' + eng('ext'), '*' + eng('ext').upper(), "*.xmp", "*.XMP"):
+                sidecar_paths.update(glob.glob(os.path.join(glob.escape(wo), ext)))
         g['sidecars'] = sorted(sidecar_paths)
         return g
 
@@ -7222,13 +7435,51 @@ class ResetDialog(QtWidgets.QDialog):
                     self.deleted += 1
                 except OSError:
                     pass
-        # Leer gewordene Ordner mit wegraeumen (rmdir loescht nur leere)
-        for leer in (zwischen_ordner(self.target_dir), pl_ordner(self.target_dir)):
+            for p in getattr(self, '_dazu', {}).get(k, ()):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+        # Leer gewordene Ordner mit wegraeumen (rmdir loescht nur leere),
+        # von unten nach oben - auch die der Unterordner.
+        out = zwischen_ordner(self.target_dir)
+        leere = [w for w, _o, _n in os.walk(out, topdown=False)] if os.path.isdir(out) else []
+        for leer in leere + [out, pl_ordner(self.target_dir)]:
             try:
                 os.rmdir(leer)
             except OSError:
                 pass
         self.accept()
+
+
+def datei_entfernen_geduldig(pfad, versuche=6):
+    """
+    Loescht eine Datei; True, wenn sie danach nicht mehr da ist.
+
+    Unter Windows haelt ein gerade beendetes Programm seine Datei noch einen
+    Augenblick fest - darum einige Versuche mit kurzer Pause.
+    """
+    for nr in range(max(1, versuche)):
+        try:
+            os.remove(pfad)
+            return True
+        except FileNotFoundError:
+            return True
+        except OSError:
+            if nr + 1 < versuche:
+                time.sleep(0.25)
+    return not os.path.exists(pfad)
+
+
+def gleiche_datei(a, b):
+    """Zeigen beide Pfade auf dieselbe Datei?"""
+    try:
+        if os.path.exists(a) and os.path.exists(b):
+            return os.path.samefile(a, b)
+    except OSError:
+        pass
+    return (os.path.normcase(os.path.abspath(a))
+            == os.path.normcase(os.path.abspath(b)))
 
 
 class CompareDialog(QtWidgets.QDialog):
@@ -7368,6 +7619,17 @@ class CompareDialog(QtWidgets.QDialog):
             QtWidgets.QMessageBox.warning(
                 self, "Fehlt" if self._de else "Missing",
                 "Bitte eine Ziel-Datei angeben." if self._de else "Please choose an output file.")
+            return
+        if gleiche_datei(o, a) or gleiche_datei(o, b):
+            # FFmpeg schreibt das Ziel, waehrend es die Quelle noch liest:
+            # das Eingangsvideo waere danach zerstoert.
+            QtWidgets.QMessageBox.warning(
+                self, "Ziel-Datei" if self._de else "Output file",
+                "Die Ziel-Datei ist eines der beiden Videos. Bitte einen "
+                "anderen Namen wählen - das Video würde sonst überschrieben."
+                if self._de else
+                "The output file is one of the two videos. Please choose "
+                "another name - the video would be overwritten otherwise.")
             return
         self.accept()
 
@@ -7732,7 +7994,8 @@ class OrdnerDialog(QtWidgets.QFileDialog):
         self._roll_timer.stop()
         self._anhalten()
         for l in self._alte_lader:
-            l.wait(2000)
+            if not l.wait(2000):
+                faden_nachlaufen(l)      # liest noch (Netzlaufwerk): nicht zerstoeren
         super().done(ergebnis)
 
     def ordner(self):
@@ -8370,6 +8633,12 @@ class MaskenBahnDialog(QtWidgets.QDialog):
     def closeEvent(self, e):
         self._beenden()
         super().closeEvent(e)
+
+    def done(self, ergebnis):
+        # jeder Weg hinaus (OK, Abbrechen, Esc) haelt den Lader am Leben,
+        # bis er fertig ist
+        self._beenden()
+        super().done(ergebnis)
 
     def reject(self):
         self._beenden()
@@ -9544,6 +9813,11 @@ class QuickLookDialog(QtWidgets.QDialog):
 
     def done(self, ergebnis):
         self._echt_beenden()
+        # Auch bei OK, Abbrechen und Esc - nicht nur beim Schliessen ueber
+        # das Kreuz: Der Lader darf das Fenster ueberleben, aber nicht
+        # mit ihm zerstoert werden, solange er laeuft.
+        if self._lader is not None and self._lader.isRunning():
+            faden_nachlaufen(self._lader)
         super().done(ergebnis)
 
     def closeEvent(self, event):
@@ -10006,7 +10280,7 @@ class VorschauSpeicher:
     # vorhandenen Zwischenspeicher und liest die Bilder einmal neu. Das ist
     # immer dann noetig, wenn sich aendert, WAS in den Spalten steht - sonst
     # liest eine neue Fassung alte Eintraege falsch.
-    STAND = 2
+    STAND = 3
     BUENDEL = 64              # so viele Eintraege je Schreibvorgang
     ORDNER_GRENZE = 60        # so viele Ordner bleiben gemerkt
 
@@ -10218,6 +10492,30 @@ def vorschau_aus_speicher(eintrag, roi_rel, is_kf):
                             eintrag['werte'] if passt else None)
 
 
+def der_reihe_nach(executor, funktion, aufgaben, vorlauf, vorher=None):
+    """
+    Wie executor.map(), aber hoechstens 'vorlauf' Aufgaben voraus.
+
+    map() reiht sofort alles ein. Wer die Ergebnisse langsamer abholt, als
+    sie entstehen, hat dann die ganze Serie fertig gerechnet im Speicher
+    liegen. 'vorher(i)' laeuft im abholenden Faden, unmittelbar bevor
+    Aufgabe i eingereiht wird - dort laesst sich nachladen, was sie braucht.
+    """
+    laufend = collections.deque()
+    naechste, gesamt = 0, len(aufgaben)
+    try:
+        while naechste < gesamt or laufend:
+            while naechste < gesamt and len(laufend) < vorlauf:
+                if vorher is not None:
+                    vorher(naechste)
+                laufend.append(executor.submit(funktion, aufgaben[naechste]))
+                naechste += 1
+            yield laufend.popleft().result()
+    finally:
+        for auftrag in laufend:
+            auftrag.cancel()
+
+
 class GalleryWorker(QtCore.QThread):
     scan_done = QtCore.pyqtSignal(int, int, list, list, int)
     # Die Bilder standen nach Namen in einer anderen Reihenfolge als nach
@@ -10326,17 +10624,23 @@ class GalleryWorker(QtCore.QThread):
         start_time = time.time()
         # Die gemerkten Vorschaubilder kommen haeppchenweise aus dem
         # Zwischenspeicher, immer ein Stueck vor der Bildleiste her.
+        # Eingereiht wird erst, wenn das Haeppchen da ist, und nie weiter
+        # voraus als noetig: Sonst rechneten die Helfer der Bildleiste
+        # davon, faenden ihr Vorschaubild noch nicht vor, laesen die Datei
+        # ein zweites Mal von der Platte - und die fertigen Kacheln der
+        # ganzen Serie laegen im Speicher, bis die Bildleiste nachkommt.
         HAEPPCHEN = 256
-        speicher.bilder_holen([a[3] for a in tasks[:HAEPPCHEN]])
+
+        def haeppchen_holen(nr):
+            if nr % HAEPPCHEN == 0:
+                speicher.bilder_holen([a[3] for a in tasks[nr:nr + HAEPPCHEN]])
+
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as executor:
-            results = executor.map(process_single_thumb, tasks)
+            results = der_reihe_nach(executor, process_single_thumb, tasks,
+                                     max(16, 4 * workers), haeppchen_holen)
             for i, (f, combined_img, daten, klein) in enumerate(results):
-                if i % HAEPPCHEN == 0:
-                    speicher.bilder_holen(
-                        [a[3] for a in tasks[i + HAEPPCHEN:i + 2 * HAEPPCHEN]])
-                    for a in tasks[max(0, i - HAEPPCHEN):max(0, i - 1)]:
-                        if a[3] is not None:
-                            a[3]['klein'] = None       # Speicher wieder freigeben
+                if tasks[i][3] is not None:
+                    tasks[i][3]['klein'] = None        # Speicher wieder freigeben
                 if klein is not None:
                     speicher.merken(f, self.roi_rel, daten, klein, exif_neu.get(f))
                 if self._abort:
@@ -10778,8 +11082,41 @@ class Worker(QtCore.QThread):
         Prozesse stehen dann still.
         """
         self._enc_err = tempfile.TemporaryFile()
-        return subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE,
+        proc = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE,
                                 stderr=self._enc_err, **OHNE_FENSTER)
+        # Bis _finish_encoder gilt das Video als unfertig (siehe
+        # _encoder_aufraeumen); das Ziel steht am Ende des Aufrufs.
+        self._enc_offen = (proc, ffmpeg_cmd[-1])
+        return proc
+
+    def _encoder_aufraeumen(self):
+        """
+        Nach Abbruch oder Fehler: den Encoder beenden und das halbe Video
+        entfernen.
+
+        Sonst bliebe FFmpeg mit offener Eingabe stehen, bis Python die
+        Leitung irgendwann schliesst - und schriebe dann ein Video zu Ende,
+        das mitten im Zeitraffer aufhoert, aber den Namen des fertigen
+        traegt.
+        """
+        offen, self._enc_offen = getattr(self, '_enc_offen', None), None
+        if not offen:
+            return
+        proc, ziel = offen
+        try:
+            prozess_beenden(proc)
+            try:
+                proc.stdin.close()
+            except (OSError, ValueError, AttributeError):
+                pass
+            proc.wait(timeout=10)
+        except Exception:
+            pass
+        datei_entfernen_geduldig(ziel)
+        if not os.path.exists(ziel):
+            self.log.emit(self._t(
+                f"> Das unfertige Video wurde entfernt: {os.path.basename(ziel)}",
+                f"> The unfinished video was removed: {os.path.basename(ziel)}"))
 
     def _telefon_fassung(self, video, fps=30):
         """
@@ -10819,6 +11156,11 @@ class Worker(QtCore.QThread):
                 time.sleep(0.3)
         except BaseException:
             prozesse_sanft_beenden([proc])
+            try:
+                proc.wait(timeout=10)
+            except Exception:
+                pass
+            datei_entfernen_geduldig(ziel)       # keine halbe Fassung
             raise
         try:
             meldungen.flush(); meldungen.seek(0)
@@ -10911,6 +11253,9 @@ class Worker(QtCore.QThread):
         except (OSError, ValueError):
             pass
         proc.wait()
+        offen = getattr(self, '_enc_offen', None)
+        if proc.returncode in (0, None) and offen and offen[0] is proc:
+            self._enc_offen = None
         if proc.returncode not in (0, None):
             raise RuntimeError(self._t(
                 "Der Video-Encoder (FFmpeg) endete mit Fehlercode "
@@ -11145,6 +11490,7 @@ class Worker(QtCore.QThread):
         # stehen bei RapidRAW in der .rrdata) und zeigt oben rechts die
         # falsche Engine an.
         vorher = engine_key()
+        wurzel_vorher = STAMM_WURZEL
         try:
             # Massen-Schreiben der Profile ohne Warten auf die Platte je Datei
             # (siehe ohne_fsync) - nur in diesem Faden
@@ -11153,6 +11499,14 @@ class Worker(QtCore.QThread):
         finally:
             if engine_key() != vorher:
                 set_engine(vorher)
+            # Dasselbe fuer die Wurzel der Kennungen (Unterordner): Ein
+            # Auftrag fuer einen anderen Ordner liess sonst die Oberflaeche
+            # mit dessen Wurzel zurueck.
+            stamm_wurzel_setzen(wurzel_vorher)
+            # Die gemerkten Messungen (rund 200 KB je Bild) braucht nach dem
+            # Lauf niemand mehr; der Faden selbst lebt bis zum naechsten.
+            self.__dict__.pop('_mess_merker', None)
+            self._encoder_aufraeumen()
 
     def _run(self):
         try:
@@ -11198,6 +11552,7 @@ class Worker(QtCore.QThread):
                 else:
                     self._run_raw_pass2()
         except Exception as e:
+            self._encoder_aufraeumen()
             self.failed.emit(str(e))
 
     # ----------------------------------------------------------------------
@@ -11260,8 +11615,9 @@ class Worker(QtCore.QThread):
             return list(files)
         # Keyframes niemals auslassen: ihr Look gilt fuer die Bilder
         # davor und danach.
+        nacht = set(auslassen)
         keys = {datei_stamm(f) for f in files
-                if datei_stamm(f) in set(auslassen) and check_is_keyframe(sidecar(f))}
+                if datei_stamm(f) in nacht and check_is_keyframe(sidecar(f))}
         noetig = dateien_fuer_messung(files, auslassen, behalten=keys)
         weg = len(files) - len(noetig)
         if weg:
@@ -11274,10 +11630,21 @@ class Worker(QtCore.QThread):
                 f"comes along so the dusk stays right."))
         return noetig
 
-    def _ohne_nacht(self, files):
-        """Die Dateien ohne die Nacht - und einmal ins Protokoll, wie viele."""
+    def _ohne_nacht(self, files, wurzel=None):
+        """Die Dateien ohne die Nacht - und einmal ins Protokoll, wie viele.
+
+        wurzel: der Ordner, auf den sich die Kennungen dieser Dateien
+        beziehen - fuer entwickelte Bilder der Ordner der Zwischenbilder.
+        Ohne das hiess ein Bild aus einem Unterordner hier
+        "Purelapse/Deflickered_JPG/100/DSC_1" statt "100/DSC_1", keine
+        Nacht passte mehr, und ihr Saum kam mit ins Video.
+        """
         auslassen = self.p.get('nacht_auslassen') or ()
-        rest = ohne_nacht(files, auslassen)
+        if wurzel is None:
+            rest = ohne_nacht(files, auslassen)
+        else:
+            weg = set(auslassen)
+            rest = [f for f in files if datei_stamm(f, wurzel=wurzel) not in weg]
         weg = len(files) - len(rest)
         if weg:
             self.log.emit(self._t(
@@ -11345,12 +11712,11 @@ class Worker(QtCore.QThread):
                 f"> Preview: developing {len(sel)} images with {eng('label')}..."))
             self._render_with_engine(sel, out_dir, "Vorschau", quality=92)
             for idx, f in zip(picks, sel):
-                stem = nur_name(f)
-                for ext in (".jpg", ".JPG"):
-                    q = os.path.join(out_dir, stem + ext)
-                    if os.path.exists(q):
-                        results.append((idx, q))
-                        break
+                # Ueber die Kennung: mit Unterordnern liegt das Bild in
+                # einem gleichnamigen Unterordner (_nach_unterordner).
+                q = zw_datei(out_dir, datei_stamm(f))
+                if q is not None:
+                    results.append((idx, q))
         else:
             lum = np.asarray(p.get('luma_curve') or [], dtype=np.float64)
             gains = None
@@ -11382,7 +11748,7 @@ class Worker(QtCore.QThread):
             if img is None:
                 continue
             img = self._apply_camera_move(img, rang.get(idx, idx), total, width, calc_height)
-            img = self._fade(img, idx, total)
+            img = self._fade(img, rang.get(idx, idx), total)
             out = os.path.join(out_dir, f"final_{idx:05d}.jpg")
             bild_datei_schreiben(out, img, 92)
             final.append(f"{idx}|{out}")
@@ -11547,6 +11913,12 @@ class Worker(QtCore.QThread):
         p = self.p
         left, right = p['video_a'], p['video_b']
         out_video = p['compare_out']
+        if gleiche_datei(out_video, left) or gleiche_datei(out_video, right):
+            raise RuntimeError(self._t(
+                "Die Ziel-Datei ist eines der beiden Videos - es würde "
+                "überschrieben. Bitte einen anderen Namen wählen.",
+                "The output file is one of the two videos - it would be "
+                "overwritten. Please choose another name."))
         style = p.get('compare_style', 'side')
         if style == 'wandern':
             return self._run_compare_wandern(left, right, out_video,
@@ -11568,10 +11940,33 @@ class Worker(QtCore.QThread):
         self.log.emit(" ".join(cmd) + "\n")
         self.status.emit("Vergleichsvideo wird erstellt...")
         self.progress.emit(0, 1)
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                **OHNE_FENSTER)
-        _, err = proc.communicate()
+        # Meldungen in eine Datei statt in eine Leitung, und zwischendurch
+        # nach dem Abbruch sehen: Vorher lief FFmpeg nach "Abbrechen" bis
+        # zum Ende weiter.
+        meldungen = tempfile.TemporaryFile()
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=meldungen, **OHNE_FENSTER)
+        try:
+            while proc.poll() is None:
+                self._check_abort()
+                time.sleep(0.1)
+        except BaseException:
+            prozess_beenden(proc)
+            try:
+                proc.wait(timeout=10)
+            except Exception:
+                pass
+            meldungen.close()
+            datei_entfernen_geduldig(out_video)  # kein halbes Video
+            raise
+        try:
+            meldungen.flush(); meldungen.seek(0)
+            err = meldungen.read()
+        except (OSError, ValueError):
+            err = b""
+        meldungen.close()
         if proc.returncode != 0:
+            datei_entfernen_geduldig(out_video)
             raise RuntimeError(self._t("FFmpeg konnte die Videos nicht zusammenfügen.\n",
                                        "FFmpeg could not combine the videos.\n")
                                + err.decode('utf-8', errors='ignore').strip()[:600])
@@ -11630,8 +12025,10 @@ class Worker(QtCore.QThread):
                    "-pix_fmt", "yuv420p", out_video]
         self.log.emit(" ".join(cmd_enc) + "\n")
         fehler_a, fehler_b = tempfile.TemporaryFile(), tempfile.TemporaryFile()
-        dec_a = subprocess.Popen(cmd_a, stdout=subprocess.PIPE, stderr=fehler_a, **OHNE_FENSTER)
-        dec_b = subprocess.Popen(cmd_b, stdout=subprocess.PIPE, stderr=fehler_b, **OHNE_FENSTER)
+        dec_a = subprocess.Popen(cmd_a, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=fehler_a, **OHNE_FENSTER)
+        dec_b = subprocess.Popen(cmd_b, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=fehler_b, **OHNE_FENSTER)
         enc = None
         groesse = w * h * 3
         start = time.time()
@@ -11705,9 +12102,16 @@ class Worker(QtCore.QThread):
         felder = []
         unlesbar = []
         start_time = time.time()
-        for i, f in enumerate(files if entflackern else ()):
-            self._check_abort()
-            res = get_brightness_jpg(f, roi, mit_feldern=True)
+        # Mehrere Bilder zugleich: Das Dekodieren laesst die anderen Kerne
+        # arbeiten, und jedes Bild wird fuer sich gemessen - die Werte sind
+        # dieselben wie der Reihe nach.
+        gemessen = parallel_messen(
+            get_brightness_jpg, [(f, roi, True) for f in files] if entflackern else [],
+            mess_threads(p.get('cores', 1)), self._check_abort,
+            lambda fertig, gesamt: self._fortschritt(
+                "Lese Daten", fertig, gesamt, start_time,
+                zusatz=os.path.basename(files[fertig - 1])))
+        for f, res in zip(files, gemessen):
             if res:
                 felder.append(res[4])
                 luma_vals.append(res[0])
@@ -11717,8 +12121,7 @@ class Worker(QtCore.QThread):
                 valid_files.append(f)
             else:
                 unlesbar.append(f)
-            self._fortschritt("Lese Daten", i + 1, len(files), start_time,
-                              zusatz=os.path.basename(f))
+        gemessen = None
         if unlesbar:
             # Eine kaputte oder leere Datei beendet den Lauf nicht - sie wird
             # uebersprungen und hier benannt.
@@ -11782,6 +12185,13 @@ class Worker(QtCore.QThread):
         stab_diffs = self._versatz_bestimmen(video_files)
         out_dir = zwischen_ordner(abs_target_dir)
         os.makedirs(out_dir, exist_ok=True)
+        # Hier lagen vielleicht entwickelte RAWs gleichen Namens: Ihr Merker
+        # gilt nicht mehr, sonst hielte ein spaeterer Pass 2 die JPG-Fassung
+        # fuer das entwickelte Bild.
+        try:
+            os.remove(os.path.join(out_dir, DEV_INDEX))
+        except OSError:
+            pass
         ffmpeg_proc, out_video = None, None
         render_sequence = list(video_files)
         if p['reverse_play']:
@@ -12131,6 +12541,17 @@ class Worker(QtCore.QThread):
                 valid_files.append(f)
                 meas.append(m)
         self._schritt_fertig("Analyse der RAWs", len(files), start_time)
+        unlesbar = [f for f in files if f not in set(valid_files)]
+        if unlesbar:
+            namen = ", ".join(os.path.basename(x) for x in unlesbar[:5])
+            mehr = f" (+{len(unlesbar) - 5})" if len(unlesbar) > 5 else ""
+            self.log.emit(self._t(
+                f"! {len(unlesbar)} Datei(en) ließen sich nicht lesen und bekommen "
+                f"kein Profil: {namen}{mehr}. Bitte aus dem Ordner nehmen - "
+                "Pass 2 hält sonst an ihnen an.",
+                f"! {len(unlesbar)} file(s) could not be read and get no profile: "
+                f"{namen}{mehr}. Please remove them from the folder - pass 2 "
+                "stops at them otherwise."))
         # Ausgefressene Lichter aus den Sensordaten - belastbarer als die
         # vorlaeufige Angabe aus den Vorschaubildern beim Einlesen.
         c_anzahl, c_gesamt, c_schlimmste = lichter_auswerten(
@@ -12178,6 +12599,10 @@ class Worker(QtCore.QThread):
                   "ignoriert werden.",
                 f"> NOTE: The correction ({need.std():.2f} EV) is much larger than the measured flicker ({hf.std():.3f} EV). The deflicker therefore reshapes the course of the light, not just the flicker." + (" Cause: " + " and ".join(grund_en) + "." if grund_en else "") + f" For comparison: with strength 25 and scenario 'Constant' it would be {mild.std():.2f} EV. If the reshaping is intended, this note can be ignored."))
         old_base = load_base_ev(abs_target_dir)
+        # Was die Nachkalibrierung von Pass 2 in die Profile geschrieben
+        # hat, ist keine Aenderung des Nutzers: Sie wird unten verworfen
+        # und darf nicht als sein Anteil im Keyframe stehen bleiben.
+        old_calib = load_calib(abs_target_dir)
         new_base = {}
         report = []
         for i, f in enumerate(valid_files):
@@ -12189,7 +12614,8 @@ class Worker(QtCore.QThread):
             if name in old_base and check_is_keyframe(arp_path):
                 try:
                     current = float(read_arp_dict(arp_path).get('Exposure', {}).get('Compensation', 0.0))
-                    delta = current - float(old_base[name])
+                    delta = (current - float(old_base[name])
+                             - float(old_calib.get(name, 0.0) or 0.0))
                 except (TypeError, ValueError):
                     delta = 0.0
             write_arp_file(f, ev_offset + delta, template,
@@ -13447,6 +13873,12 @@ class Worker(QtCore.QThread):
             else:
                 b = merker[k]
             bloecke.append(b)
+        # Was nicht mehr zu einer Datei von jetzt gehoert (neu entwickelt:
+        # andere Aenderungszeit), kommt nie wieder dran - weg damit, sonst
+        # waechst der Merker mit jeder Runde.
+        aktuell = set(schluessel)
+        for k in [k for k in merker if k not in aktuell]:
+            del merker[k]
         for jf, v in zip(jpgs, sequenz_helligkeit(bloecke)):
             if v is not None and v > 0:
                 lin.append(v)
@@ -13667,7 +14099,7 @@ class Worker(QtCore.QThread):
             save_residuals(abs_target_dir, {})
         # Entwickelt und vermessen ist alles bis auf den Kern der Nacht
         # (_fuer_messung); ins Video kommt auch ihr Saum nicht.
-        file_list_for_video = (self._ohne_nacht(processed_jpgs) if entflackern
+        file_list_for_video = (self._ohne_nacht(processed_jpgs, wurzel=out_dir) if entflackern
                                else processed_jpgs)
         self._pass2_video(file_list_for_video, tief, out_dir)
 
@@ -13862,9 +14294,12 @@ class Worker(QtCore.QThread):
                               0, grenze).astype(img.dtype)
             return img
 
+        ordner_inhalt = {}
+
         def exif_von(f):
             return find_original_raw(abs_target_dir,
-                                     datei_stamm(f, wurzel=zwischen_ordner(abs_target_dir)))
+                                     datei_stamm(f, wurzel=zwischen_ordner(abs_target_dir)),
+                                     ordner_inhalt)
 
         anzahl = self._video_bauen(render_sequence, laden, exif_von, ffmpeg_proc,
                                    stab_diffs, width, calc_height, speichern=speichern,
@@ -17708,13 +18143,15 @@ class MainWindow(QtWidgets.QWidget):
         self._apply_language('en' if idx == 1 else 'de')
 
     def _open_reset_dialog(self):
+        if self._is_busy():
+            return
         if not self.target_dir or not os.path.isdir(self.target_dir):
             QtWidgets.QMessageBox.warning(
                 self, "Kein Ordner" if self.lang == 'de' else "No folder",
                 "Bitte zuerst einen Zeitraffer-Ordner wählen."
                 if self.lang == 'de' else "Please select a timelapse folder first.")
             return
-        dlg = ResetDialog(self.target_dir, self.lang, self)
+        dlg = ResetDialog(self.target_dir, self.lang, self, self._tief())
         if dlg.exec_() == QtWidgets.QDialog.Accepted:
             self._on_log(self._t(f"purelapse@engine:~$ RESET - {dlg.deleted} Dateien gelöscht",
                                  f"purelapse@engine:~$ RESET - {dlg.deleted} files deleted"))
@@ -17723,12 +18160,15 @@ class MainWindow(QtWidgets.QWidget):
             self.hyper_anker = None
             self.hyper_unschaerfe = 0
             self.hyper_fest = 100
+            self._hyper_status_setzen()
             self.lbl_cam_status.setText("Standard (Mitte)" if self.lang == 'de'
                                         else "Default (centred)")
             zustand_setzen(self.lbl_cam_status, "", 'art')
             self._refresh_preview()
 
     def _browse(self):
+        if self._is_busy():
+            return
         start = self.target_dir or get_last_path() or os.path.expanduser("~")
         dlg = OrdnerDialog(self, self._t("Zeitraffer-Ordner wählen", "Choose timelapse folder"),
                            start, self.lang)
@@ -17759,6 +18199,10 @@ class MainWindow(QtWidgets.QWidget):
                 f"{PL_ORDNER} folder already holds files of the same name: " + ", ".join(geblieben[:6])))
 
     def _set_folder(self, path):
+        if self._is_busy():
+            # Ein Ordnerwechsel stellt Engine und Kennungen um, mit denen
+            # der laufende Auftrag gerade arbeitet.
+            return
         self.target_dir = os.path.abspath(path)
         self.lbl_path.setText(self.target_dir)
         stamm_wurzel_setzen(self.target_dir if self._tief() else None)
@@ -19484,6 +19928,7 @@ class MainWindow(QtWidgets.QWidget):
             self._kachel_cache.schliessen()
         self._kachel_cache = VorschauSpeicher(self.target_dir, schreiben=False)
         self._kachel_fenster()
+        self._restflackern_laden()
         if getattr(self, 'lade_schirm', None) is not None:
             self.lade_schirm.hide()
         self._apply_theme(self.theme)
@@ -19496,6 +19941,19 @@ class MainWindow(QtWidgets.QWidget):
         self.progress.setValue(0)
         self.lbl_status.setText(self._t("Bereit.", "Ready."))
         self._entwickelte_zeigen()
+
+    def _restflackern_laden(self):
+        """Das Restflackern des letzten Laufs, Bild fuer Bild zugeordnet.
+
+        Frueher kamen die Werte in der Reihenfolge ihrer Namen und ohne
+        Luecken in die Kurve: Lief Pass 2 nur ueber einen Teil der Bilder
+        (Startbild, Nacht), stand jeder Wert beim falschen Bild.
+        """
+        if not self.target_dir:
+            return
+        dateien = [os.path.join(self.target_dir, *str(t['name']).split("/"))
+                   for t in self.tiles]
+        self.curves['residual'] = load_residuals(self.target_dir, dateien)
 
     def _pruefe_lichter(self):
         """Vorlaeufige Lichterwarnung aus den Vorschaubildern."""
@@ -19532,7 +19990,7 @@ class MainWindow(QtWidgets.QWidget):
             "\u201eKeyframe einstellen\u201c öffnen und dort "
             "\u201eLichter rekonstruieren\u201c einschalten. Die "
             "Interpolation trägt das auf die ganze Sequenz.\n\n"
-            f"Betroffen ab Bild: {', '.join(str(i) for i in betroffen[:25])}"
+            f"Betroffen ab Bild: {', '.join(str(i + 1) for i in betroffen[:25])}"
             + (" ..." if n > 25 else ""),
             f"In {n} of {ges} frames the brightest areas are coloured "
             "instead of white - the pink sun disc.\n\nIn the sun's core "
@@ -19542,7 +20000,7 @@ class MainWindow(QtWidgets.QWidget):
             "\u201cEdit keyframe\u201d and switch on \u201creconstruct "
             "highlights\u201d. Interpolation carries it across the "
             "sequence.\n\n"
-            f"Affected from frame: {', '.join(str(i) for i in betroffen[:25])}"
+            f"Affected from frame: {', '.join(str(i + 1) for i in betroffen[:25])}"
             + (" ..." if n > 25 else "")))
         t = THEMES[self.theme]
         self.lbl_farbstich.setStyleSheet(
@@ -19599,8 +20057,8 @@ class MainWindow(QtWidgets.QWidget):
             if not genau and not nur_jpg:
                 kurz += self._t(" (vorläufig)", " (provisional)")
             liste = "\n".join(
-                self._t(f"Bild {i}: {100.0 * v:.1f} % der Pixel geklippt",
-                        f"frame {i}: {100.0 * v:.1f} % of pixels clipped")
+                self._t(f"Bild {i + 1}: {100.0 * v:.1f} % der Pixel geklippt",
+                        f"frame {i + 1}: {100.0 * v:.1f} % of pixels clipped")
                 for i, v in schlimmste)
             if genau:
                 erklaerung = self._t(
@@ -19779,8 +20237,24 @@ class MainWindow(QtWidgets.QWidget):
         except (TypeError, ValueError):
             return None, None
         erste = letzte = None
-        for i, t in enumerate(self.tiles):
-            eintrag = t['item']
+        # Ohne Filter liegen alle Kacheln der Reihe nach untereinander:
+        # Der Anfang des Ausschnitts laesst sich dann durch Halbieren
+        # finden, statt bei 40.000 Bildern bei jedem Rollschritt von vorn
+        # zu zaehlen.
+        anfang = 0
+        if len(self.tiles) > 200 and not self.btn_kf_filter.isChecked():
+            rechteck = self.list_widget.visualItemRect
+            unten, oben = 0, len(self.tiles) - 1
+            while unten < oben:
+                mitte = (unten + oben) // 2
+                if rechteck(self.tiles[mitte]['item']).bottom() < 0:
+                    unten = mitte + 1
+                else:
+                    oben = mitte
+            # eine Zeile Sicherheit: von dort geht es wie bisher weiter
+            anfang = max(0, unten - 64)
+        for i in range(anfang, len(self.tiles)):
+            eintrag = self.tiles[i]['item']
             if eintrag.isHidden():
                 continue
             r = self.list_widget.visualItemRect(eintrag)
@@ -20268,6 +20742,12 @@ class MainWindow(QtWidgets.QWidget):
         # Galerie lesen dieselbe globale Einstellung, ein Umschalten
         # mitten im Lauf wuerde die Endung der Sidecars verdrehen.
         self.cmb_engine.setEnabled(False)
+        # Auch Ordner, Unterordner und Zuruecksetzen: Sie stellen Engine
+        # und Kennungen um, mit denen der Lauf gerade arbeitet, oder
+        # loeschen ihm die Dateien weg.
+        for w in self._lauf_gesperrt():
+            w.setEnabled(False)
+        self._protokoll_ordner = params.get('target_dir') or None
         self.btn_kf_edit.setEnabled(False)
         self._apply_action_state()
         self.btn_cancel.setEnabled(True)
@@ -20327,6 +20807,7 @@ class MainWindow(QtWidgets.QWidget):
             'cam_keyframes': None, 'horizont_grad': [0.0, 0.0],
             'hyper_anker': None, 'hyper_unschaerfe': 0,
             'hyper_fest': 100, 'diag': False,
+            'unterordner': self._tief(),
             'nacht_auslassen': sorted(self._nacht_auslassen()
                                       & {datei_stamm(f) for f in files}),
         }
@@ -20380,8 +20861,17 @@ class MainWindow(QtWidgets.QWidget):
         self._on_log(self._t(f"purelapse@engine:~$ Ordner geöffnet: {d}",
                              f"purelapse@engine:~$ Folder opened: {d}"))
 
+    def _lauf_gesperrt(self):
+        """Was waehrend eines Laufs nicht bedient werden darf."""
+        return [w for w in (getattr(self, n, None) for n in
+                            ('btn_browse', 'btn_refresh', 'btn_reset', 'chk_unter',
+                             'btn_keys_refresh')) if w is not None]
+
     def _enable_buttons(self):
         self._busy = False
+        self._protokoll_ordner = None
+        for w in self._lauf_gesperrt():
+            w.setEnabled(True)
         for b in (self.btn_start, self.btn_plain, self.btn_preview, self.btn_compare,
                   self.btn_q_add, self.btn_q_del, self.btn_q_clear, self.btn_schnell):
             b.setEnabled(True)
@@ -20422,7 +20912,9 @@ class MainWindow(QtWidgets.QWidget):
         label = f"{os.path.basename(self.target_dir)}  [{schritt}]  {len(params['files'])} " + \
                 self._t("Bilder", "images")
         self.queue.append({'dir': self.target_dir, 'label': label,
-                           'status': 'pending', 'params': speicher})
+                           'status': 'pending', 'params': speicher,
+                           'liste': auftrag_liste_merken(self.target_dir,
+                                                         params['files'])})
         save_queue(self.queue)
         self._queue_refresh()
         self._on_log(self._t(f"purelapse@engine:~$ Auftrag eingereiht: {label}",
@@ -20431,6 +20923,7 @@ class MainWindow(QtWidgets.QWidget):
     def _queue_remove(self):
         r = self.list_queue.currentRow()
         if 0 <= r < len(self.queue) and not self.batch_running:
+            auftrag_liste_loeschen(self.queue[r].get('liste'))
             del self.queue[r]
             save_queue(self.queue)
             self._queue_refresh()
@@ -20445,6 +20938,8 @@ class MainWindow(QtWidgets.QWidget):
                 QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
                 QtWidgets.QMessageBox.No) != QtWidgets.QMessageBox.Yes:
             return
+        for job in self.queue:
+            auftrag_liste_loeschen(job.get('liste'))
         self.queue = []
         save_queue(self.queue)
         self._queue_refresh()
@@ -20486,11 +20981,25 @@ class MainWindow(QtWidgets.QWidget):
             self._queue_refresh()
             self._queue_next()
             return
-        tief = ordner_optionen(d)['unterordner']
-        if params.get('format') == 'raw':
-            files = find_raw_files(d, tief)
-        else:
-            files = find_jpg_files(d, tief)
+        # Unterordner so, wie der Auftrag angelegt wurde - nicht so, wie
+        # der Schalter des Ordners inzwischen steht.
+        tief = params.get('unterordner')
+        if tief is None:
+            tief = ordner_optionen(d)['unterordner']
+        # Die Bilder des Auftrags: Arbeitsbereich und Reihenfolge wie beim
+        # Einreihen. Aeltere Auftraege (ohne Liste): alle Bilder des Ordners.
+        files = auftrag_liste_lesen(d, job.get('liste'))
+        if files is None:
+            if job.get('liste'):
+                self._on_log(self._t(
+                    "> HINWEIS: Die Bilderliste dieses Auftrags fehlt - es "
+                    "laufen alle Bilder des Ordners.",
+                    "> NOTE: this job's image list is missing - all images "
+                    "of the folder are processed."))
+            if params.get('format') == 'raw':
+                files = find_raw_files(d, tief)
+            else:
+                files = find_jpg_files(d, tief)
         if not files:
             job['status'] = 'failed'
             self._on_log(f"[FEHLER] {self._t('Keine Bilder in', 'No images in')} {d}")
@@ -20517,7 +21026,12 @@ class MainWindow(QtWidgets.QWidget):
             return
         params['mode'] = 'preview'
         params['preview_count'] = 5
-        params['luma_curve'] = list(self.luma_history)
+        # Je Bild des Arbeitsbereichs sein Wert - die Kurve des Fensters
+        # laeuft ueber alle Kacheln und passte mit Startbild oder Endbild
+        # nicht mehr zur Bilderliste (die Vorschau blieb dann unentflackert).
+        nach_namen = {t['name']: l for t, l in zip(self.tiles, self.luma_history)}
+        kurve = [nach_namen.get(bild_name(f)) for f in params['files']]
+        params['luma_curve'] = [] if None in kurve else kurve
         params['diag'] = False
         if (params['format'] == 'raw' and not params.get('art_cli_path')
                 and eng('kind') != 'lightroom'):
@@ -20674,8 +21188,14 @@ class MainWindow(QtWidgets.QWidget):
         Ein Fehler beim Schreiben bleibt folgenlos: Das Protokoll ist
         eine Beigabe und kein Grund, einen Lauf zu stoeren.
         """
-        ordner = getattr(self, 'target_dir', '')
+        # Das Protokoll gehoert zum Ordner des Auftrags - bei der
+        # Warteschlange ist das nicht immer der, den das Fenster zeigt.
+        ordner = getattr(self, '_protokoll_ordner', None) or getattr(self, 'target_dir', '')
         if not ordner or not os.path.isdir(ordner):
+            return
+        # Wer einen Ordner nur ansieht, bekommt keinen Purelapse-Ordner
+        # hineingelegt: angelegt wird er erst, wenn ein Lauf etwas schreibt.
+        if not getattr(self, '_busy', True) and not os.path.isdir(pl_ordner(ordner)):
             return
         try:
             pfad = pl_datei(ordner, LAUF_PROTOKOLL, anlegen=True)
@@ -20808,6 +21328,11 @@ class MainWindow(QtWidgets.QWidget):
             self.btn_cancel.setVisible(False)
             if entries:
                 PreviewDialog(entries, self.lang, self).exec_()
+                # Die Vorschaubilder haben ausgedient - sonst blieb je
+                # Vorschau ein Ordner mit entwickelten Bildern liegen.
+                ordner = os.path.dirname(entries[0][1])
+                if os.path.basename(ordner).startswith("purelapse_preview_"):
+                    shutil.rmtree(ordner, ignore_errors=True)
             return
         self.lbl_status.setText(self._t("Fertig ✔", "Done ✔"))
         self._on_log("\n" + msg)
@@ -20815,6 +21340,8 @@ class MainWindow(QtWidgets.QWidget):
         self.btn_cancel.setEnabled(False)
         self.btn_cancel.setVisible(False)
         self._entwickelte_zeigen()      # nach Pass 2: die entwickelten Bilder
+        self._restflackern_laden()
+        self._draw_extra_curves()
         if self.batch_running:
             self._queue_finish('done')
             return
@@ -21148,6 +21675,13 @@ class MainWindow(QtWidgets.QWidget):
             # Nur noch die Bilder, die gerade gelesen werden, laufen zu Ende
             # (der Rest ist gestrichen) - meist Sekundenbruchteile.
             self.gallery_worker.wait(15000)
+        # Dasselbe fuer Lader, die ein Ordnerwechsel abgeloest hat und die
+        # noch am letzten Bild sitzen - sonst raeumt Qt beim Beenden einen
+        # laufenden Faden weg.
+        for faden in getattr(self, '_alte_lader', []):
+            if faden.isRunning():
+                faden._abort = True
+                faden.wait(15000)
         # Bildleiste: RapidRAW wird dabei beendet, der Faden endet gleich
         for faden in getattr(self, '_bl_faeden', []):
             faden.abbrechen()

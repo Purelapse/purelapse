@@ -3528,7 +3528,10 @@ def lr_sektion_mischen(sec, s, e, t):
             out[k] = v_s if t < 0.5 else v_e
             harte.append(k)
             continue
-        out[k] = lr_zahl_text(k, f_s + (f_e - f_s) * t, v_s)
+        # Stellenzahl vom genaueren der beiden: "0" -> "0.2" ergab sonst
+        # dazwischen lauter Nullen, und der Wert sprang erst am Keyframe.
+        vorbild = v_s if _lr_dezimalen(v_s) >= _lr_dezimalen(v_e) else v_e
+        out[k] = lr_zahl_text(k, f_s + (f_e - f_s) * t, vorbild)
     if 'WhiteBalance' in s or 'WhiteBalance' in e:
         if wb_anders:
             # Zwischenwerte sind kein "Wie aufgenommen" mehr
