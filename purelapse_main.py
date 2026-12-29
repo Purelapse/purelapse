@@ -69,7 +69,7 @@ import purelapse_design as design
 # === VERSIONSNUMMER ===
 # "-beta": oeffentliche Testversion. Fuer die erste stabile Ausgabe das
 # Anhaengsel entfernen (siehe CHANGELOG.md).
-VERSION = "2.52.0"
+VERSION = "2.52.1"
 # ======================
 
 # Wo nachgesehen wird, ob es etwas Neueres gibt. Die GitHub-API gibt die

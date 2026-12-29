@@ -3,7 +3,7 @@
 Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
 Das Anhaengsel `-beta` kennzeichnet oeffentliche Testversionen.
 
-## [Unveröffentlicht]
+## [2.52.1] – 2026-12-29
 
 ### Behoben
 - **Das Entflackern von JPG-Serien wirkte bei Belichtungsautomatik kaum.** Gemessen wurde der Mittelwert des Bildes. Eine Kamera in Zeitautomatik hält aber genau den konstant: Tritt jemand in dunkler Jacke ins Bild, belichtet sie eine Drittelstufe länger — der Hintergrund springt, der Mittelwert nicht, und Purelapse sah nichts zu korrigieren. Umgekehrt hielt es die Jacke für Flackern, wenn die Kamera fest eingestellt war, und machte aus einer roten einen Farbstich; ruhige Serien wurden dadurch sogar etwas unruhiger. Jetzt wird jedes Bild in 48 × 32 Felder zerlegt und feldweise mit dem verglichen, was seine Nachbarbilder an derselben Stelle zeigen (`hintergrund_verlauf`). Der Median darüber ist die Belichtungsänderung; was durchs Bild läuft, verdeckt nur einen Teil der Felder und scheidet aus. Ausgefressene und schwarze Felder zählen nicht mit — Kameras schreiben Schwarz als Stufe 2 bis 4, dort folgt nichts dem Licht. Dauerhafte Sprünge und die Dämmerung bleiben erhalten, den ganz langsamen Verlauf gibt weiter der Mittelwert vor. Nachgerechnet an fünf echten Serien bei Stärke 50, Flackern des Hintergrunds vorher → nachher: 0,051 → 0,003 EV (Leute vor der Kamera), 0,022 → 0,015 (Dämmerung), 0,014 → 0,004, 0,004 → 0,0002 und 0,003 → 0,001 EV; die Farbe wurde in allen fünf ruhiger. Kostet rund 35 ms je Bild. Der RAW-Pfad misst weiter über den Mittelwert.
