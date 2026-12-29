@@ -163,10 +163,12 @@ e = lauf(parameter(o, alle, raw_mode='pass2', art_cli_path=RT_CLI, unterordner=T
 v = videos(o)
 pruef(e.ok() and v and video_flackern(v[-1])[1] == 26,
       f"der Saum der Nacht bleibt im Video: {video_flackern(v[-1])[1] if v else 0} Bilder statt 26")
-pm.stamm_wurzel_setzen("/eigener/ordner")
+# Verglichen wird mit dem, was nach dem Setzen dasteht: Unter Windows wird
+# aus "/eigener/ordner" ein Pfad mit Laufwerk.
+pm.stamm_wurzel_setzen("/eigener/ordner"); wurzel_gesetzt = pm.STAMM_WURZEL
 lauf({'mode': 'compare', 'target_dir': O("haerte_vgl"), 'video_a': a, 'video_b': b,
       'compare_style': 'side', 'compare_out': os.path.join(O("haerte_vgl"), "d.mp4"), 'diag': False})
-pruef(pm.STAMM_WURZEL == "/eigener/ordner", f"ein Lauf laesst eine fremde Wurzel zurueck: {pm.STAMM_WURZEL}")
+pruef(pm.STAMM_WURZEL == wurzel_gesetzt, f"ein Lauf laesst eine fremde Wurzel zurueck: {pm.STAMM_WURZEL}")
 pm.stamm_wurzel_setzen(None)
 
 print("=== Ein JPG-Lauf macht entwickelte RAWs ungueltig ===")
